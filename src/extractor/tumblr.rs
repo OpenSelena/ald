@@ -240,22 +240,24 @@ impl Extractor for TumblrExtractor {
         let mut items = Vec::new();
         let mut start = 0usize;
         loop {
-            let mut serializer = Serializer::new(String::new());
-            serializer.append_pair("start", &start.to_string());
-            serializer.append_pair("num", &PAGE_SIZE.to_string());
-            match &mode {
-                Mode::Post { id, .. } => {
-                    serializer.append_pair("id", id);
+            let endpoint = {
+                let mut serializer = Serializer::new(String::new());
+                serializer.append_pair("start", &start.to_string());
+                serializer.append_pair("num", &PAGE_SIZE.to_string());
+                match &mode {
+                    Mode::Post { id, .. } => {
+                        serializer.append_pair("id", id);
+                    }
+                    Mode::Tag { tag, .. } => {
+                        serializer.append_pair("tagged", tag);
+                    }
+                    Mode::Blog { .. } => {}
                 }
-                Mode::Tag { tag, .. } => {
-                    serializer.append_pair("tagged", tag);
-                }
-                Mode::Blog { .. } => {}
-            }
-            let endpoint = format!(
-                "https://{api_host}/api/read/json?{}",
-                serializer.finish()
-            );
+                format!(
+                    "https://{api_host}/api/read/json?{}",
+                    serializer.finish()
+                )
+            };
             let text = ctx.client.get_text(&endpoint, &[]).await?;
             let data = parse_api_response(&text)?;
             let posts: Vec<Value> = data

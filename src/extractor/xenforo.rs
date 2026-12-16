@@ -77,7 +77,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }),
         ["posts", id] => Some(Mode::Single {
             path: format!("{}/posts/{id}", inst.root),
-            slug: id.clone(),
+            slug: id.to_string(),
         }),
         ["media", ..] | ["members", ..] => Some(Mode::Scrape {
             path: format!("{}{}", inst.root, url.path().strip_prefix(inst.prefix).unwrap_or(url.path())),
@@ -91,11 +91,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 fn attr_value_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"(?:src|data-src|href)\s*=\s*"([^"]+)"'#).unwrap())
-}
-
-fn href_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"href\s*=\s*"([^"]+)""#).unwrap())
 }
 
 fn host_root(inst: &Instance) -> String {
@@ -147,7 +142,7 @@ fn extract_thread_links(html: &str, inst: &Instance) -> Vec<String> {
     let base = host_root(inst);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for cap in href_re().captures_iter(html) {
+    for cap in attr_value_re().captures_iter(html) {
         let raw = &cap[1];
         let clean = raw.split(['?', '#']).next().unwrap_or(raw);
         if clean.contains("/threads/") || clean.starts_with("threads/") {
