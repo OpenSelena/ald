@@ -253,8 +253,8 @@ impl Extractor for SteamgriddbExtractor {
                 let dim_list: Vec<&str> = dimensions.split(',').filter(|s| !s.is_empty()).collect();
                 let style_list: Vec<&str> = styles.split(',').filter(|s| !s.is_empty()).collect();
 
-                let mut page_idx = page.map(|p| p.saturating_sub(1)).unwrap_or(0);
-                for _ in 0..200 {
+                let start_page = page.map(|p| p.saturating_sub(1)).unwrap_or(0);
+                for page_idx in (start_page..).take(200) {
                     let mut payload = json!({
                         "static": r#static,
                         "animated": animated,
@@ -299,7 +299,6 @@ impl Extractor for SteamgriddbExtractor {
                     if arr.len() < 48 || page.is_some() {
                         break;
                     }
-                    page_idx += 1;
                 }
             }
         }
