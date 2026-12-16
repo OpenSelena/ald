@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, MangaReader, WeebCentral, Webtoons, Tapas, IMHentai/Hentaiera/Hentairox/Hentaifox, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageChest, ImageFap, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, MangaReader, MangaTown, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -95,6 +95,15 @@ Supported sites so far:
 - `imagefap`: photos, galleries (`partial=true` AJAX pagination), folders/organizers, and user profiles
 - `paheal`: Shimmie2 posts and tag listings on `rule34.paheal.net` / `rule63.paheal.net` / `cosplay.paheal.net`
 - `rule34us`: `rule34.us` posts and cursor-paginated tag searches (`id:<...`)
+- `hentai2read`: manga series and chapters on `hentai2read.com` (`hentaicdn.com`)
+- `hentaihere`: manga series and chapters (`/m/S<id>`) on `hentaihere.com` (`rff_imageList`)
+- `komikcast`: chapters and manga across `komikcast*.*` mirrors
+- `mangatown`: multi-page manga chapters and series lists on `mangatown.com`
+- `tmohentai`: doujin galleries (`/contents/` and `/reader/`) on `tmohentai.com`
+- `imagebam`: galleries and single images (incl. thumb CDN URLs) on `imagebam.com` with NSFW/SFW cookie bypass
+- `sxypix`: galleries (`/w/<id>`) via `/php/gall.php` token POST on `sxypix.com`
+- `imageshack`: single images, albums, and user libraries via `/rest_api/v2` on `imageshack.com`
+- `imagepond`: images, videos, albums, and user profiles on `imagepond.net`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
