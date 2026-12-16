@@ -52,8 +52,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         match segments.as_slice() {
             [a, b, key] if is_hex2(a) && is_hex2(b) => {
                 let stem = key.split('.').next().unwrap_or(key);
-                is_alnum_len(stem, 8).then(|| Mode::Image {
-                    key: stem.to_string(),
+                let id = stem.split('_').next().unwrap_or(stem);
+                is_alnum_len(id, 8).then(|| Mode::Image {
+                    key: id.to_string(),
                 })
             }
             _ => None,
