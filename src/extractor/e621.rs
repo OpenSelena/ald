@@ -1,0 +1,297 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::time::Duration;
+use url::form_urlencoded::Serializer;
+use url::Url;
+
+use crate::extractor::{Ctx, Extractor, Extraction, MediaItem};
+
+const PER_PAGE: u64 = 320;
+
+pub struct E621Extractor;
+
+enum Target {
+    TagSearch { tags: String, start_page: u64 },
+    Post { id: String },
+}
+
+fn instance(host: &str) -> Option<(&'static str, &'static str)> {
+    match host {
+        "e621.net" => Some(("e621", "https://e621.net")),
+        "e926.net" => Some(("e926", "https://e926.net")),
+        "e6ai.net" => Some(("e6ai", "https://e6ai.net")),
+        _ => None,
+    }
+}
+
+fn parse_target(url: &Url) -> Option<(Target, &'static str, &'static str)> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let (category, root) = instance(&host)?;
+    let path = url.path().trim_end_matches('/');
+    if path == "/posts" {
+        let params: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        let tags = params
+            .iter()
+            .find(|(k, _)| k == "tags")
+            .map(|(_, v)| v.clone());
+        if let Some(tags) = tags {
+            let start_page = params
+                .iter()
+                .find(|(k, _)| k == "page")
+                .and_then(|(_, v)| v.parse::<u64>().ok())
+                .filter(|n| *n >= 1)
+                .unwrap_or(1);
+            return Some((Target::TagSearch { tags, start_page }, category, root));
+        }
+        return None;
+    }
+    let segments: Vec<&str> = url.path_segments()?.collect();
+    if segments.len() == 2
+        && segments[0] == "posts"
+        && !segments[1].is_empty()
+        && segments[1].chars().all(|c| c.is_ascii_digit())
+    {
+        return Some((Target::Post { id: segments[1].to_string() }, category, root));
+    }
+    None
+}
+
+fn api_user_agent() -> String {
+    format!("ald/{} (by igect)", env!("CARGO_PKG_VERSION"))
+}
+
+#[async_trait]
+impl Extractor for E621Extractor {
+    fn name(&self) -> &'static str {
+        "e621 / e926 / e6ai"
+    }
+
+    fn category(&self) -> &'static str {
+        "e621"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_target(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let (target, category, root) =
+            parse_target(&url).ok_or_else(|| anyhow::anyhow!("unsupported e621 URL"))?;
+        let ua = api_user_agent();
+        let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
+        let mut items = Vec::new();
+
+        match target {
+            Target::Post { id } => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{root}/posts/{id}.json"), &headers)
+                    .await?;
+                let post = data.get("post").unwrap_or(&data);
+                if let Some(item) = parse_post(post, root, category) {
+                    items.push(item);
+                }
+            }
+            Target::TagSearch { tags, start_page } => {
+                let mut page = start_page.max(1);
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("tags", &tags)
+                        .append_pair("limit", &PER_PAGE.to_string())
+                        .append_pair("page", &page.to_string())
+                        .finish();
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{root}/posts.json?{query}"), &headers)
+                        .await?;
+                    let posts: &[Value] = match &data {
+                        Value::Array(list) => list.as_slice(),
+                        Value::Object(map) => map
+                            .get("posts")
+                            .and_then(Value::as_array)
+                            .map(|v| v.as_slice())
+                            .unwrap_or(&[]),
+                        _ => &[],
+                    };
+                    if posts.is_empty() {
+                        break;
+                    }
+                    let count = posts.len();
+                    for post in posts {
+                        if let Some(item) = parse_post(post, root, category) {
+                            items.push(item);
+                        }
+                    }
+                    if count < PER_PAGE as usize || page >= 100_000 {
+                        break;
+                    }
+                    page += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+        }
+        Ok(Extraction { items })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+}
+
+fn json_id(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn parse_post(post: &Value, root: &str, category: &str) -> Option<MediaItem> {
+    let id = json_id(post.get("id")?)?;
+    let files = post.get("files");
+
+    let original_url = files
+        .and_then(|f| f.pointer("/original/url"))
+        .and_then(Value::as_str)
+        .or_else(|| post.pointer("/file/url").and_then(Value::as_str))
+        .unwrap_or("");
+    let ext = files
+        .and_then(|f| f.pointer("/meta/ext"))
+        .and_then(Value::as_str)
+        .or_else(|| post.pointer("/file/ext").and_then(Value::as_str))
+        .unwrap_or("bin");
+    let md5 = files
+        .and_then(|f| f.pointer("/meta/md5"))
+        .and_then(Value::as_str)
+        .or_else(|| post.pointer("/file/md5").and_then(Value::as_str))
+        .unwrap_or("");
+
+    let url = if !original_url.is_empty() {
+        original_url.to_string()
+    } else if md5.len() >= 4 {
+        let host = root.trim_start_matches("https://");
+        format!(
+            "https://static1.{host}/data/{}/{}/{md5}.{ext}",
+            &md5[0..2],
+            &md5[2..4]
+        )
+    } else {
+        return None;
+    };
+
+    let filename = if md5.is_empty() {
+        id.clone()
+    } else {
+        md5.to_string()
+    };
+
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), category.to_string());
+    fields.insert("id".into(), id.clone());
+    fields.insert("md5".into(), md5.to_string());
+    fields.insert("filename".into(), filename);
+    fields.insert("extension".into(), ext.to_string());
+    fields.insert(
+        "created_at".into(),
+        post.get("created_at").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    fields.insert(
+        "rating".into(),
+        post.get("rating").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    fields.insert(
+        "uploader".into(),
+        post.get("uploader_name").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+
+    let mut tags: Vec<String> = Vec::new();
+    match post.get("tags") {
+        Some(Value::Array(list)) => {
+            for tag in list {
+                if let Some(tag) = tag.as_str() {
+                    tags.push(tag.to_string());
+                }
+            }
+        }
+        Some(Value::Object(map)) => {
+            for (group, values) in map {
+                let Some(list) = values.as_array() else {
+                    continue;
+                };
+                let names: Vec<String> = list
+                    .iter()
+                    .filter_map(|t| t.as_str().map(str::to_string))
+                    .collect();
+                fields.insert(format!("tags_{group}"), names.join(" "));
+                tags.extend(names);
+            }
+        }
+        _ => {}
+    }
+    tags.sort();
+    fields.insert("tags".into(), tags.join(" "));
+
+    Some(MediaItem {
+        url,
+        fields,
+        referer: Some(format!("{root}/posts/{id}")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_new_e621_schema() {
+        let post = json!({
+            "id": 6933322u64,
+            "created_at": "2026-12-15T23:24:02.533-05:00",
+            "rating": "s",
+            "uploader_name": "SkyWater",
+            "files": {
+                "meta": {"md5": "1517d432fedcd82421170f538b4a8679", "ext": "jpg"},
+                "original": {"url": "https://static1.e621.net/data/15/17/1517d432fedcd82421170f538b4a8679.jpg"}
+            },
+            "tags": ["wolf", "canine"],
+            "file": {"url": "https://old.example/ignored.jpg", "ext": "jpg", "md5": "old"}
+        });
+        let item = parse_post(&post, "https://e621.net", "e621").unwrap();
+        assert_eq!(item.url, "https://static1.e621.net/data/15/17/1517d432fedcd82421170f538b4a8679.jpg");
+        assert_eq!(item.fields.get("filename").map(String::as_str), Some("1517d432fedcd82421170f538b4a8679"));
+        assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpg"));
+        assert_eq!(item.fields.get("tags").map(String::as_str), Some("canine wolf"));
+        assert_eq!(item.fields.get("rating").map(String::as_str), Some("s"));
+    }
+
+    #[test]
+    fn parses_old_e621_schema_and_falls_back_to_static_url() {
+        let post = json!({
+            "id": 12,
+            "created_at": "2020-01-01T00:00:00Z",
+            "rating": "q",
+            "file": {"url": "", "ext": "png", "md5": "aabbccddeeff"},
+            "tags": {"artist": ["someone"], "general": ["tag1"]}
+        });
+        let item = parse_post(&post, "https://e926.net", "e926").unwrap();
+        assert_eq!(item.url, "https://static1.e926.net/data/aa/bb/aabbccddeeff.png");
+        assert_eq!(item.fields.get("tags_artist").map(String::as_str), Some("someone"));
+        assert_eq!(item.fields.get("tags_general").map(String::as_str), Some("tag1"));
+        assert_eq!(item.fields.get("category").map(String::as_str), Some("e926"));
+    }
+
+    #[test]
+    fn matches_post_and_tag_search_urls_only() {
+        assert!(parse_target(&Url::parse("https://e621.net/posts?tags=wolf").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.net/posts/12345").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.net/posts").unwrap()).is_none());
+        assert!(parse_target(&Url::parse("https://example.com/posts?tags=wolf").unwrap()).is_none());
+    }
+}

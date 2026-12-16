@@ -1,0 +1,135 @@
+use anyhow::{anyhow, bail, Context, Result};
+use reqwest::cookie::{CookieStore, Jar};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use url::Url;
+
+pub const DEFAULT_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0";
+
+pub struct Client {
+    http: reqwest::Client,
+    #[allow(dead_code)]
+    jar: Arc<Jar>,
+    pub user_agent: String,
+    pub retries: u32,
+}
+
+impl Client {
+    pub fn new(user_agent: Option<String>, cookie_file: Option<&Path>, retries: u32) -> Result<Self> {
+        let jar = Arc::new(Jar::default());
+        if let Some(path) = cookie_file {
+            load_netscape_cookies(path, &jar)?;
+        }
+        let ua = user_agent.unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
+        let http = reqwest::Client::builder()
+            .user_agent(ua.clone())
+            .cookie_provider(jar.clone())
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .context("failed to build HTTP client")?;
+        Ok(Self {
+            http,
+            jar,
+            user_agent: ua,
+            retries,
+        })
+    }
+
+    pub fn raw(&self) -> &reqwest::Client {
+        &self.http
+    }
+
+    pub async fn get_bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
+        let resp = self.get_response(url, headers).await?;
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn get_text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String> {
+        let resp = self.get_response(url, headers).await?;
+        resp.text()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))
+    }
+
+    pub async fn get_json(&self, url: &str, headers: &[(&str, &str)]) -> Result<serde_json::Value> {
+        let resp = self.get_response(url, headers).await?;
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
+    }
+
+    async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {
+        let mut last_err = None;
+        for attempt in 0..=self.retries {
+            let mut req = self.http.get(url);
+            for (name, value) in headers {
+                req = req.header(*name, *value);
+            }
+            match req.send().await {
+                Ok(resp) if resp.status().is_success() => return Ok(resp),
+                Ok(resp) => {
+                    let status = resp.status();
+                    let retryable =
+                        status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                    let body = resp.text().await.unwrap_or_default();
+                    let snippet: String = body.chars().take(200).collect();
+                    if !retryable {
+                        bail!("GET {url} failed with {status}: {snippet}");
+                    }
+                    last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
+                }
+                Err(err) => {
+                    last_err = Some(anyhow!(err).context(format!("GET {url}")));
+                }
+            }
+            if attempt < self.retries {
+                let wait = 1000 * (attempt as u64 + 1);
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("GET {url} failed")))
+    }
+}
+
+/// Load cookies from a Netscape `cookies.txt` file into the shared jar.
+fn load_netscape_cookies(path: &Path, jar: &Jar) -> Result<()> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("failed to read cookies file {}", path.display()))?;
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let line = line.strip_prefix("#HttpOnly_").unwrap_or(line);
+        if line.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = line.split('\t').collect();
+        if parts.len() < 7 {
+            continue;
+        }
+        let domain = parts[0].trim_start_matches('.');
+        let cookie_path = parts[2];
+        let secure = parts[3].eq_ignore_ascii_case("TRUE");
+        let name = parts[5];
+        let value = parts[6..].join("\t");
+        let scheme = if secure { "https" } else { "http" };
+        let Ok(url) = Url::parse(&format!("{scheme}://{domain}{cookie_path}")) else {
+            continue;
+        };
+        let mut cookie = format!("{name}={value}; Domain={domain}; Path={cookie_path}");
+        if secure {
+            cookie.push_str("; Secure");
+        }
+        jar.add_cookie_str(&cookie, &url);
+    }
+    Ok(())
+}

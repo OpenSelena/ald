@@ -1,0 +1,153 @@
+use anyhow::{Context, Result};
+use futures_util::StreamExt;
+use reqwest::header::REFERER;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+
+use crate::archive::Archive;
+use crate::http::Client;
+
+#[derive(Clone, Debug)]
+pub struct Task {
+    pub url: String,
+    pub dest: PathBuf,
+    pub archive_key: String,
+    pub referer: Option<String>,
+    pub category: String,
+}
+
+#[derive(Debug)]
+pub enum Outcome {
+    Downloaded { dest: PathBuf, bytes: u64 },
+    Skipped { dest: PathBuf, reason: &'static str },
+    Simulated { dest: PathBuf },
+    Failed { dest: PathBuf, error: String },
+}
+
+pub struct DownloadOptions {
+    pub force: bool,
+    pub no_part: bool,
+    pub simulate: bool,
+    pub retries: u32,
+}
+
+pub async fn download_one(
+    client: &Client,
+    archive: Option<&Archive>,
+    task: Task,
+    opts: &DownloadOptions,
+) -> Outcome {
+    if let Some(archive) = archive {
+        if let Ok(true) = archive.contains(&task.archive_key) {
+            return Outcome::Skipped {
+                dest: task.dest,
+                reason: "archive",
+            };
+        }
+    }
+    if !opts.force && task.dest.exists() {
+        return Outcome::Skipped {
+            dest: task.dest,
+            reason: "exists",
+        };
+    }
+    if opts.simulate {
+        return Outcome::Simulated { dest: task.dest };
+    }
+    if let Some(parent) = task.dest.parent() {
+        if let Err(err) = tokio::fs::create_dir_all(parent).await {
+            return Outcome::Failed {
+                dest: task.dest,
+                error: format!("failed to create directory {}: {err}", parent.display()),
+            };
+        }
+    }
+
+    let part = if opts.no_part {
+        task.dest.clone()
+    } else {
+        part_path(&task.dest)
+    };
+
+    let mut last_error = String::new();
+    for attempt in 0..=opts.retries {
+        match try_once(client, &task, &part).await {
+            Ok(bytes) => {
+                if !opts.no_part {
+                    if let Err(err) = tokio::fs::rename(&part, &task.dest).await {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        return Outcome::Failed {
+                            dest: task.dest,
+                            error: format!("failed to rename {} to {}: {err}", part.display(), task.dest.display()),
+                        };
+                    }
+                }
+                if let Some(archive) = archive {
+                    let _ = archive.add(&task.archive_key);
+                }
+                return Outcome::Downloaded {
+                    dest: task.dest,
+                    bytes,
+                };
+            }
+            Err(err) => {
+                last_error = format!("{err:#}");
+                let _ = tokio::fs::remove_file(&part).await;
+                if attempt < opts.retries {
+                    tokio::time::sleep(Duration::from_millis(1000 * (attempt as u64 + 1))).await;
+                }
+            }
+        }
+    }
+    Outcome::Failed {
+        dest: task.dest,
+        error: last_error,
+    }
+}
+
+async fn try_once(client: &Client, task: &Task, part: &Path) -> Result<u64> {
+    let mut req = client.raw().get(&task.url);
+    if let Some(referer) = &task.referer {
+        req = req.header(REFERER, referer);
+    }
+    let resp = req.send().await.with_context(|| format!("GET {}", task.url))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        let snippet: String = body.chars().take(200).collect();
+        anyhow::bail!("GET {} returned {status}: {snippet}", task.url);
+    }
+    let mut file = tokio::fs::File::create(part)
+        .await
+        .with_context(|| format!("failed to create {}", part.display()))?;
+    let mut stream = resp.bytes_stream();
+    let mut total = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.with_context(|| format!("failed reading {}", task.url))?;
+        file.write_all(&chunk)
+            .await
+            .with_context(|| format!("failed writing {}", part.display()))?;
+        total += chunk.len() as u64;
+    }
+    file.flush()
+        .await
+        .with_context(|| format!("failed to flush {}", part.display()))?;
+    Ok(total)
+}
+
+fn part_path(dest: &Path) -> PathBuf {
+    let mut name = dest.as_os_str().to_os_string();
+    name.push(".part");
+    PathBuf::from(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn part_path_appends_suffix() {
+        assert_eq!(part_path(Path::new("/tmp/a/b.jpg")), PathBuf::from("/tmp/a/b.jpg.part"));
+    }
+}
