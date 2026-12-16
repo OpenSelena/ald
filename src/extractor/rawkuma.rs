@@ -61,7 +61,7 @@ fn manga_id_re() -> &'static Regex {
 
 fn href_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"href=['"]([^'"]+/manga/[^'"]+/chapter-[^'"]+)['"]"#).unwrap())
+    RE.get_or_init(|| Regex::new(r#"href=['"]([^'"]*/manga/[^'"]+/chapter-[^'"]+)['"]"#).unwrap())
 }
 
 fn parse_chapter_num(chapter_slug: &str) -> (String, String) {
