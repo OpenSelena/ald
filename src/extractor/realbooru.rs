@@ -54,7 +54,7 @@ fn post_link_re() -> &'static Regex {
 fn tag_link_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"<a class="(?:tag-type-)?([^"]+).*?;tags=([^"&]+)"#).unwrap()
+        Regex::new(r#"<a class="(?:tag-type-)?([^"]+).*?[;&]tags=([^"&]+)"#).unwrap()
     })
 }
 

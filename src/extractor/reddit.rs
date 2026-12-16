@@ -45,6 +45,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     let segments: Vec<String> = url
         .path_segments()?
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
+        .filter(|s| !s.is_empty())
         .collect();
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     match refs.as_slice() {

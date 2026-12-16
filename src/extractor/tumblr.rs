@@ -28,7 +28,7 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
         .collect();
 
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
-    if host.ends_with(".tumblr.com") {
+    if host.ends_with(".tumblr.com") && host != "www.tumblr.com" {
         let blog = host.trim_end_matches(".tumblr.com").to_string();
         return Some(match refs.as_slice() {
             [] | ["archive"] | ["page", _] => (blog.clone(), Mode::Blog { blog }),
