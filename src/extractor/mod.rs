@@ -25,6 +25,7 @@ pub mod fantia;
 pub mod flickr;
 pub mod foriio;
 pub mod furaffinity;
+pub mod furry34;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
@@ -32,6 +33,7 @@ pub mod gofile;
 pub mod hentai2read;
 pub mod hentaicosplays;
 pub mod hentaihere;
+pub mod hiperdex;
 pub mod imagebam;
 pub mod imagechest;
 pub mod imagefap;
@@ -46,10 +48,13 @@ pub mod imhentai;
 pub mod inkbunny;
 pub mod instagram;
 pub mod itaku;
+pub mod itchio;
 pub mod iwara;
+pub mod kaliscan;
 pub mod kemono;
 pub mod khinsider;
 pub mod komikcast;
+pub mod lexica;
 pub mod lolisafe;
 pub mod luscious;
 pub mod mangafire;
@@ -79,6 +84,7 @@ pub mod pixiv;
 pub mod pixnet;
 pub mod poipiku;
 pub mod px500;
+pub mod rawkuma;
 pub mod realbooru;
 pub mod reddit;
 pub mod redgifs;
@@ -88,11 +94,13 @@ pub mod rule34xyz;
 pub mod sankaku;
 pub mod scatbooru;
 pub mod scrolller;
+pub mod seiga;
 pub mod senmanga;
 pub mod simplyhentai;
 pub mod sizebooru;
 pub mod skeb;
 pub mod smugmug;
+pub mod steamgriddb;
 pub mod subscribestar;
 pub mod sxypix;
 pub mod szurubooru;
@@ -115,6 +123,7 @@ pub mod weebcentral;
 pub mod weebdex;
 pub mod wikimedia;
 pub mod xenforo;
+pub mod xfolio;
 pub mod ytdl;
 pub mod zerochan;
 
@@ -286,6 +295,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(weebdex::WeebdexExtractor),
             Box::new(tcbscans::TcbscansExtractor),
             Box::new(khinsider::KhinsiderExtractor),
+            Box::new(seiga::SeigaExtractor),
+            Box::new(xfolio::XfolioExtractor),
+            Box::new(furry34::Furry34Extractor),
+            Box::new(lexica::LexicaExtractor),
+            Box::new(itchio::ItchioExtractor),
+            Box::new(steamgriddb::SteamgriddbExtractor),
+            Box::new(rawkuma::RawkumaExtractor),
+            Box::new(kaliscan::KaliscanExtractor),
+            Box::new(hiperdex::HiperdexExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),

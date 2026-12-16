@@ -88,6 +88,13 @@ impl Client {
         None
     }
 
+    /// Add a cookie header string to the shared cookie jar for `domain_url`.
+    pub fn set_cookie(&self, domain_url: &str, cookie_str: &str) {
+        if let Ok(url) = Url::parse(domain_url) {
+            self.jar.add_cookie_str(cookie_str, &url);
+        }
+    }
+
     /// HEAD request returning status and headers without failing on 4xx
     /// (some gallery endpoints, e.g. Aryion `data.php`, signal folders and
     /// missing posts through HEAD responses).
@@ -133,6 +140,44 @@ impl Client {
             }
         }
         Err(last_err.unwrap_or_else(|| anyhow!("HEAD {url} failed")))
+    }
+
+    /// Perform a single non-redirecting HEAD request (falling back to GET on
+    /// 405) to inspect the raw status code and `Location` header.
+    pub async fn redirect_location(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Option<String>)> {
+        let client = reqwest::Client::builder()
+            .user_agent(self.user_agent.clone())
+            .cookie_provider(self.jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .context("failed to build no-redirect client")?;
+
+        for method in [reqwest::Method::HEAD, reqwest::Method::GET] {
+            let mut req = client.request(method.clone(), url);
+            for (name, value) in headers {
+                req = req.header(*name, *value);
+            }
+            let resp = req
+                .send()
+                .await
+                .with_context(|| format!("{method} {url}"))?;
+            let status = resp.status().as_u16();
+            if status == 405 && method == reqwest::Method::HEAD {
+                continue;
+            }
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            return Ok((status, location));
+        }
+        bail!("redirect check failed for {url}")
     }
 
     pub async fn get_bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
