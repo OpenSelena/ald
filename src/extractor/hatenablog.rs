@@ -71,8 +71,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     if let Some(rest) = path.strip_prefix("/entry/") {
         if !rest.is_empty() {
             return Some(Mode::Entry {
-                domain: host,
                 target_url: format!("https://{host}{path}"),
+                domain: host,
             });
         }
     }
