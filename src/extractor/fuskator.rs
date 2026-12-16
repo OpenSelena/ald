@@ -175,7 +175,14 @@ fn parse_search_page(html: &str) -> (Vec<String>, Option<String>) {
         rest = &after[end + 1..];
     }
 
-    let pages = between(html, "class=\"pages\"><span>", ">&gt;&gt;<");
+    let pages = {
+        let single = between(html, "class=\"pages\"><span>", ">&gt;<");
+        if !single.is_empty() {
+            single
+        } else {
+            between(html, "class=\"pages\"><span>", ">&gt;&gt;<")
+        }
+    };
     let next = if pages.is_empty() {
         None
     } else {
