@@ -69,7 +69,7 @@ fn extract_favorite_ids(page: &str) -> Vec<String> {
         .collect()
 }
 
-fn after(text: &str, marker: &str) -> &str {
+fn after<'a>(text: &'a str, marker: &str) -> &'a str {
     match text.find(marker) {
         Some(pos) => &text[pos + marker.len()..],
         None => "",

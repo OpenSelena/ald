@@ -90,7 +90,7 @@ fn split_html(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn after(text: &str, marker: &str) -> &str {
+fn after<'a>(text: &'a str, marker: &str) -> &'a str {
     match text.find(marker) {
         Some(pos) => &text[pos + marker.len()..],
         None => "",
@@ -490,9 +490,8 @@ impl Extractor for AryionExtractor {
                 user_hint = Some(user.clone());
                 extra.insert("user".into(), user.clone());
                 if *latest && !recursive {
-                    let mut serializer = Serializer::new(String::new());
-                    serializer.append_pair("name", user);
-                    let start = format!("{ROOT}/g4/latest.php?{}", serializer.finish());
+                    let encoded: String = url::form_urlencoded::byte_serialize(user.as_bytes()).collect();
+                    let start = format!("{ROOT}/g4/latest.php?name={encoded}");
                     fetch_ids_next(ctx, &start)
                         .await?
                         .into_iter()
