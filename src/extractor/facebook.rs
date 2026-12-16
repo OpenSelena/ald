@@ -33,7 +33,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .query_pairs()
         .find(|(k, _)| k == "fbid" || k == "v")
         .map(|(_, v)| v.into_owned());
-    let refs: Vec<&str> = segments.iter().copied().collect();
+    let refs: Vec<&str> = segments.to_vec();
     match refs.as_slice() {
         [_user, "posts", id] => Some(Mode::Single { id: (*id).to_string() }),
         [_user, "videos", id] => Some(Mode::Single { id: (*id).to_string() }),
