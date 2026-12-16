@@ -337,7 +337,8 @@ fn secret_tool_passwords() -> Vec<String> {
 
 fn derive_key(password: &str) -> [u8; 16] {
     let mut key = [0u8; 16];
-    pbkdf2::pbkdf2::<hmac::Hmac<sha1::Sha1>>(password.as_bytes(), b"saltysalt", 1, &mut key);
+    let _ =
+        pbkdf2::pbkdf2::<hmac::Hmac<sha1::Sha1>>(password.as_bytes(), b"saltysalt", 1, &mut key);
     key
 }
 
