@@ -386,7 +386,7 @@ mod tests {
         assert!(matches!(t1.kind, Kind::Article { title } if title == "Rust_(programming_language)"));
 
         let t2 = parse_target(&Url::parse("https://commons.wikimedia.org/wiki/Category:Cats").unwrap()).unwrap();
-        assert_eq!(t2.category, "wikimedia");
+        assert_eq!(t2.category, "wikimediacommons");
         assert!(matches!(t2.kind, Kind::Category { title } if title == "Category:Cats"));
 
         let t3 = parse_target(&Url::parse("https://zelda.fandom.com/wiki/File:Link.png").unwrap()).unwrap();
