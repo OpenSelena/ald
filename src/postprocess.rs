@@ -145,6 +145,9 @@ fn apply_one(
             let target = dest.with_file_name(&name);
             let mut map = serde_json::Map::new();
             for (key, value) in &f {
+                if key.starts_with('_') {
+                    continue;
+                }
                 map.insert(key.clone(), Value::String(value.clone()));
             }
             let text = serde_json::to_string_pretty(&Value::Object(map))?;

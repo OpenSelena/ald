@@ -180,6 +180,58 @@ impl Client {
         bail!("redirect check failed for {url}")
     }
 
+    /// Perform a single non-redirecting HEAD request and return status + all headers.
+    pub async fn head_no_redirect(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<HeadResponse> {
+        let client = reqwest::Client::builder()
+            .user_agent(self.user_agent.clone())
+            .cookie_provider(self.jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .context("failed to build no-redirect client")?;
+
+        let mut req = client.head(url);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req.send().await.with_context(|| format!("HEAD {url}"))?;
+        let status = resp.status().as_u16();
+        let headers = resp
+            .headers()
+            .iter()
+            .map(|(key, value)| {
+                (
+                    key.as_str().to_string(),
+                    value.to_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect();
+        Ok(HeadResponse { status, headers })
+    }
+
+    /// GET text and return `(status, body)` without failing on 4xx responses.
+    pub async fn get_text_status(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, String)> {
+        let mut req = self.http.get(url);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req.send().await.with_context(|| format!("GET {url}"))?;
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        Ok((status, body))
+    }
+
     pub async fn get_bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
         let resp = self.get_response(url, headers).await?;
         let bytes = resp
@@ -268,6 +320,49 @@ impl Client {
             bail!("POST {url} failed with {status}: {snippet}");
         }
         Ok(bytes.to_vec())
+    }
+
+    /// POST form-urlencoded key-value pairs and parse the JSON response.
+    pub async fn post_form_json(
+        &self,
+        url: &str,
+        form: &[(&str, &str)],
+        headers: &[(&str, &str)],
+    ) -> Result<serde_json::Value> {
+        let bytes = self.post_form(url, form, headers).await?;
+        serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
+    }
+
+    /// Perform a single non-redirecting empty POST and return `(status, Location, body)`.
+    pub async fn post_no_redirect(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Option<String>, String)> {
+        let client = reqwest::Client::builder()
+            .user_agent(self.user_agent.clone())
+            .cookie_provider(self.jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .context("failed to build no-redirect client")?;
+
+        let mut req = client.post(url);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
+        let status = resp.status().as_u16();
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let body = resp
+            .text()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        Ok((status, location, body))
     }
 
     async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {

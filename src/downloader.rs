@@ -234,11 +234,20 @@ async fn download_ytdl(
 }
 
 async fn try_once(client: &Client, task: &Task, part: &Path, resume_from: u64) -> Result<u64> {
-    let mut req = client.raw().get(&task.url);
+    let mut req = if let Some(form_json) = task.fields.get("_http_post_form") {
+        let pairs: Vec<(String, String)> = serde_json::from_str(form_json)
+            .with_context(|| format!("invalid _http_post_form for {}", task.url))?;
+        client.raw().post(&task.url).form(&pairs)
+    } else {
+        client.raw().get(&task.url)
+    };
     if let Some(referer) = &task.referer {
         req = req.header(REFERER, referer);
     }
-    if resume_from > 0 {
+    if let Some(auth) = task.fields.get("_http_auth") {
+        req = req.header(reqwest::header::AUTHORIZATION, auth);
+    }
+    if resume_from > 0 && !task.fields.contains_key("_http_post_form") {
         req = req.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
     let resp = req.send().await.with_context(|| format!("GET {}", task.url))?;

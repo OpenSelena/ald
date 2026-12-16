@@ -1,9 +1,18 @@
+pub mod adultempire;
+pub mod agnph;
+pub mod ahottie;
+pub mod allporncomic;
 pub mod ao3;
 pub mod arcalive;
+pub mod architizer;
+pub mod archive4;
 pub mod arena;
 pub mod artstation;
 pub mod aryion;
+pub mod audiochan;
+pub mod bbc;
 pub mod behance;
+pub mod bellazon;
 pub mod bilibili;
 pub mod blogger;
 pub mod bluesky;
@@ -11,38 +20,62 @@ pub mod boosty;
 pub mod booth;
 pub mod bunkr;
 pub mod catbox;
+pub mod cfake;
+pub mod chan2;
+pub mod chan2ch;
 pub mod chan4;
+pub mod chan4archives;
 pub mod chan8;
+pub mod chen2;
 pub mod chevereto;
 pub mod cien;
 pub mod civitai;
+pub mod comedywildlifephoto;
 pub mod comick;
+pub mod comicvine;
 pub mod cyberdrop;
+pub mod cyberfile;
 pub mod danbooru;
+pub mod dandadan;
+pub mod dankefuerslesen;
+pub mod desktopography;
 pub mod deviantart;
 pub mod directlink;
+pub mod discord;
 pub mod dynastyscans;
 pub mod e621;
 pub mod eightmuses;
+pub mod eporner;
 pub mod erome;
+pub mod everia;
 pub mod facebook;
 pub mod fanbox;
 pub mod fansly;
 pub mod fantia;
+pub mod fapachi;
+pub mod fapello;
+pub mod fikfap;
+pub mod filester;
+pub mod fitnakedgirls;
 pub mod flickr;
 pub mod foolfuuka;
+pub mod foolslide;
 pub mod foriio;
 pub mod furaffinity;
 pub mod furry34;
+pub mod fuskator;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
+pub mod girlsreleased;
+pub mod girlswithmuscle;
 pub mod gofile;
 pub mod hatenablog;
 pub mod hentai2read;
 pub mod hentaicosplays;
 pub mod hentaihere;
 pub mod hiperdex;
+pub mod hotleak;
 pub mod imagebam;
 pub mod imagechest;
 pub mod imagefap;
@@ -52,6 +85,7 @@ pub mod imageshack;
 pub mod imgbb;
 pub mod imgbox;
 pub mod imgpile;
+pub mod imgth;
 pub mod imgur;
 pub mod imhentai;
 pub mod inkbunny;
@@ -61,44 +95,64 @@ pub mod itaku;
 pub mod itchio;
 pub mod iwara;
 pub mod joyreactor;
+pub mod jschan;
 pub mod kabeuchi;
 pub mod kaliscan;
+pub mod keenspot;
 pub mod kemono;
 pub mod khinsider;
 pub mod komikcast;
+pub mod koofr;
+pub mod leakgallery;
 pub mod lensdump;
 pub mod lexica;
+pub mod lightroom;
+pub mod listal;
 pub mod livedoor;
 pub mod lofter;
 pub mod lolisafe;
 pub mod luscious;
+pub mod lynxchan;
+pub mod madokami;
+pub mod mangadex;
 pub mod mangafire;
 pub mod mangafox;
 pub mod mangafreak;
 pub mod mangahere;
-pub mod mangadex;
 pub mod manganelo;
 pub mod mangapark;
 pub mod mangaread;
 pub mod mangareader;
 pub mod mangataro;
 pub mod mangatown;
+pub mod mangoxo;
 pub mod mastodon;
 pub mod misskey;
+pub mod mixdrop;
 pub mod moebooru;
+pub mod motherless;
 pub mod myhentaigallery;
+pub mod myportfolio;
 pub mod naverblog;
+pub mod naverchzzk;
 pub mod naverwebtoon;
+pub mod nekohouse;
 pub mod newgrounds;
 pub mod nijie;
 pub mod nitter;
 pub mod nozomi;
+pub mod nsfwalbum;
+pub mod okporn;
 pub mod paheal;
 pub mod patreon;
 pub mod pexels;
 pub mod philomena;
+pub mod pholder;
 pub mod photo35;
+pub mod photovogue;
 pub mod picarto;
+pub mod picazor;
+pub mod pictoa;
 pub mod piczel;
 pub mod pillowfort;
 pub mod pinterest;
@@ -107,6 +161,11 @@ pub mod pixiv;
 pub mod pixnet;
 pub mod plurk;
 pub mod poipiku;
+pub mod poringa;
+pub mod pornhub;
+pub mod pornpics;
+pub mod pornstarstube;
+pub mod postmill;
 pub mod px500;
 pub mod rawkuma;
 pub mod readcomiconline;
@@ -116,17 +175,22 @@ pub mod redgifs;
 pub mod rule34us;
 pub mod rule34vault;
 pub mod rule34xyz;
+pub mod s3ndpics;
 pub mod sankaku;
 pub mod scatbooru;
 pub mod scrolller;
 pub mod seiga;
 pub mod senmanga;
+pub mod sexcom;
 pub mod shimmie2;
+pub mod shopify;
 pub mod simplyhentai;
 pub mod sizebooru;
 pub mod skeb;
 pub mod slideshare;
+pub mod slickpic;
 pub mod smugmug;
+pub mod soundgasm;
 pub mod speakerdeck;
 pub mod steamgriddb;
 pub mod subscribestar;
@@ -136,30 +200,45 @@ pub mod tapas;
 pub mod tcbscans;
 pub mod telegraph;
 pub mod tenor;
+pub mod thefap;
 pub mod thehentaiworld;
 pub mod three_d_booru;
 pub mod tiktok;
 pub mod tmohentai;
 pub mod toyhouse;
 pub mod tumblr;
+pub mod tumblrgallery;
+pub mod tungsten;
 pub mod twibooru;
 pub mod twitter;
 pub mod unsplash;
+pub mod uploadir;
+pub mod urlgalleries;
+pub mod vanillarock;
 pub mod vichan;
+pub mod vipergirls;
 pub mod vk;
 pub mod vsco;
 pub mod wallhaven;
 pub mod wallpapercave;
 pub mod warosu;
 pub mod weasyl;
+pub mod webmshare;
 pub mod webtoons;
 pub mod weebcentral;
 pub mod weebdex;
 pub mod weibo;
+pub mod whyp;
 pub mod wikiart;
+pub mod wikifeet;
 pub mod wikimedia;
+pub mod xasiat;
 pub mod xenforo;
 pub mod xfolio;
+pub mod xhamster;
+pub mod xvideos;
+pub mod yiffverse;
+pub mod yourlesbians;
 pub mod ytdl;
 pub mod zerochan;
 
@@ -376,6 +455,85 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(nitter::NitterExtractor),
             Box::new(slideshare::SlideshareExtractor),
             Box::new(speakerdeck::SpeakerdeckExtractor),
+            Box::new(chan2ch::Chan2chExtractor),
+            Box::new(chan2::Chan2Extractor),
+            Box::new(chen2::Chen2Extractor),
+            Box::new(archive4::Archive4Extractor),
+            Box::new(chan4archives::Chan4archivesExtractor),
+            Box::new(jschan::JschanExtractor),
+            Box::new(lynxchan::LynxchanExtractor),
+            Box::new(audiochan::AudiochanExtractor),
+            Box::new(bellazon::BellazonExtractor),
+            Box::new(postmill::PostmillExtractor),
+            Box::new(architizer::ArchitizerExtractor),
+            Box::new(bbc::BbcExtractor),
+            Box::new(comedywildlifephoto::ComedywildlifephotoExtractor),
+            Box::new(desktopography::DesktopographyExtractor),
+            Box::new(discord::DiscordExtractor),
+            Box::new(koofr::KoofrExtractor),
+            Box::new(lightroom::LightroomExtractor),
+            Box::new(listal::ListalExtractor),
+            Box::new(myportfolio::MyportfolioExtractor),
+            Box::new(naverchzzk::NaverchzzkExtractor),
+            Box::new(photovogue::PhotovogueExtractor),
+            Box::new(shopify::ShopifyExtractor),
+            Box::new(slickpic::SlickpicExtractor),
+            Box::new(tungsten::TungstenExtractor),
+            Box::new(vanillarock::VanillarockExtractor),
+            Box::new(whyp::WhypExtractor),
+            Box::new(cyberfile::CyberfileExtractor),
+            Box::new(filester::FilesterExtractor),
+            Box::new(mixdrop::MixdropExtractor),
+            Box::new(uploadir::UploadirExtractor),
+            Box::new(allporncomic::AllporncomicExtractor),
+            Box::new(comicvine::ComicvineExtractor),
+            Box::new(dandadan::DandadanExtractor),
+            Box::new(dankefuerslesen::DankefuerslesenExtractor),
+            Box::new(foolslide::FoolslideExtractor),
+            Box::new(keenspot::KeenspotExtractor),
+            Box::new(madokami::MadokamiExtractor),
+            Box::new(pholder::PholderExtractor),
+            Box::new(soundgasm::SoundgasmExtractor),
+            Box::new(webmshare::WebmshareExtractor),
+            Box::new(adultempire::AdultempireExtractor),
+            Box::new(agnph::AgnphExtractor),
+            Box::new(ahottie::AhottieExtractor),
+            Box::new(cfake::CfakeExtractor),
+            Box::new(eporner::EpornerExtractor),
+            Box::new(everia::EveriaExtractor),
+            Box::new(fapachi::FapachiExtractor),
+            Box::new(fapello::FapelloExtractor),
+            Box::new(fikfap::FikfapExtractor),
+            Box::new(fitnakedgirls::FitnakedgirlsExtractor),
+            Box::new(fuskator::FuskatorExtractor),
+            Box::new(girlsreleased::GirlsreleasedExtractor),
+            Box::new(girlswithmuscle::GirlswithmuscleExtractor),
+            Box::new(hotleak::HotleakExtractor),
+            Box::new(imgth::ImgthExtractor),
+            Box::new(leakgallery::LeakgalleryExtractor),
+            Box::new(mangoxo::MangoxoExtractor),
+            Box::new(motherless::MotherlessExtractor),
+            Box::new(nekohouse::NekohouseExtractor),
+            Box::new(nsfwalbum::NsfwalbumExtractor),
+            Box::new(okporn::OkpornExtractor),
+            Box::new(picazor::PicazorExtractor),
+            Box::new(pictoa::PictoaExtractor),
+            Box::new(poringa::PoringaExtractor),
+            Box::new(pornhub::PornhubExtractor),
+            Box::new(pornpics::PornpicsExtractor),
+            Box::new(pornstarstube::PornstarstubeExtractor),
+            Box::new(s3ndpics::S3ndpicsExtractor),
+            Box::new(sexcom::SexcomExtractor),
+            Box::new(thefap::ThefapExtractor),
+            Box::new(tumblrgallery::TumblrgalleryExtractor),
+            Box::new(urlgalleries::UrlgalleriesExtractor),
+            Box::new(vipergirls::VipergirlsExtractor),
+            Box::new(wikifeet::WikifeetExtractor),
+            Box::new(xasiat::XasiatExtractor),
+            Box::new(xhamster::XhamsterExtractor),
+            Box::new(xvideos::XvideosExtractor),
+            Box::new(yiffverse::YiffverseExtractor),
+            Box::new(yourlesbians::YourlesbiansExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
