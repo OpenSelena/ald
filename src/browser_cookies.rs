@@ -914,7 +914,9 @@ mod tests {
         debug_assert_eq!(data.len(), page_offset + page_header_len);
         data.extend_from_slice(&(cookie_size as u32).to_be_bytes());
         data.extend_from_slice(&1u32.to_be_bytes()); // flags: secure
-        for off in offsets {
+        // Header field order is url, name, path, value (strings are laid out
+        // in domain, path, name, value order above).
+        for off in [offsets[0], offsets[2], offsets[1], offsets[3]] {
             data.extend_from_slice(&off.to_be_bytes());
         }
         data.extend_from_slice(&0f64.to_be_bytes()); // expiry
