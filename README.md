@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, ArtStation, Wallhaven, Imgur, RedGIFs, Pixeldrain, 4chan, Erome, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -55,6 +55,14 @@ Supported sites so far:
 - `patreon`: API v2 paginated creator/collection/home posts + single-post bootstrap (with OpenGraph fallback)
 - `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
 - `kemono` / `coomer`: posts, creator archives, search, Discord channels via `/api/v1`
+- `fanbox`: Pixiv Fanbox posts, creators, tags, home/supporting feeds, and `pixiv.net/fanbox/creator` redirects
+- `artstation`: artworks (`4k`), user portfolios/albums/likes/collections/following, search, `artstn.co` links
+- `wallhaven`: wallpapers, searches, user uploads, favorites/collections (`extractor.wallhaven.api-key`)
+- `imgur`: images, albums, galleries (incl. animated `.mp4`), subreddits, tags, user submissions/favorites, search
+- `redgifs`: single GIFs/videos, galleries, user profiles, collections, niches, search
+- `pixeldrain`: single files, albums/lists (incl. ZIP option), filesystem folders
+- `4chan`: board thread queues and thread media via `a.4cdn.org`
+- `erome`: albums, user profiles, search
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
