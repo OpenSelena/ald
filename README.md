@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, MangaReader, MangaTown, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, SmugMug, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -104,6 +104,13 @@ Supported sites so far:
 - `sxypix`: galleries (`/w/<id>`) via `/php/gall.php` token POST on `sxypix.com`
 - `imageshack`: single images, albums, and user libraries via `/rest_api/v2` on `imageshack.com`
 - `imagepond`: images, videos, albums, and user profiles on `imagepond.net`
+- `senmanga`: chapters with `viewer=1` all-pages cookie on `raw.senmanga.com`
+- `mangaread`: manga series and chapter images on `mangaread.org`
+- `mangafreak`: series tables and chapters across `ww*.mangafreak.me`
+- `hentaicosplays`: story/image galleries across `hentai-cosplay-xxx.com`, `hentai-img-xxx.com`, and `porn-image.com`
+- `myhentaigallery`: original gallery images (`/original/`) and category/artist/group/parody tag listings on `myhentaigallery.com`
+- `pixnet`: photos (`api.pixnet.cc/oembed`), sets, folders, and user album lists on `*.pixnet.net`
+- `smugmug`: images, albums, folders, and user galleries via SmugMug API v2 (`_expand` + `smugmug:album:` queues)
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

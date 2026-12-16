@@ -26,6 +26,7 @@ pub mod gelbooru_v01;
 pub mod generic;
 pub mod gofile;
 pub mod hentai2read;
+pub mod hentaicosplays;
 pub mod hentaihere;
 pub mod imagebam;
 pub mod imagechest;
@@ -43,15 +44,18 @@ pub mod komikcast;
 pub mod lolisafe;
 pub mod mangafire;
 pub mod mangafox;
+pub mod mangafreak;
 pub mod mangahere;
 pub mod mangadex;
 pub mod manganelo;
 pub mod mangapark;
+pub mod mangaread;
 pub mod mangareader;
 pub mod mangatown;
 pub mod mastodon;
 pub mod misskey;
 pub mod moebooru;
+pub mod myhentaigallery;
 pub mod newgrounds;
 pub mod paheal;
 pub mod patreon;
@@ -60,6 +64,7 @@ pub mod pillowfort;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod pixiv;
+pub mod pixnet;
 pub mod px500;
 pub mod realbooru;
 pub mod reddit;
@@ -68,8 +73,10 @@ pub mod rule34us;
 pub mod rule34vault;
 pub mod rule34xyz;
 pub mod sankaku;
+pub mod senmanga;
 pub mod sizebooru;
 pub mod skeb;
+pub mod smugmug;
 pub mod subscribestar;
 pub mod sxypix;
 pub mod szurubooru;
@@ -232,6 +239,13 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(sxypix::SxypixExtractor),
             Box::new(imageshack::ImageshackExtractor),
             Box::new(imagepond::ImagepondExtractor),
+            Box::new(senmanga::SenmangaExtractor),
+            Box::new(mangaread::MangareadExtractor),
+            Box::new(mangafreak::MangafreakExtractor),
+            Box::new(hentaicosplays::HentaicosplaysExtractor),
+            Box::new(myhentaigallery::MyhentaigalleryExtractor),
+            Box::new(pixnet::PixnetExtractor),
+            Box::new(smugmug::SmugmugExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
