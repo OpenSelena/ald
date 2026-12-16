@@ -51,7 +51,6 @@ fn extract_next_data(html: &str) -> Option<Value> {
 struct MangaInfo {
     title: String,
     build_id: String,
-    slug: String,
 }
 
 async fn manga_info(ctx: &Ctx<'_>, slug: &str) -> Result<MangaInfo> {
@@ -72,11 +71,7 @@ async fn manga_info(ctx: &Ctx<'_>, slug: &str) -> Result<MangaInfo> {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    Ok(MangaInfo {
-        title,
-        build_id,
-        slug: slug.to_string(),
-    })
+    Ok(MangaInfo { title, build_id })
 }
 
 fn chapter_queue_url(slug: &str, ch: &Value) -> Option<String> {

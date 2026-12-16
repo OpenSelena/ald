@@ -104,7 +104,7 @@ fn parse_pages(html: &str) -> Vec<String> {
 fn chapter_metadata(html: &str) -> BTreeMap<String, String> {
     let mut fields = BTreeMap::new();
     let title_html = between(html, "<h3 id='chapter-title'><b>", "</b>");
-    let title_text = strip_tags(&title_html);
+    let title_text = strip_tags(title_html);
     // "Manga Name ch12: Chapter Title" / "Manga Name ch12.5"
     if let Some(pos) = title_text.find(" ch") {
         fields.insert("manga".into(), title_text[..pos].trim().to_string());
