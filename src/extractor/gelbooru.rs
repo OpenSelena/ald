@@ -43,13 +43,11 @@ fn resolve(url: &Url) -> Option<Instance> {
 }
 
 fn query_map(url: &Url) -> HashMap<String, String> {
-    url.query_pairs().into_owned().into_iter().collect()
+    url.query_pairs().into_owned().collect()
 }
 
 fn parse_target(url: &Url) -> Option<Target> {
-    if resolve(url).is_none() {
-        return None;
-    }
+    resolve(url)?;
     let params = query_map(url);
     let page = params.get("page").map(String::as_str).unwrap_or("");
     if page == "post" {

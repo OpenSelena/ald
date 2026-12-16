@@ -84,7 +84,7 @@ pub fn list() -> Vec<(&'static str, &'static str)> {
 
 pub fn extension_from_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
-    let segment = parsed.path_segments()?.last()?;
+    let segment = parsed.path_segments()?.next_back()?;
     let (_, ext) = segment.rsplit_once('.')?;
     if ext.is_empty() || ext.len() > 10 {
         return None;

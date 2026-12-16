@@ -37,11 +37,9 @@ fn resolve(url: &Url) -> Option<Instance> {
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
-    if resolve(url).is_none() {
-        return None;
-    }
+    resolve(url)?;
     let params: std::collections::HashMap<String, String> =
-        url.query_pairs().into_owned().into_iter().collect();
+        url.query_pairs().into_owned().collect();
     if params.get("page").map(String::as_str) != Some("post") {
         return None;
     }

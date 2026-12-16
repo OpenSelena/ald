@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 /// - `{field!l|!u|!c|!t|!s|!r|!a}` conversions (lower/upper/capitalize/title/str/repr/ascii)
 /// - `{field:%Y-%m-%d %H:%M:%S}` date formatting for ISO timestamps
 /// - `{{` and `}}` escapes
+///
 /// Missing fields render as an empty string.
 pub fn render(template: &str, fields: &BTreeMap<String, String>) -> String {
     let mut out = String::with_capacity(template.len());
@@ -264,8 +265,8 @@ pub fn format_date(value: &str, pattern: &str) -> String {
             Some('H') => out.push_str(&format!("{hour:02}")),
             Some('M') => out.push_str(&format!("{minute:02}")),
             Some('S') => out.push_str(&format!("{second:02}")),
-            Some('B') => out.push_str(if month >= 1 && month <= 12 { MONTHS_FULL[(month - 1) as usize] } else { "" }),
-            Some('b') => out.push_str(if month >= 1 && month <= 12 { MONTHS_ABBR[(month - 1) as usize] } else { "" }),
+            Some('B') => out.push_str(if (1..=12).contains(&month) { MONTHS_FULL[(month - 1) as usize] } else { "" }),
+            Some('b') => out.push_str(if (1..=12).contains(&month) { MONTHS_ABBR[(month - 1) as usize] } else { "" }),
             Some('A') => out.push_str(weekday),
             Some('a') => out.push_str(&weekday[..3.min(weekday.len())]),
             Some('p') => out.push_str(if hour < 12 { "AM" } else { "PM" }),
