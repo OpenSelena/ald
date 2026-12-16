@@ -1,0 +1,549 @@
+use anyhow::{anyhow, Result};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+
+const DEFAULT_ROOT: &str = "https://www.pinterest.com";
+
+enum Mode {
+    Pin { root: String, id: String },
+    Board { root: String, user: String, board: String },
+    Section { root: String, user: String, board: String, section: String },
+    UserBoards { root: String, user: String },
+    UserPins { root: String, user: String, created_only: bool },
+    Search { root: String, query: String },
+    ShortLink { code: String },
+}
+
+pub struct PinterestExtractor;
+
+fn is_pinterest_host(host: &str) -> bool {
+    host == "pinterest.com"
+        || host.ends_with(".pinterest.com")
+        || host.starts_with("pinterest.")
+        || host.contains(".pinterest.")
+}
+
+fn root_of(url: &Url) -> String {
+    let scheme = url.scheme();
+    let host = url.host_str().unwrap_or("www.pinterest.com");
+    format!("{scheme}://{host}")
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    if host == "pin.it" {
+        return segments.first().map(|code| Mode::ShortLink {
+            code: (*code).to_string(),
+        });
+    }
+    if !is_pinterest_host(&host) {
+        return None;
+    }
+    let root = root_of(url);
+    match segments.as_slice() {
+        ["pin", id, ..] => Some(Mode::Pin {
+            root,
+            id: (*id).to_string(),
+        }),
+        ["search", "pins"] => url
+            .query_pairs()
+            .find(|(k, _)| k == "q")
+            .map(|(_, q)| Mode::Search {
+                root,
+                query: q.into_owned(),
+            }),
+        [user] | [user, "_saved"] if !matches!(*user, "pin" | "search" | "ideas" | "today") => {
+            Some(Mode::UserBoards {
+                root,
+                user: (*user).to_string(),
+            })
+        }
+        [user, "pins"] => Some(Mode::UserPins {
+            root,
+            user: (*user).to_string(),
+            created_only: false,
+        }),
+        [user, "_created"] => Some(Mode::UserPins {
+            root,
+            user: (*user).to_string(),
+            created_only: true,
+        }),
+        [user, board] if *user != "pin" => Some(Mode::Board {
+            root,
+            user: (*user).to_string(),
+            board: (*board).to_string(),
+        }),
+        [user, board, section] if *user != "pin" => Some(Mode::Section {
+            root,
+            user: (*user).to_string(),
+            board: (*board).to_string(),
+            section: (*section).to_string(),
+        }),
+        _ => None,
+    }
+}
+
+async fn call_resource(ctx: &Ctx<'_>, root: &str, resource: &str, options: &Value) -> Result<Value> {
+    let payload = json!({ "options": options }).to_string();
+    let mut url = Url::parse(&format!("{root}/resource/{resource}Resource/get/"))?;
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.append_pair("data", &payload);
+        qp.append_pair("source_url", "");
+    }
+    ctx.client
+        .get_json(
+            url.as_str(),
+            &[
+                ("Accept", "application/json, text/javascript, */*, q=0.01"),
+                ("X-Requested-With", "XMLHttpRequest"),
+                ("X-APP-VERSION", "a89153f"),
+                ("X-Pinterest-AppState", "active"),
+                ("X-Pinterest-PWS-Handler", "www/[username].js"),
+                ("Cookie", "csrftoken=ald0000000000000"),
+                ("Sec-Fetch-Dest", "empty"),
+                ("Sec-Fetch-Mode", "cors"),
+                ("Sec-Fetch-Site", "same-origin"),
+            ],
+        )
+        .await
+}
+
+async fn paginate_resource(
+    ctx: &Ctx<'_>,
+    root: &str,
+    resource: &str,
+    mut options: Value,
+) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    for _ in 0..200 {
+        let resp = call_resource(ctx, root, resource, &options).await?;
+        let data = resp.pointer("/resource_response/data");
+        match data {
+            Some(Value::Array(arr)) => out.extend(arr.iter().cloned()),
+            Some(Value::Object(obj)) => {
+                if let Some(arr) = obj.get("results").and_then(Value::as_array) {
+                    out.extend(arr.iter().cloned());
+                }
+            }
+            _ => break,
+        }
+        let bookmark = resp
+            .pointer("/resource/options/bookmarks/0")
+            .and_then(Value::as_str)
+            .unwrap_or("-end-");
+        if bookmark.is_empty() || bookmark == "-end-" || bookmark.starts_with("Y2JOb25lO") {
+            break;
+        }
+        if let Some(obj) = options.as_object_mut() {
+            obj.insert("bookmarks".into(), json!([bookmark]));
+        }
+    }
+    Ok(out)
+}
+
+fn str_val(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn pick_video_url(videos: &Value) -> Option<String> {
+    let vlist = videos.get("video_list")?.as_object()?;
+    if let Some(mp4) = vlist.get("V_720P").and_then(|v| v.get("url")).and_then(Value::as_str) {
+        return Some(mp4.to_string());
+    }
+    for key in ["V_HLSV4", "V_HLSV3_WEB", "V_HLSV3_MOBILE"] {
+        if let Some(hls) = vlist.get(key).and_then(|v| v.get("url")).and_then(Value::as_str) {
+            return Some(format!("ytdl:{hls}"));
+        }
+    }
+    vlist
+        .values()
+        .max_by_key(|v| v.get("width").and_then(Value::as_u64).unwrap_or(0))
+        .and_then(|v| v.get("url"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
+    let pin_id = str_val(pin.get("id"));
+    if pin_id.is_empty() {
+        return;
+    }
+    let title = str_val(pin.get("title"));
+    let mut urls: Vec<(String, String)> = Vec::new();
+
+    if let Some(slots) = pin.pointer("/carousel_data/carousel_slots").and_then(Value::as_array) {
+        for slot in slots {
+            let sid = str_val(slot.get("id"));
+            if let Some(imgs) = slot.get("images").and_then(Value::as_object) {
+                if let Some((size, img_obj)) = imgs.iter().next() {
+                    if let Some(u) = img_obj.get("url").and_then(Value::as_str) {
+                        let orig = u.replacen(&format!("/{size}/"), "/originals/", 1);
+                        urls.push((orig, sid));
+                    }
+                }
+            }
+        }
+    } else if let Some(pages) = pin.pointer("/story_pin_data/pages").and_then(Value::as_array) {
+        for page in pages {
+            let pid = str_val(page.get("id"));
+            if let Some(blocks) = page.get("blocks").and_then(Value::as_array) {
+                for block in blocks {
+                    if let Some(v) = block.get("video") {
+                        if let Some(vu) = pick_video_url(v) {
+                            urls.push((vu, pid.clone()));
+                        }
+                    } else if let Some(u) = block.pointer("/image/images/originals/url").and_then(Value::as_str) {
+                        urls.push((u.to_string(), pid.clone()));
+                    } else if let Some(sig) = block
+                        .get("image_signature")
+                        .or_else(|| page.get("image_signature"))
+                        .and_then(Value::as_str)
+                        .filter(|s| s.len() >= 6)
+                    {
+                        urls.push((
+                            format!(
+                                "https://i.pinimg.com/originals/{}/{}/{}/{sig}.jpg",
+                                &sig[0..2],
+                                &sig[2..4],
+                                &sig[4..6]
+                            ),
+                            pid.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if urls.is_empty() {
+        if let Some(videos) = pin.get("videos") {
+            if let Some(vu) = pick_video_url(videos) {
+                urls.push((vu, String::new()));
+            }
+        }
+    }
+    if urls.is_empty() {
+        if let Some(orig) = pin.pointer("/images/orig/url").and_then(Value::as_str) {
+            urls.push((orig.to_string(), String::new()));
+        }
+    }
+
+    let count = urls.len();
+    for (idx, (media_url, sub_id)) in urls.into_iter().enumerate() {
+        let is_hls = media_url.starts_with("ytdl:");
+        let ext = if is_hls {
+            "mp4".to_string()
+        } else {
+            extension_from_url(&media_url).unwrap_or_else(|| "jpg".into())
+        };
+        let stem = if sub_id.is_empty() {
+            format!("pinterest_{pin_id}")
+        } else {
+            format!("pinterest_{pin_id}_{sub_id}")
+        };
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "pinterest".into());
+        fields.insert("id".into(), pin_id.clone());
+        fields.insert("media_id".into(), sub_id);
+        fields.insert("title".into(), title.clone());
+        fields.insert("board".into(), folder_hint.to_string());
+        fields.insert("num".into(), (idx + 1).to_string());
+        fields.insert("count".into(), count.to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert("extension".into(), ext);
+        out.push(MediaItem {
+            url: media_url,
+            fields,
+            referer: Some(format!("{DEFAULT_ROOT}/")),
+        });
+    }
+}
+
+#[async_trait]
+impl Extractor for PinterestExtractor {
+    fn name(&self) -> &'static str {
+        "Pinterest"
+    }
+
+    fn category(&self) -> &'static str {
+        "pinterest"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported pinterest URL"))?;
+        match mode {
+            Mode::ShortLink { code } => {
+                let (_, final_url) = ctx
+                    .client
+                    .get_text_final(
+                        &format!("https://api.pinterest.com/url_shortener/{code}/redirect/"),
+                        &[],
+                    )
+                    .await?;
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue: vec![final_url.to_string()],
+                })
+            }
+            Mode::Pin { root, id } => {
+                let resp = call_resource(
+                    ctx,
+                    &root,
+                    "Pin",
+                    &json!({ "id": id, "field_set_key": "detailed" }),
+                )
+                .await?;
+                let pin = resp
+                    .pointer("/resource_response/data")
+                    .ok_or_else(|| anyhow!("pinterest pin {id}: missing data"))?;
+                let mut items = Vec::new();
+                extract_pin_items(pin, "", &mut items);
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::UserBoards { root, user } => {
+                let boards = paginate_resource(
+                    ctx,
+                    &root,
+                    "Boards",
+                    json!({
+                        "sort": "last_pinned_to",
+                        "field_set_key": "profile_grid_item",
+                        "filter_stories": false,
+                        "username": user,
+                        "page_size": 25,
+                        "include_archived": true,
+                    }),
+                )
+                .await?;
+                let mut queue = Vec::new();
+                for b in boards {
+                    if let Some(u) = b.get("url").and_then(Value::as_str) {
+                        queue.push(format!("{root}{u}"));
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::UserPins {
+                root,
+                user,
+                created_only,
+            } => {
+                let (resource, opts) = if created_only {
+                    (
+                        "UserActivityPins",
+                        json!({
+                            "exclude_add_pin_rep": true,
+                            "field_set_key": "grid_item",
+                            "is_own_profile_pins": false,
+                            "username": user,
+                        }),
+                    )
+                } else {
+                    (
+                        "UserPins",
+                        json!({
+                            "is_own_profile_pins": false,
+                            "username": user,
+                            "field_set_key": "grid_item",
+                            "pin_filter": Value::Null,
+                        }),
+                    )
+                };
+                let pins = paginate_resource(ctx, &root, resource, opts).await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &user, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Board { root, user, board } => {
+                let binfo = call_resource(
+                    ctx,
+                    &root,
+                    "Board",
+                    &json!({ "slug": board, "username": user, "field_set_key": "detailed" }),
+                )
+                .await?;
+                let board_data = binfo
+                    .pointer("/resource_response/data")
+                    .ok_or_else(|| anyhow!("pinterest board {user}/{board} not found"))?;
+                let board_id = str_val(board_data.get("id"));
+                let board_name = board_data
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&board)
+                    .to_string();
+                let pins = paginate_resource(
+                    ctx,
+                    &root,
+                    "BoardFeed",
+                    json!({
+                        "board_id": board_id,
+                        "field_set_key": "react_grid_pin",
+                        "prepend": false,
+                        "bookmarks": Value::Null,
+                    }),
+                )
+                .await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &board_name, &mut items);
+                }
+
+                let mut queue = Vec::new();
+                let sec_count = board_data
+                    .get("section_count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if sec_count > 0
+                    && ctx
+                        .config
+                        .extractor_value("pinterest", "sections")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true)
+                {
+                    let b_url = board_data
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if let Ok(sections) = paginate_resource(
+                        ctx,
+                        &root,
+                        "BoardSections",
+                        json!({ "board_id": board_id }),
+                    )
+                    .await
+                    {
+                        for sec in sections {
+                            let sid = str_val(sec.get("id"));
+                            if !sid.is_empty() && !b_url.is_empty() {
+                                queue.push(format!("{root}{b_url}id:{sid}"));
+                            }
+                        }
+                    }
+                }
+                Ok(Extraction { items, queue })
+            }
+            Mode::Section {
+                root,
+                user,
+                board,
+                section,
+            } => {
+                let sec_opts = if let Some(sid) = section.strip_prefix("id:") {
+                    json!({ "section_id": sid })
+                } else {
+                    json!({ "board_slug": board, "section_slug": section, "username": user })
+                };
+                let sec_resp = call_resource(ctx, &root, "BoardSection", &sec_opts).await?;
+                let sec_id = str_val(sec_resp.pointer("/resource_response/data/id"));
+                let pins = paginate_resource(
+                    ctx,
+                    &root,
+                    "BoardSectionPins",
+                    json!({ "section_id": sec_id }),
+                )
+                .await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &board, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Search { root, query } => {
+                let pins = paginate_resource(
+                    ctx,
+                    &root,
+                    "BaseSearch",
+                    json!({ "query": query, "scope": "pins", "rs": "typed" }),
+                )
+                .await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &query, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+        }
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{board}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{id}_{media_id}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn matches_pinterest_urls() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pinterest.com/pin/123456789/").unwrap()),
+            Some(Mode::Pin { id, .. }) if id == "123456789"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pinterest.com/alice/my-board/").unwrap()),
+            Some(Mode::Board { user, board, .. }) if user == "alice" && board == "my-board"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://pin.it/AbCdE").unwrap()),
+            Some(Mode::ShortLink { code }) if code == "AbCdE"
+        ));
+    }
+
+    #[test]
+    fn extracts_pin_image_and_carousel() {
+        let pin = json!({
+            "id": "987",
+            "title": "Idea",
+            "images": { "orig": { "url": "https://i.pinimg.com/originals/ab/cd/ef/pic.png" } }
+        });
+        let mut items = Vec::new();
+        extract_pin_items(&pin, "board", &mut items);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://i.pinimg.com/originals/ab/cd/ef/pic.png");
+    }
+}

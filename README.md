@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, ArtStation, Wallhaven, Imgur, RedGIFs, Pixeldrain, 4chan, Erome, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Wallhaven, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -63,6 +63,13 @@ Supported sites so far:
 - `pixeldrain`: single files, albums/lists (incl. ZIP option), filesystem folders
 - `4chan`: board thread queues and thread media via `a.4cdn.org`
 - `erome`: albums, user profiles, search
+- `skeb`: works, creator portfolios, sent requests, Algolia search, following lists
+- `zerochan`: single entries and paginated tag searches (`?json=1`)
+- `gofile`: folders (auto guest token + `X-Website-Token`, optional password and recursion)
+- `fantia`: posts, fanclubs, supporting plans via `/api/v1/posts`
+- `subscribestar`: `.com` and `.adult` posts and infinite-scroll user timelines
+- `newgrounds`: art, audio, portal movies, user tabs/favorites, search
+- `pinterest`: pins, carousels, story pins, videos, boards, board sections, search, `pin.it` short links
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
