@@ -536,7 +536,7 @@ mod tests {
         let mut items = Vec::new();
         collect_post_files("kemono", "https://kemono.cr", &post, &mut items);
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].url, "https://kemono.cr/data/bb/bb/extra.jpg");
-        assert_eq!(items[1].url, format!("https://kemono.cr/data{path}"));
+        assert_eq!(items[0].url, format!("https://kemono.cr/data{path}"));
+        assert_eq!(items[1].url, "https://kemono.cr/data/bb/bb/extra.jpg");
     }
 }

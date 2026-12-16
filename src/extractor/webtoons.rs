@@ -169,9 +169,9 @@ impl Extractor for WebtoonsExtractor {
                 let mut queue = Vec::new();
                 for _ in 0..200 {
                     let path = format!("{base_path}/list?title_no={title_no}&page={page_no}");
-                    let (html, final_url) = ctx
+                    let html = ctx
                         .client
-                        .get_text_final(&format!("{ROOT}{path}"), &[("Cookie", AGE_GATE_COOKIE)])
+                        .get_text(&format!("{ROOT}{path}"), &[("Cookie", AGE_GATE_COOKIE)])
                         .await?;
                     let eps = parse_comic_episodes(&html);
                     if eps.is_empty() {
@@ -183,7 +183,6 @@ impl Extractor for WebtoonsExtractor {
                         }
                     }
                     let next_path = format!("title_no={title_no}&page={}", page_no + 1);
-                    let _ = final_url;
                     if !html.contains(&next_path) {
                         break;
                     }

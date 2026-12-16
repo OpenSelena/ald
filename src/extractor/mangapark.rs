@@ -216,7 +216,7 @@ impl Extractor for MangaparkExtractor {
                             }),
                         )
                         .await?;
-                        let matched = sources
+                        sources
                             .as_array()
                             .and_then(|arr| {
                                 arr.iter().find_map(|item| {
@@ -232,8 +232,7 @@ impl Extractor for MangaparkExtractor {
                                     }
                                 })
                             })
-                            .ok_or_else(|| anyhow!("mangapark source '{source}' not found"))?;
-                        matched
+                            .ok_or_else(|| anyhow!("mangapark source '{source}' not found"))?
                     };
                     graphql(
                         ctx,
