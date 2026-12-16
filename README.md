@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, Cyberdrop, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, MangaReader, WeebCentral, Webtoons, Tapas, IMHentai/Hentaiera/Hentairox/Hentaifox, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageChest, ImageFap, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -89,6 +89,12 @@ Supported sites so far:
 - `weasyl`: submissions, journals, user galleries, folders, and favorites with optional `X-Weasyl-API-Key`
 - `iwara`: images, videos (with SHA-1 `X-Version` source resolution), playlists, profiles, search, and tags on `iwara.tv` / `iwara.ai`
 - `rule34xyz`: posts, playlists, and tag searches on `rule34.xyz` / `rule34.world` via `/api/v2`
+- `imhentai`: galleries, tag/artist/parody/category/character listings, and search across `imhentai.xxx`, `hentaiera.com`, `hentairox.com`, `hentaifox.com`, `hentaienvy.com`, `hentaizap.com`
+- `mangareader`: `mangareader.to` manga series and chapters/volumes via AJAX image lists (`lang` filter)
+- `imagechest`: `imgchest.com` galleries (`data-page` JSON + optional Bearer API) and user profiles
+- `imagefap`: photos, galleries (`partial=true` AJAX pagination), folders/organizers, and user profiles
+- `paheal`: Shimmie2 posts and tag listings on `rule34.paheal.net` / `rule63.paheal.net` / `cosplay.paheal.net`
+- `rule34us`: `rule34.us` posts and cursor-paginated tag searches (`id:<...`)
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

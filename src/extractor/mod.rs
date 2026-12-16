@@ -25,8 +25,11 @@ pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
 pub mod gofile;
+pub mod imagechest;
+pub mod imagefap;
 pub mod imagehosts;
 pub mod imgur;
+pub mod imhentai;
 pub mod inkbunny;
 pub mod instagram;
 pub mod iwara;
@@ -38,10 +41,12 @@ pub mod mangahere;
 pub mod mangadex;
 pub mod manganelo;
 pub mod mangapark;
+pub mod mangareader;
 pub mod mastodon;
 pub mod misskey;
 pub mod moebooru;
 pub mod newgrounds;
+pub mod paheal;
 pub mod patreon;
 pub mod pexels;
 pub mod pillowfort;
@@ -52,6 +57,7 @@ pub mod px500;
 pub mod realbooru;
 pub mod reddit;
 pub mod redgifs;
+pub mod rule34us;
 pub mod rule34vault;
 pub mod rule34xyz;
 pub mod sankaku;
@@ -202,6 +208,12 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(weasyl::WeasylExtractor),
             Box::new(iwara::IwaraExtractor),
             Box::new(rule34xyz::Rule34xyzExtractor),
+            Box::new(imhentai::ImhentaiExtractor),
+            Box::new(mangareader::MangareaderExtractor),
+            Box::new(imagechest::ImagechestExtractor),
+            Box::new(imagefap::ImagefapExtractor),
+            Box::new(paheal::PahealExtractor),
+            Box::new(rule34us::Rule34usExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
@@ -239,6 +251,32 @@ pub fn join_url(root: &str, url: &str) -> String {
     } else {
         format!("{}/{}", root.trim_end_matches('/'), url)
     }
+}
+
+/// Extract the substring between the first occurrence of `begin` and the following `end`.
+pub fn between<'a>(text: &'a str, begin: &str, end: &str) -> &'a str {
+    let Some(start) = text.find(begin).map(|p| p + begin.len()) else {
+        return "";
+    };
+    let rest = &text[start..];
+    match rest.find(end) {
+        Some(stop) => &rest[..stop],
+        None => "",
+    }
+}
+
+/// Decode common HTML character entities.
+pub fn unescape_html(input: &str) -> String {
+    input
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&#x2F;", "/")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]
