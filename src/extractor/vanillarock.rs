@@ -266,13 +266,13 @@ mod tests {
 
     #[test]
     fn parses_post_and_tag_html() {
-        let post_html = r#"
+        let post_html = r##"
 <h1 class="entry-title">Sample &amp; Set</h1>
 <div class="main-img"><a href="https://vanilla-rock.com/img/a.jpg"><img src="t.jpg"></a></div>
 <div class="main-img"><a href="/img/b.png"><img src="t2.jpg"></a></div>
 <div class="date">2025-02-03</div>
 <div class="cat-tag"><a href="#">Cosplay</a>, <a href="#">Photo</a></div>
-"#;
+"##;
         let items = parse_post_html(post_html, "sample-set", "https://vanilla-rock.com/sample-set");
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].fields["title"], "Sample & Set");

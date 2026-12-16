@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn parses_manga_table_and_auth() {
-        let html = r#"
+        let html = r##"
             <table>
             <tr data-record="101"><td><a href="/Manga/A/AB/ABCD/Title%20v01%20c01-03.cbz">Title v01 c01-03.cbz</a></td><td>12.5 MB</td><td>2025-01-02T03:04:05Z</td></tr>
             <tr data-record="102"><td><a href="/Manga/A/AB/ABCD/Title%20c04.zip">Title c04.zip</a></td><td>512 KB</td><td>2025-01-03T03:04:05Z</td></tr>
@@ -357,7 +357,7 @@ mod tests {
             <h3>Genres</h3><div><a>Action</a><a>Drama</a></div>
             <h3>Tags</h3><div><a>School</a></div>
             <span class="scanstatus">Yes</span>
-        "#;
+        "##;
         let auth = format!("Basic {}", STANDARD.encode("user:pass"));
         let items = parse_manga_page(
             html,

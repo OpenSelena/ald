@@ -254,11 +254,11 @@ mod tests {
 
     #[test]
     fn parses_audio_and_user_html() {
-        let sound_html = r#"
+        let sound_html = r##"
             <div aria-label="title">Rainy &amp; Calm</div>
             <div class="jp-description"><p>Hello <b>world</b></p></div>
             <script>$("#jp").jPlayer("setMedia", { m4a: "https://media.soundgasm.net/sounds/abc123.m4a" });</script>
-        "#;
+        "##;
         let item = parse_audio_page(
             sound_html,
             "https://soundgasm.net/u/alice/rainy",

@@ -191,7 +191,7 @@ fn parse_thread_html(html: &str, inst: &Instance, url_board: &str, thread: &str)
         let name = unescape_html(p.extr("<span>", "</span>"));
         let raw_time = p.extr("<time", "<");
         let date_str = raw_time.split_once('>').map(|(_, r)| r).unwrap_or("");
-        let no = p.extr(r#"href="#p"#, "\"");
+        let no = p.extr(r##"href="#p"##, "\"");
         let raw_filename = unescape_html(p.extr(r#"download=""#, "\""));
         let figure = p.extr("<figure>", "</");
         let raw_href = between(figure, r#"href=""#, "\"");
@@ -361,7 +361,7 @@ mod tests {
 
     #[test]
     fn parses_thread_and_board_html() {
-        let html = r#"
+        let html = r##"
             <div class="board">/a/</div>
             <h3>Cool &amp; Thread</h3>
             <article class="glass media">
@@ -372,7 +372,7 @@ mod tests {
                 <figure><a href="/assets/pic.png?v=1"></a></figure>
                 <span data-hash="abc123"></span>
             </article>
-        "#;
+        "##;
         let inst = Instance {
             category: "sturdychan".into(),
             root: "https://sturdychan.help".into(),

@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn parses_post_and_user_html() {
-        let post_html = r#"
+        let post_html = r##"
             <a class="scrape__user-name" href="#"> Alice &amp; Co </a>
             <h1 class="scrape__title">Post &amp; Title</h1>
             <time datetime="2025-01-10T12:34:56+00:00"></time>
@@ -361,7 +361,7 @@ mod tests {
                 <li><a href="/data/cc/dd/12345678.bin" download="bonus_pack.zip">dl</a></li>
             </ul>
             <footer></footer>
-        "#;
+        "##;
         let items = parse_post_items(
             "fanbox",
             "10",
