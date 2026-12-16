@@ -46,10 +46,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["spaces", id, ..] => Some(Mode::Space {
             id: (*id).to_string(),
         }),
-        [user, "spaces", id, ..] => Some(Mode::Space {
+        [_, "spaces", id, ..] => Some(Mode::Space {
             id: (*id).to_string(),
-        })
-        .filter(|_| !user.is_empty()),
+        }),
         [user, "spaces"] => Some(Mode::UserSpaces {
             user: (*user).to_string(),
         }),
