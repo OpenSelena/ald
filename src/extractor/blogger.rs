@@ -25,7 +25,7 @@ pub struct BloggerExtractor;
 
 fn orig_size_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(/|=)(?:[sw]\d+|w\d+-h\d+)(?=/|$)").unwrap())
+    RE.get_or_init(|| Regex::new(r"(/|=)(?:[sw]\d+|w\d+-h\d+)(/|$)").unwrap())
 }
 
 fn image_src_re() -> &'static Regex {
@@ -96,7 +96,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 }
 
 fn rewrite_original_url(raw: &str) -> String {
-    let resized = orig_size_re().replace_all(raw, "${1}s0");
+    let resized = orig_size_re().replace_all(raw, "${1}s0${2}");
     if let Some(rest) = resized.strip_prefix("http:") {
         format!("https:{rest}")
     } else {
