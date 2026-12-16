@@ -39,8 +39,10 @@ mod tests {
 
     #[tokio::test]
     async fn extracts_empty() {
-        let client = crate::http::Client::new("ald-test", 0).unwrap();
-        let config = crate::config::RuntimeConfig::default();
+        use clap::Parser;
+        let client = crate::http::Client::new(None, None, 0, None).unwrap();
+        let config = crate::config::RuntimeConfig::from_cli(&crate::cli::Cli::parse_from(["ald"]))
+            .unwrap();
         let ctx = Ctx {
             client: &client,
             config: &config,

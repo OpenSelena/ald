@@ -117,7 +117,7 @@ fn oauth_cfg_bool(ctx: &Ctx<'_>, key: &str, default: bool) -> bool {
         .unwrap_or(default)
 }
 
-fn callback_host_port(ctx: &Ctx<'_>) -> (&str, u16) {
+fn callback_host_port<'c>(ctx: &'c Ctx<'_>) -> (&'c str, u16) {
     let host = ctx
         .config
         .extractor_value("oauth", "host")
