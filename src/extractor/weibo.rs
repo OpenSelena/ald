@@ -390,24 +390,28 @@ impl Extractor for WeiboExtractor {
                 let mut seen_ids = HashSet::new();
 
                 for _ in 0..100 {
-                    let mut ser = Serializer::new(String::new());
-                    for (k, v) in &base_params {
-                        ser.append_pair(k, v);
-                    }
-                    if let Some(p) = page {
-                        ser.append_pair("page", &p.to_string());
-                    }
-                    if !since_id.is_empty() {
-                        ser.append_pair("since_id", &since_id);
-                    }
-                    if !cursor.is_empty() {
-                        ser.append_pair("cursor", &cursor);
-                    }
+                    let qs = {
+                        let mut ser = Serializer::new(String::new());
+                        for (k, v) in &base_params {
+                            ser.append_pair(k, v);
+                        }
+                        if let Some(p) = page {
+                            ser.append_pair("page", &p.to_string());
+                        }
+                        if !since_id.is_empty() {
+                            ser.append_pair("since_id", &since_id);
+                        }
+                        if !cursor.is_empty() {
+                            ser.append_pair("cursor", &cursor);
+                        }
+                        ser.finish()
+                    };
+                    let api_url = format!("{ROOT}/ajax{endpoint}?{qs}");
                     let xsrf = ctx.client.cookie_value(ROOT, "XSRF-TOKEN").unwrap_or_default();
                     let resp = ctx
                         .client
                         .get_json(
-                            &format!("{ROOT}/ajax{endpoint}?{}", ser.finish()),
+                            &api_url,
                             &[
                                 ("Accept", "application/json, text/plain, */*"),
                                 ("X-Requested-With", "XMLHttpRequest"),
