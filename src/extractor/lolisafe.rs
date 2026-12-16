@@ -14,7 +14,10 @@ enum Mode {
 pub struct LolisafeExtractor;
 
 fn is_lolisafe_path(url: &Url) -> bool {
-    let segments: Vec<&str> = url.path_segments().unwrap_or_default().collect();
+    let segments: Vec<&str> = url
+        .path_segments()
+        .map(|s| s.collect())
+        .unwrap_or_default();
     matches!(segments.first(), Some(&"a"))
 }
 

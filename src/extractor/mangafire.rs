@@ -2,7 +2,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use base64::Engine;
 use percent_encoding::{utf8_percent_encode, CONTROLS};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
