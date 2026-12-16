@@ -32,7 +32,6 @@ pub struct MangafireExtractor;
 enum Op {
     Add(u8),
     Sub(u8),
-    Xor(u8),
     RotL(u32),
     RotR(u32),
 }
@@ -42,7 +41,6 @@ impl Op {
         match self {
             Op::Add(n) => value.wrapping_add(n),
             Op::Sub(n) => value.wrapping_sub(n),
-            Op::Xor(n) => value ^ n,
             Op::RotL(n) => value.rotate_left(n),
             Op::RotR(n) => value.rotate_right(n),
         }
@@ -180,7 +178,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             })
         }
         ["read", path, lang, chapter] => {
-            let (slug, manga_id) = path.rsplit_once('.')?;
+            let (_slug, manga_id) = path.rsplit_once('.')?;
             let ctype = if chapter.starts_with("volume") { "volume" } else { "chapter" };
             Some(Mode::Chapter {
                 manga_path: path.to_string(),
@@ -188,10 +186,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 lang: (*lang).to_string(),
                 chapter_info: (*chapter).to_string(),
                 ctype: ctype.to_string(),
-            })
-            .map(|mode| {
-                let _ = slug;
-                mode
             })
         }
         _ => None,
@@ -392,11 +386,6 @@ impl Extractor for MangafireExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangafire URL"))?;
         match mode {
             Mode::Manga { slug, manga_id } => {
-                let manga_path = format!("{slug}.{manga_id}");
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/manga/{manga_path}"), &[])
-                    .await?;
                 let chapters = manga_chapters(ctx, &manga_id, "chapter", "en").await?;
                 let mut queue = Vec::new();
                 for (chapter_info, anchor) in &chapters {
