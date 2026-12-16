@@ -282,7 +282,7 @@ fn cleanup_temp(db: &Path) {
 
 fn gecko_profiles(base: &Path, selector: Option<&str>) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
-    let mut push = |p: PathBuf, out: &mut Vec<PathBuf>| {
+    let push = |p: PathBuf, out: &mut Vec<PathBuf>| {
         if p.join("cookies.sqlite").exists() && !out.contains(&p) {
             out.push(p);
         }
@@ -349,6 +349,7 @@ fn gecko_profiles(base: &Path, selector: Option<&str>) -> Vec<PathBuf> {
     out
 }
 
+#[allow(dead_code)]
 fn find_gecko_profile(base: &Path) -> Option<PathBuf> {
     gecko_profiles(base, None).into_iter().next()
 }
@@ -442,6 +443,7 @@ fn chromium_profiles(user_data: &Path, selector: Option<&str>) -> Vec<PathBuf> {
     out
 }
 
+#[allow(dead_code)]
 fn find_chromium_profile(user_data: &Path) -> Option<PathBuf> {
     chromium_profiles(user_data, None).into_iter().next()
 }
