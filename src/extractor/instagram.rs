@@ -152,7 +152,10 @@ mod tests {
             parse_mode(&Url::parse("https://www.instagram.com/reel/XYZ/").unwrap()),
             Some(Mode::Post { .. })
         ));
-        assert!(parse_mode(&Url::parse("https://www.instagram.com/alice/").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.instagram.com/alice/").unwrap()),
+            Some(Mode::User { .. })
+        ));
     }
 
     #[test]

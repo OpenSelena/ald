@@ -287,7 +287,15 @@ mod tests {
             parse_mode(&Url::parse("https://twitter.com/bob/status/999/photo/1").unwrap()),
             Some(Mode::Status { .. })
         ));
-        assert!(parse_mode(&Url::parse("https://x.com/alice").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/alice").unwrap()),
+            Some(Mode::User { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/search?q=wolf").unwrap()),
+            Some(Mode::Search { .. })
+        ));
+        assert!(parse_mode(&Url::parse("https://x.com/home").unwrap()).is_none());
     }
 
     #[test]

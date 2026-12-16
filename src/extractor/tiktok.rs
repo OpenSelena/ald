@@ -175,7 +175,10 @@ mod tests {
             parse_mode(&Url::parse("https://www.tiktok.com/@bob/photo/999").unwrap()),
             Some(Mode::Post { .. })
         ));
-        assert!(parse_mode(&Url::parse("https://www.tiktok.com/@alice").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice").unwrap()),
+            Some(Mode::User { .. })
+        ));
     }
 
     #[test]
