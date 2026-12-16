@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Nozomi, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, 8muses, Luscious, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, ImgBB, Imgbox, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, Booth, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Itaku, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Nozomi, Paheal, Rule34.us, Reddit, Scrolller, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, TCBScans, WeebCentral, WeebDex, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, 8muses, Luscious, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, ImgBB, Imgbox, Imgpile, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Poipiku, Fanbox, Skeb, Fantia, Boosty, Booth, Foriio, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Itaku, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, KHInsider, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -124,6 +124,13 @@ Supported sites so far:
 - `nozomi`: posts, index/tag `.nozomi` big-endian streams, and tag intersection/exclusion search on `nozomi.la`
 - `booth`: items (`data-origin` + `.json` fallback with `adult=t`), shops, and browse listings on `*.booth.pm`
 - `itaku`: images, videos, posts, galleries, stars, bookmarks, and tag searches via `/api` on `itaku.ee`
+- `imgpile`: posts (`/p/<slug>`) and user libraries (`/api/v1/posts`) on `imgpile.com`
+- `foriio`: works (images via `foriio.imgix.net`, videos/audio via `ytdl`, web articles) and creator portfolios on `foriio.com` / `fori.io`
+- `poipiku`: posts (authenticated `ShowIllustDetailF` and unauthenticated `ShowAppendFileF` AJAX) and user listings on `poipiku.com`
+- `scrolller`: subreddits, reddit-user feeds, followed subreddits, and posts via Scrolller GraphQL API
+- `weebdex`: chapters (`data-saver` toggle) and manga chapter lists (`tlang` filter) via `api.weebdex.org`
+- `tcbscans`: chapters and manga series across `tcbscans.*`, `tcb-backup.bihar-mirchi.*`, and `onepiecechapters.*`
+- `khinsider`: game soundtrack albums (`format` filter e.g. `mp3`/`flac`/`all` + optional covers) on `downloads.khinsider.com`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

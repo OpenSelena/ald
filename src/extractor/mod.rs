@@ -23,6 +23,7 @@ pub mod fanbox;
 pub mod fansly;
 pub mod fantia;
 pub mod flickr;
+pub mod foriio;
 pub mod furaffinity;
 pub mod gelbooru;
 pub mod gelbooru_v01;
@@ -39,6 +40,7 @@ pub mod imagepond;
 pub mod imageshack;
 pub mod imgbb;
 pub mod imgbox;
+pub mod imgpile;
 pub mod imgur;
 pub mod imhentai;
 pub mod inkbunny;
@@ -46,6 +48,7 @@ pub mod instagram;
 pub mod itaku;
 pub mod iwara;
 pub mod kemono;
+pub mod khinsider;
 pub mod komikcast;
 pub mod lolisafe;
 pub mod luscious;
@@ -74,6 +77,7 @@ pub mod pinterest;
 pub mod pixeldrain;
 pub mod pixiv;
 pub mod pixnet;
+pub mod poipiku;
 pub mod px500;
 pub mod realbooru;
 pub mod reddit;
@@ -83,6 +87,7 @@ pub mod rule34vault;
 pub mod rule34xyz;
 pub mod sankaku;
 pub mod scatbooru;
+pub mod scrolller;
 pub mod senmanga;
 pub mod simplyhentai;
 pub mod sizebooru;
@@ -92,6 +97,7 @@ pub mod subscribestar;
 pub mod sxypix;
 pub mod szurubooru;
 pub mod tapas;
+pub mod tcbscans;
 pub mod thehentaiworld;
 pub mod three_d_booru;
 pub mod tiktok;
@@ -106,6 +112,7 @@ pub mod wallhaven;
 pub mod weasyl;
 pub mod webtoons;
 pub mod weebcentral;
+pub mod weebdex;
 pub mod wikimedia;
 pub mod xenforo;
 pub mod ytdl;
@@ -272,6 +279,13 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(nozomi::NozomiExtractor),
             Box::new(booth::BoothExtractor),
             Box::new(itaku::ItakuExtractor),
+            Box::new(imgpile::ImgpileExtractor),
+            Box::new(foriio::ForiioExtractor),
+            Box::new(poipiku::PoipikuExtractor),
+            Box::new(scrolller::ScrolllerExtractor),
+            Box::new(weebdex::WeebdexExtractor),
+            Box::new(tcbscans::TcbscansExtractor),
+            Box::new(khinsider::KhinsiderExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
