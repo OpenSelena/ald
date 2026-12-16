@@ -55,10 +55,10 @@ pub async fn download_one(
     if opts.simulate {
         return Outcome::Simulated { dest: task.dest };
     }
-    if let Some(parent) = task.dest.parent() {
-        if let Err(err) = tokio::fs::create_dir_all(parent).await {
+    if let Some(parent) = task.dest.parent().map(|p| p.to_path_buf()) {
+        if let Err(err) = tokio::fs::create_dir_all(&parent).await {
             return Outcome::Failed {
-                dest: task.dest,
+                dest: task.dest.clone(),
                 error: format!("failed to create directory {}: {err}", parent.display()),
             };
         }
@@ -78,8 +78,12 @@ pub async fn download_one(
                     if let Err(err) = tokio::fs::rename(&part, &task.dest).await {
                         let _ = tokio::fs::remove_file(&part).await;
                         return Outcome::Failed {
-                            dest: task.dest,
-                            error: format!("failed to rename {} to {}: {err}", part.display(), task.dest.display()),
+                            dest: task.dest.clone(),
+                            error: format!(
+                                "failed to rename {} to {}: {err}",
+                                part.display(),
+                                task.dest.display()
+                            ),
                         };
                     }
                 }
@@ -90,6 +94,7 @@ pub async fn download_one(
                     dest: task.dest,
                     bytes,
                 };
+
             }
             Err(err) => {
                 last_error = format!("{err:#}");

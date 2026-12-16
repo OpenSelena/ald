@@ -96,9 +96,11 @@ pub async fn run(args: Cli) -> Result<()> {
     let mut skipped = 0usize;
     let mut failed = 0usize;
 
-    let stream = stream::iter(tasks.into_iter().map(|task| {
-        let archive_ref = archive.as_deref();
-        async move { download_one(&client, archive_ref, task, &opts).await }
+    let client_ref = &client;
+    let opts_ref = &opts;
+    let archive_ref = archive.as_deref();
+    let stream = stream::iter(tasks.into_iter().map(|task| async move {
+        download_one(client_ref, archive_ref, task, opts_ref).await
     }))
     .buffer_unordered(jobs);
     tokio::pin!(stream);

@@ -1,5 +1,5 @@
 use anyhow::{anyhow, bail, Context, Result};
-use reqwest::cookie::{CookieStore, Jar};
+use reqwest::cookie::Jar;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
