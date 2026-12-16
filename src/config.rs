@@ -532,6 +532,7 @@ fn load_netrc_default() -> BTreeMap<String, (String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use serde_json::json;
 
     #[test]
