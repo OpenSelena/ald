@@ -18,10 +18,7 @@ enum Mode {
         chapter_info: String,
         ctype: String,
     },
-    Manga {
-        slug: String,
-        manga_id: String,
-    },
+    Manga { manga_id: String },
 }
 
 pub struct MangafireExtractor;
@@ -171,9 +168,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .collect();
     match segments.as_slice() {
         ["manga", path] => {
-            let (slug, manga_id) = path.rsplit_once('.')?;
+            let (_slug, manga_id) = path.rsplit_once('.')?;
             Some(Mode::Manga {
-                slug: slug.to_string(),
                 manga_id: manga_id.to_string(),
             })
         }
@@ -385,7 +381,7 @@ impl Extractor for MangafireExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangafire URL"))?;
         match mode {
-            Mode::Manga { manga_id, .. } => {
+            Mode::Manga { manga_id } => {
                 let chapters = manga_chapters(ctx, &manga_id, "chapter", "en").await?;
                 let mut queue = Vec::new();
                 for (chapter_info, anchor) in &chapters {
