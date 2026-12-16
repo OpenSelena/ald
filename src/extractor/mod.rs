@@ -4,6 +4,7 @@ pub mod catbox;
 pub mod chevereto;
 pub mod comick;
 pub mod danbooru;
+pub mod deviantart;
 pub mod directlink;
 pub mod dynastyscans;
 pub mod e621;
@@ -11,7 +12,11 @@ pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
 pub mod imagehosts;
+pub mod instagram;
 pub mod mangadex;
+pub mod manganelo;
+pub mod mastodon;
+pub mod misskey;
 pub mod moebooru;
 pub mod pixiv;
 pub mod realbooru;
@@ -19,9 +24,12 @@ pub mod reddit;
 pub mod sankaku;
 pub mod sizebooru;
 pub mod szurubooru;
+pub mod tiktok;
 pub mod tumblr;
 pub mod twibooru;
+pub mod twitter;
 pub mod xenforo;
+pub mod ytdl;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -98,7 +106,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(catbox::CatboxExtractor),
             Box::new(sizebooru::SizebooruExtractor),
             Box::new(twibooru::TwibooruExtractor),
+            Box::new(misskey::MisskeyExtractor),
+            Box::new(mastodon::MastodonExtractor),
+            Box::new(manganelo::ManganeloExtractor),
+            Box::new(twitter::TwitterExtractor),
+            Box::new(instagram::InstagramExtractor),
+            Box::new(tiktok::TiktokExtractor),
+            Box::new(deviantart::DeviantartExtractor),
             Box::new(directlink::DirectlinkExtractor),
+            Box::new(ytdl::YtdlExtractor),
             Box::new(generic::GenericExtractor),
         ]
     })

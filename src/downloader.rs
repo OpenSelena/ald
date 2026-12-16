@@ -72,6 +72,10 @@ pub async fn download_one(
         part_path(&task.dest)
     };
 
+    if let Some(original) = task.url.strip_prefix("ytdl:") {
+        return download_ytdl(archive, task, opts, &part, original).await;
+    }
+
     let mut last_error = String::new();
     for attempt in 0..=opts.retries {
         // Resume from an existing .part file when possible.
@@ -122,6 +126,105 @@ pub async fn download_one(
                     tokio::time::sleep(Duration::from_millis(1000 * (attempt as u64 + 1))).await;
                 }
             }
+        }
+    }
+    Outcome::Failed {
+        dest: task.dest,
+        error: last_error,
+    }
+}
+
+async fn download_ytdl(
+    archive: Option<&Archive>,
+    task: Task,
+    opts: &DownloadOptions,
+    part: &Path,
+    original: &str,
+) -> Outcome {
+    let part_name = part
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "download".into());
+    let mut last_error = String::new();
+    for attempt in 0..=opts.retries {
+        // Clean up outputs from a previous failed attempt.
+        if let Some(parent) = part.parent() {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if name.starts_with(&part_name) {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
+                }
+            }
+        }
+        let template = format!("{}.%(ext)s", part.display());
+        let result = tokio::process::Command::new("yt-dlp")
+            .arg("-o")
+            .arg(&template)
+            .arg("--no-playlist")
+            .arg(original)
+            .status()
+            .await;
+        match result {
+            Ok(status) if status.success() => {
+                let produced = part
+                    .parent()
+                    .and_then(|parent| {
+                        std::fs::read_dir(parent).ok().and_then(|entries| {
+                            entries.flatten().find_map(|entry| {
+                                let name = entry.file_name().to_string_lossy().into_owned();
+                                if name.starts_with(&part_name) {
+                                    Some(entry.path())
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                    });
+                let Some(produced) = produced else {
+                    last_error = "yt-dlp reported success but produced no file".into();
+                    continue;
+                };
+                let bytes = std::fs::metadata(&produced).map(|m| m.len()).unwrap_or(0);
+                if let Err(err) = tokio::fs::rename(&produced, &task.dest).await {
+                    return Outcome::Failed {
+                        dest: task.dest.clone(),
+                        error: format!("failed to rename {} to {}: {err}", produced.display(), task.dest.display()),
+                    };
+                }
+                if let Some(archive) = archive {
+                    let _ = archive.add(&task.archive_key);
+                }
+                let final_dest = match crate::postprocess::apply_all(
+                    &opts.postprocessors,
+                    &task.dest,
+                    &task.fields,
+                    &task.url,
+                ) {
+                    Ok(path) => path,
+                    Err(err) => {
+                        return Outcome::Failed {
+                            dest: task.dest.clone(),
+                            error: format!("postprocessor failed: {err:#}"),
+                        };
+                    }
+                };
+                return Outcome::Downloaded {
+                    dest: final_dest,
+                    bytes,
+                };
+            }
+            Ok(status) => {
+                last_error = format!("yt-dlp exited with {status}");
+            }
+            Err(err) => {
+                last_error = format!("failed to run yt-dlp (is it installed?): {err}");
+                break;
+            }
+        }
+        if attempt < opts.retries {
+            tokio::time::sleep(Duration::from_millis(1000 * (attempt as u64 + 1))).await;
         }
     }
     Outcome::Failed {

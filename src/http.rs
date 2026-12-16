@@ -77,6 +77,33 @@ impl Client {
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
     }
 
+    /// POST a JSON body and parse the JSON response.
+    pub async fn post_json(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        headers: &[(&str, &str)],
+    ) -> Result<serde_json::Value> {
+        let mut req = self.http.post(url).json(body);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?;
+        let status = resp.status();
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        if !status.is_success() {
+            let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+            bail!("POST {url} failed with {status}: {snippet}");
+        }
+        serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
+    }
+
     async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {
         let mut last_err = None;
         for attempt in 0..=self.retries {

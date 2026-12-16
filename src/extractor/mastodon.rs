@@ -1,0 +1,295 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::time::Duration;
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+
+#[derive(Clone, Copy)]
+struct Instance {
+    category: &'static str,
+    root: &'static str,
+}
+
+const INSTANCES: &[Instance] = &[
+    Instance { category: "mastodon", root: "https://mastodon.social" },
+    Instance { category: "mastodon", root: "https://pawoo.net" },
+    Instance { category: "mastodon", root: "https://baraag.net" },
+];
+
+enum Mode {
+    User { username: String },
+    Tag { tag: String },
+    Status { id: String },
+}
+
+pub struct MastodonExtractor;
+
+fn resolve(url: &Url) -> Option<Instance> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    INSTANCES.iter().find(|inst| {
+        Url::parse(inst.root)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.to_string()))
+            .map(|h| h == host)
+            .unwrap_or(false)
+    }).copied()
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    resolve(url)?;
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+    match segments.as_slice() {
+        [user] if user.starts_with('@') => Some(Mode::User {
+            username: user[1..].to_string(),
+        }),
+        [user, "media"] if user.starts_with('@') => Some(Mode::User {
+            username: user[1..].to_string(),
+        }),
+        ["users", user] | ["users", user, "media"] => Some(Mode::User {
+            username: (*user).to_string(),
+        }),
+        ["tags", tag] => Some(Mode::Tag { tag: (*tag).to_string() }),
+        [user, id] if user.starts_with('@') && id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(Mode::Status { id: (*id).to_string() })
+        }
+        ["users", _, "statuses", id] => Some(Mode::Status { id: (*id).to_string() }),
+        _ => None,
+    }
+}
+
+fn status_items(status: &Value, inst: &Instance) -> Vec<MediaItem> {
+    let id = status.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    if id.is_empty() {
+        return Vec::new();
+    }
+    let username = status
+        .pointer("/account/acct")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let created = status
+        .get("created_at")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let attachments: Vec<Value> = status
+        .get("media_attachments")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let mut items = Vec::new();
+    for (index, media) in attachments.iter().enumerate() {
+        let url = media
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| media.get("remote_url").and_then(Value::as_str))
+            .unwrap_or("");
+        if url.is_empty() {
+            continue;
+        }
+        let stem = url
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| id.clone());
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), inst.category.to_string());
+        fields.insert("id".into(), id.clone());
+        fields.insert("status_id".into(), id.clone());
+        fields.insert("username".into(), username.clone());
+        fields.insert("user".into(), username.clone());
+        fields.insert("created_at".into(), created.clone());
+        fields.insert("date".into(), created.clone());
+        fields.insert("num".into(), (index + 1).to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(url).unwrap_or_else(|| "bin".into()),
+        );
+        fields.insert(
+            "description".into(),
+            media.get("description").and_then(Value::as_str).unwrap_or("").to_string(),
+        );
+        items.push(MediaItem {
+            url: url.to_string(),
+            fields,
+            referer: status.get("url").and_then(Value::as_str).map(str::to_string),
+        });
+    }
+    items
+}
+
+#[async_trait]
+impl Extractor for MastodonExtractor {
+    fn name(&self) -> &'static str {
+        "Mastodon instances"
+    }
+
+    fn category(&self) -> &'static str {
+        "mastodon"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon host"))?;
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon URL"))?;
+        let headers = [("Accept", "application/json")];
+        let mut items = Vec::new();
+
+        match mode {
+            Mode::Status { id } => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{}/api/v1/statuses/{id}", inst.root), &headers)
+                    .await?;
+                items.extend(status_items(&data, &inst));
+            }
+            Mode::User { username } => {
+                let lookup = ctx
+                    .client
+                    .get_json(
+                        &format!("{}/api/v1/accounts/lookup?acct={username}", inst.root),
+                        &headers,
+                    )
+                    .await?;
+                let account_id = lookup.get("id").and_then(Value::as_str).unwrap_or("");
+                if account_id.is_empty() {
+                    return Ok(Extraction::default());
+                }
+                let mut max_id: Option<String> = None;
+                loop {
+                    let mut endpoint = format!(
+                        "{}/api/v1/accounts/{account_id}/statuses?only_media=true&limit=40",
+                        inst.root
+                    );
+                    if let Some(cursor) = &max_id {
+                        endpoint.push_str(&format!("&max_id={cursor}"));
+                    }
+                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let list: Vec<Value> = match &data {
+                        Value::Array(list) => list.clone(),
+                        _ => Vec::new(),
+                    };
+                    if list.is_empty() {
+                        break;
+                    }
+                    let count = list.len();
+                    for status in &list {
+                        items.extend(status_items(status, &inst));
+                    }
+                    max_id = list
+                        .last()
+                        .and_then(|s| s.get("id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    if count < 40 || max_id.is_none() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+            Mode::Tag { tag } => {
+                let mut max_id: Option<String> = None;
+                loop {
+                    let mut endpoint =
+                        format!("{}/api/v1/timelines/tag/{tag}?limit=40", inst.root);
+                    if let Some(cursor) = &max_id {
+                        endpoint.push_str(&format!("&max_id={cursor}"));
+                    }
+                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let list: Vec<Value> = match &data {
+                        Value::Array(list) => list.clone(),
+                        _ => Vec::new(),
+                    };
+                    if list.is_empty() {
+                        break;
+                    }
+                    let count = list.len();
+                    for status in &list {
+                        items.extend(status_items(status, &inst));
+                    }
+                    max_id = list
+                        .last()
+                        .and_then(|s| s.get("id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    if count < 40 || max_id.is_none() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+        }
+        Ok(Extraction { items, queue: Vec::new() })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{created_at}_{id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn matches_modes() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/@alice").unwrap()),
+            Some(Mode::User { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://pawoo.net/users/bob/media").unwrap()),
+            Some(Mode::User { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://baraag.net/tags/art").unwrap()),
+            Some(Mode::Tag { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/@alice/12345").unwrap()),
+            Some(Mode::Status { .. })
+        ));
+        assert!(parse_mode(&Url::parse("https://example.org/@alice").unwrap()).is_none());
+    }
+
+    #[test]
+    fn parses_status_media() {
+        let inst = INSTANCES[0];
+        let status = json!({
+            "id": "99",
+            "created_at": "2026-12-16T00:00:00.000Z",
+            "url": "https://mastodon.social/@alice/99",
+            "account": {"acct": "alice"},
+            "media_attachments": [
+                {"id": "1", "type": "image", "url": "https://files.example/a.jpg", "description": "art"},
+                {"id": "2", "type": "video", "url": "https://files.example/b.mp4", "description": null}
+            ]
+        });
+        let items = status_items(&status, &inst);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].fields.get("extension").map(String::as_str), Some("mp4"));
+        assert_eq!(items[0].fields.get("description").map(String::as_str), Some("art"));
+    }
+}

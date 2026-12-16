@@ -1,0 +1,173 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use regex::Regex;
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+
+enum Mode {
+    Post { user: String, id: String },
+}
+
+pub struct TiktokExtractor;
+
+fn is_host(url: &Url) -> bool {
+    matches!(
+        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
+        Some("tiktok.com") | Some("www.tiktok.com")
+    )
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    if !is_host(url) {
+        return None;
+    }
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+    match segments.as_slice() {
+        [user, kind, id] if user.starts_with('@') && matches!(*kind, "video" | "photo") => {
+            Some(Mode::Post {
+                user: user.trim_start_matches('@').to_string(),
+                id: (*id).to_string(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn play_addr_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#""(?:playAddr|downloadAddr)":"([^"]+)""#).unwrap())
+}
+
+fn image_url_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#""url":"(https://p16[^"]+\.(?:jpeg|jpg|png|webp)[^"]*)""#).unwrap()
+    })
+}
+
+fn unescape_json(value: &str) -> String {
+    value
+        .replace("\\u002F", "/")
+        .replace("\\/", "/")
+        .replace("&amp;", "&")
+}
+
+fn extract_media(html: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    if let Some(cap) = play_addr_re().captures(html) {
+        urls.push(unescape_json(&cap[1]));
+        return urls;
+    }
+    let mut seen = std::collections::HashSet::new();
+    for cap in image_url_re().captures_iter(html) {
+        let url = unescape_json(&cap[1]);
+        if seen.insert(url.clone()) {
+            urls.push(url);
+        }
+        if urls.len() >= 100 {
+            break;
+        }
+    }
+    urls
+}
+
+#[async_trait]
+impl Extractor for TiktokExtractor {
+    fn name(&self) -> &'static str {
+        "TikTok (single posts)"
+    }
+
+    fn category(&self) -> &'static str {
+        "tiktok"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let Mode::Post { user, id } =
+            parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported tiktok URL"))?;
+        let page_url = url.to_string();
+        let html = ctx.client.get_text(&page_url, &[]).await?;
+        let urls = extract_media(&html);
+        let mut items = Vec::new();
+        for (index, media_url) in urls.iter().enumerate() {
+            let stem = media_url
+                .split('?')
+                .next()
+                .unwrap_or(media_url)
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| id.clone());
+            let mut fields = BTreeMap::new();
+            fields.insert("category".into(), "tiktok".into());
+            fields.insert("id".into(), id.clone());
+            fields.insert("user".into(), user.clone());
+            fields.insert("username".into(), user.clone());
+            fields.insert("num".into(), (index + 1).to_string());
+            fields.insert("filename".into(), stem);
+            fields.insert(
+                "extension".into(),
+                extension_from_url(media_url).unwrap_or_else(|| "mp4".into()),
+            );
+            items.push(MediaItem {
+                url: media_url.clone(),
+                fields,
+                referer: Some(page_url.clone()),
+            });
+        }
+        Ok(Extraction { items, queue: Vec::new() })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_post_urls() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/video/12345").unwrap()),
+            Some(Mode::Post { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@bob/photo/999").unwrap()),
+            Some(Mode::Post { .. })
+        ));
+        assert!(parse_mode(&Url::parse("https://www.tiktok.com/@alice").unwrap()).is_none());
+    }
+
+    #[test]
+    fn extracts_video_and_images() {
+        let video_html = r#"{"playAddr":"https:\/\/v16.example.com\/video.mp4"}"#;
+        assert_eq!(
+            extract_media(video_html),
+            vec!["https://v16.example.com/video.mp4".to_string()]
+        );
+        let photo_html = r#"{"url":"https://p16.example.com/a.jpeg?x=1","url":"https://p16.example.com/b.webp"}"#;
+        let urls = extract_media(photo_html);
+        assert_eq!(urls.len(), 2);
+        assert!(urls[0].starts_with("https://p16.example.com/a.jpeg"));
+    }
+}
