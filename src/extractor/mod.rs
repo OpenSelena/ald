@@ -1,3 +1,4 @@
+pub mod ao3;
 pub mod arcalive;
 pub mod artstation;
 pub mod aryion;
@@ -53,6 +54,7 @@ pub mod imgur;
 pub mod imhentai;
 pub mod inkbunny;
 pub mod instagram;
+pub mod issuu;
 pub mod itaku;
 pub mod itchio;
 pub mod iwara;
@@ -62,7 +64,9 @@ pub mod kaliscan;
 pub mod kemono;
 pub mod khinsider;
 pub mod komikcast;
+pub mod lensdump;
 pub mod lexica;
+pub mod lofter;
 pub mod lolisafe;
 pub mod luscious;
 pub mod mangafire;
@@ -87,11 +91,14 @@ pub mod patreon;
 pub mod pexels;
 pub mod philomena;
 pub mod photo35;
+pub mod picarto;
+pub mod piczel;
 pub mod pillowfort;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod pixiv;
 pub mod pixnet;
+pub mod plurk;
 pub mod poipiku;
 pub mod px500;
 pub mod rawkuma;
@@ -130,6 +137,7 @@ pub mod twibooru;
 pub mod twitter;
 pub mod unsplash;
 pub mod vichan;
+pub mod vk;
 pub mod vsco;
 pub mod wallhaven;
 pub mod wallpapercave;
@@ -138,6 +146,7 @@ pub mod weasyl;
 pub mod webtoons;
 pub mod weebcentral;
 pub mod weebdex;
+pub mod weibo;
 pub mod wikiart;
 pub mod wikimedia;
 pub mod xenforo;
@@ -340,6 +349,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(wallpapercave::WallpapercaveExtractor),
             Box::new(telegraph::TelegraphExtractor),
             Box::new(tenor::TenorExtractor),
+            Box::new(picarto::PicartoExtractor),
+            Box::new(piczel::PiczelExtractor),
+            Box::new(lensdump::LensdumpExtractor),
+            Box::new(issuu::IssuuExtractor),
+            Box::new(vk::VkExtractor),
+            Box::new(weibo::WeiboExtractor),
+            Box::new(plurk::PlurkExtractor),
+            Box::new(lofter::LofterExtractor),
+            Box::new(ao3::Ao3Extractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
