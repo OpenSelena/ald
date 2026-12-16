@@ -15,6 +15,7 @@ pub struct Task {
     pub archive_key: String,
     pub referer: Option<String>,
     pub category: String,
+    pub fields: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -30,6 +31,7 @@ pub struct DownloadOptions {
     pub no_part: bool,
     pub simulate: bool,
     pub retries: u32,
+    pub postprocessors: Vec<crate::postprocess::PostOp>,
 }
 
 pub async fn download_one(
@@ -90,8 +92,18 @@ pub async fn download_one(
                 if let Some(archive) = archive {
                     let _ = archive.add(&task.archive_key);
                 }
+                let final_dest =
+                    match crate::postprocess::apply_all(&opts.postprocessors, &task.dest, &task.fields, &task.url) {
+                        Ok(path) => path,
+                        Err(err) => {
+                            return Outcome::Failed {
+                                dest: task.dest.clone(),
+                                error: format!("postprocessor failed: {err:#}"),
+                            };
+                        }
+                    };
                 return Outcome::Downloaded {
-                    dest: task.dest,
+                    dest: final_dest,
                     bytes,
                 };
 

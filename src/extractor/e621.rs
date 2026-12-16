@@ -132,7 +132,7 @@ impl Extractor for E621Extractor {
                 }
             }
         }
-        Ok(Extraction { items })
+        Ok(Extraction { items, queue: Vec::new() })
     }
 
     fn directory_format(&self) -> &'static str {

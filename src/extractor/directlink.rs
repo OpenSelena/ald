@@ -73,6 +73,7 @@ impl Extractor for DirectlinkExtractor {
                 fields,
                 referer: Some(url_string),
             }],
+            queue: Vec::new(),
         })
     }
 

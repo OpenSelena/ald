@@ -7,6 +7,22 @@ pub struct Cli {
     /// URLs to download
     pub urls: Vec<String>,
 
+    /// Read URLs from FILE (one per line; repeatable)
+    #[arg(short = 'i', long = "input-file", value_name = "FILE")]
+    pub input_files: Vec<PathBuf>,
+
+    /// Write a JSON metadata sidecar next to each downloaded file
+    #[arg(long = "write-metadata")]
+    pub write_metadata: bool,
+
+    /// Pack each downloaded file into a ZIP archive
+    #[arg(long = "zip")]
+    pub zip: bool,
+
+    /// Pack each downloaded file into a CBZ archive
+    #[arg(long = "cbz")]
+    pub cbz: bool,
+
     /// Load configuration from FILE
     #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: Option<PathBuf>,

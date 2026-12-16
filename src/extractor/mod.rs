@@ -1,7 +1,12 @@
 pub mod bluesky;
+pub mod danbooru;
 pub mod directlink;
 pub mod e621;
-pub mod safebooru;
+pub mod gelbooru;
+pub mod gelbooru_v01;
+pub mod generic;
+pub mod moebooru;
+pub mod szurubooru;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -22,6 +27,9 @@ pub struct MediaItem {
 #[derive(Debug, Clone, Default)]
 pub struct Extraction {
     pub items: Vec<MediaItem>,
+    /// URLs discovered while extracting (galleries, follow links, external
+    /// sources). Processed after the current URL, de-duplicated by the app.
+    pub queue: Vec<String>,
 }
 
 pub struct Ctx<'a> {
@@ -55,8 +63,13 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
         vec![
             Box::new(bluesky::BlueskyExtractor::default()),
             Box::new(e621::E621Extractor),
-            Box::new(safebooru::SafebooruExtractor),
+            Box::new(danbooru::DanbooruExtractor),
+            Box::new(gelbooru::GelbooruExtractor),
+            Box::new(gelbooru_v01::GelbooruV01Extractor),
+            Box::new(moebooru::MoebooruExtractor),
+            Box::new(szurubooru::SzurubooruExtractor),
             Box::new(directlink::DirectlinkExtractor),
+            Box::new(generic::GenericExtractor),
         ]
     })
 }
@@ -79,6 +92,19 @@ pub fn extension_from_url(url: &str) -> Option<String> {
     Some(ext.to_ascii_lowercase())
 }
 
+/// Join a possibly-relative URL against a root.
+pub fn join_url(root: &str, url: &str) -> String {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        url.to_string()
+    } else if let Some(stripped) = url.strip_prefix("//") {
+        format!("https://{stripped}")
+    } else if let Some(stripped) = url.strip_prefix('/') {
+        format!("{}/{stripped}", root.trim_end_matches('/'))
+    } else {
+        format!("{}/{}", root.trim_end_matches('/'), url)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,9 +119,17 @@ mod tests {
     }
 
     #[test]
-    fn directlink_is_fallback() {
+    fn directlink_beats_generic_fallback() {
         let url = Url::parse("https://example.com/image.png").unwrap();
         let found = find(&url).unwrap();
         assert_eq!(found.category(), "directlink");
+    }
+
+    #[test]
+    fn joins_relative_urls() {
+        assert_eq!(join_url("https://x.org", "https://y.org/a.jpg"), "https://y.org/a.jpg");
+        assert_eq!(join_url("https://x.org", "//y.org/a.jpg"), "https://y.org/a.jpg");
+        assert_eq!(join_url("https://x.org/", "/a.jpg"), "https://x.org/a.jpg");
+        assert_eq!(join_url("https://x.org", "a.jpg"), "https://x.org/a.jpg");
     }
 }

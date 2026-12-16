@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use futures_util::stream::{self, StreamExt};
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use url::Url;
 
@@ -9,7 +10,10 @@ use crate::config::RuntimeConfig;
 use crate::downloader::{download_one, DownloadOptions, Outcome, Task};
 use crate::extractor::{self, Ctx};
 use crate::http::Client;
+use crate::postprocess;
 use crate::template;
+
+const MAX_QUEUED_URLS: usize = 10_000;
 
 pub async fn run(args: Cli) -> Result<()> {
     if args.list_extractors {
@@ -18,16 +22,35 @@ pub async fn run(args: Cli) -> Result<()> {
         }
         return Ok(());
     }
-    if args.urls.is_empty() {
+
+    let mut raw_urls: Vec<String> = args.urls.clone();
+    for file in &args.input_files {
+        let text = std::fs::read_to_string(file)
+            .with_context(|| format!("failed to read input file {}", file.display()))?;
+        for line in text.lines() {
+            let line = line.trim();
+            if !line.is_empty() && !line.starts_with('#') {
+                raw_urls.push(line.to_string());
+            }
+        }
+    }
+    if raw_urls.is_empty() {
         return Err(anyhow!("no URLs given (try --help)"));
     }
 
     let config = RuntimeConfig::from_cli(&args)?;
+    let post_ops = postprocess::build_ops(
+        &config.file,
+        args.write_metadata,
+        args.zip,
+        args.cbz,
+    );
     if config.verbose {
         eprintln!(
-            "ald {}: {} extractor(s) registered",
+            "ald {}: {} extractor(s) registered, {} postprocessor(s)",
             env!("CARGO_PKG_VERSION"),
-            extractor::list().len()
+            extractor::list().len(),
+            post_ops.len()
         );
     }
     let client = Client::new(
@@ -46,26 +69,53 @@ pub async fn run(args: Cli) -> Result<()> {
         client: &client,
         config: &config,
     };
-    for raw in &args.urls {
-        let url = Url::parse(raw).with_context(|| format!("invalid URL: {raw}"))?;
-        let extractor = extractor::find(&url).ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
-        let dir_fmt = config.directory_format(extractor.category(), extractor.directory_format());
-        let file_fmt = config.filename_format(extractor.category(), extractor.filename_format());
+    let mut pending: VecDeque<String> = raw_urls.into_iter().collect();
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut processed = 0usize;
+
+    while let Some(raw) = pending.pop_front() {
+        if !visited.insert(raw.clone()) {
+            continue;
+        }
+        processed += 1;
+        if processed > MAX_QUEUED_URLS {
+            eprintln!("warning: stopping after {MAX_QUEUED_URLS} URLs");
+            break;
+        }
+        let url = Url::parse(&raw).with_context(|| format!("invalid URL: {raw}"))?;
+        let extractor =
+            extractor::find(&url).ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
+        let dir_fmt =
+            config.directory_format(extractor.category(), extractor.directory_format());
+        let file_fmt =
+            config.filename_format(extractor.category(), extractor.filename_format());
         let archive_fmt = extractor.archive_format();
+        let category = extractor.category();
         if config.verbose {
-            eprintln!("[{}] extracting {}", extractor.category(), url);
+            eprintln!("[{category}] extracting {url}");
         }
         let extraction = extractor
             .extract(&ctx, url.clone())
             .await
-            .with_context(|| format!("{} failed for {}", extractor.category(), raw))?;
+            .with_context(|| format!("{category} failed for {raw}"))?;
         if config.verbose {
-            eprintln!("[{}] {} item(s)", extractor.category(), extraction.items.len());
+            eprintln!(
+                "[{category}] {} item(s), {} queued",
+                extraction.items.len(),
+                extraction.queue.len()
+            );
+        }
+        for queued in extraction.queue {
+            pending.push_back(queued);
         }
         for item in extraction.items {
             let dir = template::render(&dir_fmt, &item.fields);
             let filename = template::render(&file_fmt, &item.fields);
             let archive_key = template::render(archive_fmt, &item.fields);
+            if filename.is_empty() {
+                eprintln!("warning: empty filename for {} (skipping)", item.url);
+                continue;
+            }
             let dest = config.base_dir.join(&dir).join(&filename);
             if config.verbose {
                 eprintln!(
@@ -80,7 +130,8 @@ pub async fn run(args: Cli) -> Result<()> {
                 dest,
                 archive_key,
                 referer: item.referer,
-                category: extractor.category().to_string(),
+                category: category.to_string(),
+                fields: item.fields,
             });
         }
     }
@@ -90,6 +141,7 @@ pub async fn run(args: Cli) -> Result<()> {
         no_part: config.no_part,
         simulate: config.simulate,
         retries: config.retries,
+        postprocessors: post_ops,
     };
     let jobs = config.jobs;
     let mut downloaded = 0usize;

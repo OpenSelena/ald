@@ -7,20 +7,26 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 
 | Area | State |
 |---|---|
-| CLI | basic (`-d`, `-D`, `-f`, `-c`, `-s`, `-j`, `--download-archive`, `-C`, `--no-part`, `--force`, `--list-extractors`) |
-| Config | JSON (`~/.config/ald/config.json`, `-c FILE`) with `extractor.<category>.*` / `extractor.base.*` |
-| Template engine | `{field}`, `{field:spec}` width/alignment/fill, `{field[start:end]}`, `{{`/`}}` |
-| HTTP | reqwest + rustls, cookies.txt loading, retries, per-host concurrency via downloader |
+| CLI | `-d`, `-D`, `-f`, `-c`, `-i`, `-s`, `-j`, `--download-archive`, `-C`, `--no-part`, `--force`, `--write-metadata`, `--zip`, `--cbz`, `--list-extractors` |
+| Config | JSON (`~/.config/ald/config.json`, `-c FILE`) with `extractor.<category>.*` / `extractor.base.*`, plus a `postprocessors` array |
+| Template engine | `{field}`, `{field:>03}` width/alignment/fill, `{field[start:end]}` (incl. negative indexes), `{field!l/!u/!c/!t/!r}` conversions, `{field:%Y-%m-%d}` dates, `{{`/`}}` |
+| HTTP | reqwest + rustls, cookies.txt loading, retries |
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
-| Downloader | streaming, `.part` files, skip existing, simulate, concurrency |
-| Extractors | Bluesky, e621/e926/e6ai, Safebooru, direct links |
+| Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
+| Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `classify`, `directory` |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, generic HTML, direct links |
 
 Supported sites so far:
 
 - `bluesky`: profiles (`/profile/<handle>`), media/posts/replies, single posts
 - `e621`, `e926`, `e6ai`: tag searches and single posts
-- `safebooru`: post listings/tag searches and single posts
+- `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, pools, random
+- `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2 listings and single posts
+- Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
+- `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
+- `bcbnsfw`, `snootbooru`, `visuabusters`: searches and single posts
 - `directlink`: direct image/video/archive links
+- `generic`: simple HTML gallery pages (OpenGraph/Twitter image fallback)
 
 ## Usage
 

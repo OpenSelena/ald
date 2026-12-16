@@ -1,0 +1,328 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::time::Duration;
+use url::form_urlencoded::Serializer;
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+
+const PER_PAGE: &str = "100";
+
+#[derive(Clone, Copy)]
+struct Instance {
+    category: &'static str,
+    root: &'static str,
+    hosts: &'static [&'static str],
+}
+
+const INSTANCES: &[Instance] = &[
+    Instance { category: "yandere", root: "https://yande.re", hosts: &["yande.re"] },
+    Instance { category: "konachan", root: "https://konachan.com", hosts: &["konachan.com", "konachan.net"] },
+    Instance { category: "sakugabooru", root: "https://www.sakugabooru.com", hosts: &["sakugabooru.com", "www.sakugabooru.com"] },
+    Instance { category: "lolibooru", root: "https://lolibooru.moe", hosts: &["lolibooru.moe"] },
+];
+
+enum Mode {
+    TagSearch { tags: String },
+    Post(String),
+    Pool(String),
+}
+
+pub struct MoebooruExtractor;
+
+fn resolve(url: &Url) -> Option<Instance> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    INSTANCES
+        .iter()
+        .find(|inst| inst.hosts.contains(&host.as_str()))
+        .copied()
+}
+
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    if resolve(url).is_none() {
+        return None;
+    }
+    let segments: Vec<&str> = url.path_segments()?.collect();
+    match segments.as_slice() {
+        ["post"] => {
+            let tags = url
+                .query_pairs()
+                .find(|(k, _)| k == "tags")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default();
+            Some(Mode::TagSearch { tags })
+        }
+        ["post", "show", id] if is_digits(id) => Some(Mode::Post((*id).to_string())),
+        ["pool", "show", id] if is_digits(id) => Some(Mode::Pool((*id).to_string())),
+        _ => None,
+    }
+}
+
+fn endpoint(root: &str, tags: &str, page: u64) -> String {
+    let query = Serializer::new(String::new())
+        .append_pair("tags", tags)
+        .append_pair("page", &page.to_string())
+        .append_pair("limit", PER_PAGE)
+        .finish();
+    format!("{root}/post.json?{query}")
+}
+
+/// Convert epoch seconds to an ISO timestamp (UTC).
+fn epoch_to_iso(secs: i64) -> String {
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    // civil from days (Hinnant)
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn parse_post(
+    post: &Value,
+    inst: &Instance,
+    extra: &BTreeMap<String, String>,
+) -> Option<MediaItem> {
+    let id = match post.get("id") {
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::String(s)) => s.clone(),
+        _ => return None,
+    };
+    let file_url = post
+        .get("file_url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let md5 = post
+        .get("md5")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let sha1 = post
+        .get("sha1")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let extension = extension_from_url(file_url)
+        .unwrap_or_else(|| post.get("extension").and_then(Value::as_str).unwrap_or("bin").to_string());
+    let filename = if !md5.is_empty() {
+        md5.clone()
+    } else if !sha1.is_empty() {
+        sha1.clone()
+    } else {
+        id.clone()
+    };
+
+    let created = match post.get("created_at") {
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(epoch_to_iso)
+            .unwrap_or_else(|| n.to_string()),
+        Some(Value::String(s)) => s.clone(),
+        _ => String::new(),
+    };
+
+    let mut tags: Vec<String> = Vec::new();
+    match post.get("tags") {
+        Some(Value::String(s)) => tags = s.split_whitespace().map(str::to_string).collect(),
+        Some(Value::Array(list)) => {
+            for tag in list {
+                if let Some(tag) = tag.as_str() {
+                    tags.push(tag.to_string());
+                }
+            }
+        }
+        _ => {}
+    }
+
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), inst.category.to_string());
+    fields.insert("id".into(), id.clone());
+    fields.insert("md5".into(), md5);
+    fields.insert("sha1".into(), sha1);
+    fields.insert("filename".into(), filename);
+    fields.insert("extension".into(), extension);
+    fields.insert("created_at".into(), created.clone());
+    fields.insert("date".into(), created);
+    fields.insert("tags".into(), tags.join(" "));
+    fields.insert(
+        "rating".into(),
+        post.get("rating").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    fields.insert(
+        "width".into(),
+        post.get("width").map(|v| v.to_string()).unwrap_or_default(),
+    );
+    fields.insert(
+        "height".into(),
+        post.get("height").map(|v| v.to_string()).unwrap_or_default(),
+    );
+    fields.insert(
+        "source".into(),
+        post.get("source").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    for (key, value) in extra {
+        fields.insert(key.clone(), value.clone());
+    }
+
+    Some(MediaItem {
+        url: file_url.to_string(),
+        fields,
+        referer: Some(format!("{}/post/show/{id}", inst.root)),
+    })
+}
+
+#[async_trait]
+impl Extractor for MoebooruExtractor {
+    fn name(&self) -> &'static str {
+        "Moebooru sites (Yande.re, Konachan, Sakugabooru, Lolibooru)"
+    }
+
+    fn category(&self) -> &'static str {
+        "moebooru"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported moebooru host"))?;
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported moebooru URL"))?;
+        let headers = [("Accept", "application/json")];
+        let mut items = Vec::new();
+
+        let (tags, search_tags, single, extra) = match mode {
+            Mode::Post(id) => {
+                let mut extra = BTreeMap::new();
+                extra.insert("search_tags".into(), String::new());
+                (format!("id:{id}"), String::new(), true, extra)
+            }
+            Mode::TagSearch { tags } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("search_tags".into(), tags.clone());
+                (tags.clone(), tags, false, extra)
+            }
+            Mode::Pool(pool_id) => {
+                let mut extra = BTreeMap::new();
+                extra.insert("pool_id".into(), pool_id.clone());
+                extra.insert("search_tags".into(), format!("pool/{pool_id}"));
+                // best-effort pool metadata
+                if let Ok(data) = ctx
+                    .client
+                    .get_json(
+                        &format!("{}/pool/show/{pool_id}.json", inst.root),
+                        &headers,
+                    )
+                    .await
+                {
+                    let pool = data.get("pool").unwrap_or(&data);
+                    if let Some(name) = pool.get("name").and_then(Value::as_str) {
+                        extra.insert("pool_name".into(), name.replace('_', " "));
+                    }
+                }
+                (format!("pool:{pool_id}"), extra.get("search_tags").cloned().unwrap_or_default(), false, extra)
+            }
+        };
+        let _ = search_tags;
+
+        let mut page = 1u64;
+        loop {
+            let data = ctx
+                .client
+                .get_json(&endpoint(inst.root, &tags, page), &headers)
+                .await?;
+            let posts: Vec<Value> = match &data {
+                Value::Array(list) => list.clone(),
+                _ => Vec::new(),
+            };
+            if posts.is_empty() {
+                break;
+            }
+            let count = posts.len();
+            for post in &posts {
+                if let Some(item) = parse_post(post, &inst, &extra) {
+                    items.push(item);
+                }
+            }
+            if single || count < 100 || page >= 100_000 {
+                break;
+            }
+            page += 1;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        Ok(Extraction { items, queue: Vec::new() })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_posts() {
+        let inst = INSTANCES[0];
+        let post = json!({
+            "id": 5,
+            "file_url": "https://files.example/abc.jpg",
+            "md5": "ff00",
+            "tags": "wolf canine",
+            "created_at": 0,
+            "rating": "q",
+            "width": 10,
+            "height": 20
+        });
+        let extra = BTreeMap::new();
+        let item = parse_post(&post, &inst, &extra).unwrap();
+        assert_eq!(item.fields.get("category").map(String::as_str), Some("yandere"));
+        assert_eq!(item.fields.get("date").map(String::as_str), Some("1970-01-01T00:00:00Z"));
+        assert_eq!(item.fields.get("tags").map(String::as_str), Some("wolf canine"));
+
+        let post2 = json!({
+            "id": 6,
+            "file_url": "https://files.example/def.png",
+            "tags": ["a", "b"],
+            "created_at": "2026-12-16T00:00:00Z"
+        });
+        let item2 = parse_post(&post2, &inst, &extra).unwrap();
+        assert_eq!(item2.fields.get("filename").map(String::as_str), Some("6"));
+        assert_eq!(item2.fields.get("tags").map(String::as_str), Some("a b"));
+    }
+
+    #[test]
+    fn matches_urls() {
+        assert!(parse_mode(&Url::parse("https://yande.re/post?tags=wolf").unwrap()).is_some());
+        assert!(parse_mode(&Url::parse("https://konachan.net/post/show/1").unwrap()).is_some());
+        assert!(parse_mode(&Url::parse("https://yande.re/pool/show/3").unwrap()).is_some());
+        assert!(parse_mode(&Url::parse("https://example.org/post?tags=x").unwrap()).is_none());
+    }
+
+    #[test]
+    fn epoch_conversion() {
+        assert_eq!(epoch_to_iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(epoch_to_iso(86400), "1970-01-02T00:00:00Z");
+        assert_eq!(epoch_to_iso(951782400), "2000-02-29T00:00:00Z");
+    }
+}

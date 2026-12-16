@@ -179,6 +179,9 @@ mod tests {
         assert_eq!(cfg.directory_format("anything", "default"), "from-cli");
         cfg.directory = None;
         assert_eq!(cfg.directory_format("anything", "default"), "from-config");
-        assert_eq!(cfg.directory_format("other", "from-default"), "from-default");
+        // a category without its own value still inherits extractor.base
+        assert_eq!(cfg.directory_format("other", "from-default"), "from-config");
+        let bare = config_with(json!({"extractor": {}}));
+        assert_eq!(bare.directory_format("other", "from-default"), "from-default");
     }
 }
