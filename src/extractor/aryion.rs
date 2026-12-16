@@ -275,6 +275,15 @@ async fn ensure_login(ctx: &Ctx<'_>) -> Result<()> {
     Ok(())
 }
 
+fn paginated_url(base: &str, params: &[(String, String)], page_num: u64) -> String {
+    let mut serializer = Serializer::new(String::new());
+    for (key, value) in params {
+        serializer.append_pair(key, value);
+    }
+    serializer.append_pair("p", &page_num.to_string());
+    format!("{base}?{}", serializer.finish())
+}
+
 async fn fetch_ids_paginated(
     ctx: &Ctx<'_>,
     base: &str,
@@ -286,12 +295,7 @@ async fn fetch_ids_paginated(
     let mut ids = Vec::new();
     let mut page_num = 1u64;
     loop {
-        let mut serializer = Serializer::new(String::new());
-        for (key, value) in params {
-            serializer.append_pair(key, value);
-        }
-        serializer.append_pair("p", &page_num.to_string());
-        let url = format!("{base}?{}", serializer.finish());
+        let url = paginated_url(base, params, page_num);
         let page = ctx.client.get_text(&url, headers).await?;
         let found = extract_all(&page, needle, quote);
         let count = found.len();
