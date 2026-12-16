@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, XenForo forums, image hosts, Realbooru, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -31,6 +31,14 @@ Supported sites so far:
 - `mangadex`: manga chapter queues, chapters, covers, authors
 - XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, …): threads, forums (queued), media, members
 - Image hosts: Postimg, Pixhost, Imagetwist, TurboImageHost, Imx.to, and more
+- Chevereto hosts (`jpgfish`, `imglike`, `putmega`): files, albums, categories, users
+- `sankaku`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2)
+- `pixiv`: artworks (incl. multi-page), users, search, ranking, `pixiv.me` short links
+- `dynastyscans`: series → chapters, chapters, images, search
+- `comick`: manga → chapters, chapters
+- `bunkr`: albums (queued files), file pages
+- `catbox`: albums
+- `sizebooru`, `twibooru`: posts, searches, galleries
 - `directlink`: direct image/video/archive links
 - `generic`: simple HTML gallery pages (OpenGraph/Twitter image fallback)
 

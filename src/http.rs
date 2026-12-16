@@ -57,6 +57,17 @@ impl Client {
             .with_context(|| format!("failed to read body of {url}"))
     }
 
+    /// GET text and also return the final URL after redirects.
+    pub async fn get_text_final(&self, url: &str, headers: &[(&str, &str)]) -> Result<(String, Url)> {
+        let resp = self.get_response(url, headers).await?;
+        let final_url = resp.url().clone();
+        let text = resp
+            .text()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        Ok((text, final_url))
+    }
+
     pub async fn get_json(&self, url: &str, headers: &[(&str, &str)]) -> Result<serde_json::Value> {
         let resp = self.get_response(url, headers).await?;
         let bytes = resp

@@ -1,6 +1,11 @@
 pub mod bluesky;
+pub mod bunkr;
+pub mod catbox;
+pub mod chevereto;
+pub mod comick;
 pub mod danbooru;
 pub mod directlink;
+pub mod dynastyscans;
 pub mod e621;
 pub mod gelbooru;
 pub mod gelbooru_v01;
@@ -8,10 +13,14 @@ pub mod generic;
 pub mod imagehosts;
 pub mod mangadex;
 pub mod moebooru;
+pub mod pixiv;
 pub mod realbooru;
 pub mod reddit;
+pub mod sankaku;
+pub mod sizebooru;
 pub mod szurubooru;
 pub mod tumblr;
+pub mod twibooru;
 pub mod xenforo;
 
 use anyhow::Result;
@@ -80,6 +89,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(xenforo::XenforoExtractor),
             Box::new(imagehosts::ImagehostExtractor),
             Box::new(realbooru::RealbooruExtractor),
+            Box::new(chevereto::CheveretoExtractor),
+            Box::new(sankaku::SankakuExtractor),
+            Box::new(pixiv::PixivExtractor),
+            Box::new(dynastyscans::DynastyscansExtractor),
+            Box::new(comick::ComickExtractor),
+            Box::new(bunkr::BunkrExtractor),
+            Box::new(catbox::CatboxExtractor),
+            Box::new(sizebooru::SizebooruExtractor),
+            Box::new(twibooru::TwibooruExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(generic::GenericExtractor),
         ]

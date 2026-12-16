@@ -1,0 +1,378 @@
+use anyhow::Result;
+use async_trait::async_trait;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::time::Duration;
+use url::form_urlencoded::Serializer;
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+
+const API_ROOT: &str = "https://sankakuapi.com";
+
+#[derive(Clone, Copy)]
+struct Instance {
+    category: &'static str,
+    root: &'static str,
+}
+
+const INSTANCES: &[Instance] = &[
+    Instance { category: "sankaku", root: "https://chan.sankakucomplex.com" },
+    Instance { category: "idolcomplex", root: "https://idolcomplex.com" },
+];
+
+enum Mode {
+    Search { tags: String },
+    Post { id: String },
+    Pool { id: String },
+}
+
+pub struct SankakuExtractor;
+
+fn resolve(url: &Url) -> Option<Instance> {
+    let host = url.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
+    INSTANCES
+        .iter()
+        .find(|inst| {
+            Url::parse(inst.root)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.to_string()))
+                .map(|h| h == host)
+                .unwrap_or(false)
+        })
+        .copied()
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    resolve(url)?;
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+    let tags_param = || {
+        url.query_pairs()
+            .find(|(k, _)| k == "tags")
+            .map(|(_, v)| v.into_owned())
+    };
+    match segments.as_slice() {
+        [] | ["posts"] | ["post"] => tags_param().map(|tags| Mode::Search { tags }),
+        ["posts", id] | ["post", "show", id] | ["posts", "show", id] => {
+            Some(Mode::Post { id: (*id).to_string() })
+        }
+        ["pools", id] | ["pool", "show", id] | ["books", id] => {
+            Some(Mode::Pool { id: (*id).to_string() })
+        }
+        ["books"] => tags_param().map(|tags| Mode::Search { tags }),
+        _ => None,
+    }
+}
+
+fn epoch_to_iso(secs: i64) -> String {
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn headers_for(inst: &Instance) -> Vec<(&'static str, String)> {
+    vec![
+        ("Accept", "application/vnd.sankaku.api+json;v=2".into()),
+        ("Api-Version", "2".into()),
+        ("Origin", inst.root.to_string()),
+    ]
+}
+
+fn header_refs<'a>(headers: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    headers.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
+fn https_url(url: &str) -> String {
+    if let Some(rest) = url.strip_prefix("http://") {
+        format!("https://{rest}")
+    } else {
+        url.to_string()
+    }
+}
+
+fn parse_post(
+    post: &Value,
+    inst: &Instance,
+    extra: &BTreeMap<String, String>,
+) -> Option<MediaItem> {
+    let id = match post.get("id") {
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::String(s)) => s.clone(),
+        _ => return None,
+    };
+    let raw_url = post
+        .get("file_url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let url = https_url(raw_url);
+    let md5 = post
+        .get("md5")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let created = match post.get("created_at") {
+        Some(Value::Object(map)) => map
+            .get("s")
+            .and_then(Value::as_i64)
+            .map(epoch_to_iso)
+            .unwrap_or_default(),
+        Some(Value::Number(n)) => n.as_i64().map(epoch_to_iso).unwrap_or_default(),
+        Some(Value::String(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let tags: Vec<String> = post
+        .get("tag_names")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), inst.category.to_string());
+    fields.insert("id".into(), id.clone());
+    fields.insert("md5".into(), md5.clone());
+    fields.insert(
+        "filename".into(),
+        if md5.is_empty() { id.clone() } else { md5 },
+    );
+    fields.insert(
+        "extension".into(),
+        extension_from_url(&url).unwrap_or_else(|| "bin".into()),
+    );
+    fields.insert("created_at".into(), created.clone());
+    fields.insert("date".into(), created);
+    fields.insert("tags".into(), tags.join(" "));
+    fields.insert("tag_string".into(), tags.join(" "));
+    fields.insert(
+        "rating".into(),
+        post.get("rating").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    fields.insert(
+        "source".into(),
+        post.get("source_url")
+            .or_else(|| post.get("source"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    );
+    fields.insert(
+        "width".into(),
+        post.get("width")
+            .or_else(|| post.get("image_width"))
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+    );
+    fields.insert(
+        "height".into(),
+        post.get("height")
+            .or_else(|| post.get("image_height"))
+            .map(|v| v.to_string())
+            .unwrap_or_default(),
+    );
+    for (key, value) in extra {
+        fields.insert(key.clone(), value.clone());
+    }
+
+    Some(MediaItem {
+        url,
+        fields,
+        referer: Some(format!("{}/posts/{id}", inst.root)),
+    })
+}
+
+#[async_trait]
+impl Extractor for SankakuExtractor {
+    fn name(&self) -> &'static str {
+        "Sankaku / IdolComplex"
+    }
+
+    fn category(&self) -> &'static str {
+        "sankaku"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku host"))?;
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku URL"))?;
+        let owned_headers = headers_for(&inst);
+        let headers = header_refs(&owned_headers);
+        let header_slice: &[(&str, &str)] = &headers;
+        let mut items = Vec::new();
+
+        match mode {
+            Mode::Post { id } => {
+                let tag_arg = if id.len() == 32 {
+                    format!("md5:{id}")
+                } else {
+                    format!("id_range:{id}")
+                };
+                let query = Serializer::new(String::new())
+                    .append_pair("lang", "en")
+                    .append_pair("page", "1")
+                    .append_pair("limit", "1")
+                    .append_pair("tags", &tag_arg)
+                    .finish();
+                let data = ctx
+                    .client
+                    .get_json(&format!("{API_ROOT}/v2/posts?{query}"), header_slice)
+                    .await?;
+                let posts: Vec<Value> = match &data {
+                    Value::Array(list) => list.clone(),
+                    Value::Object(map) => map
+                        .get("data")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                let extra = BTreeMap::new();
+                for post in &posts {
+                    if let Some(item) = parse_post(post, &inst, &extra) {
+                        items.push(item);
+                    }
+                }
+            }
+            Mode::Pool { id } => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{API_ROOT}/pools/{id}?lang=en"), header_slice)
+                    .await?;
+                let pool = data.get("pool").unwrap_or(&data);
+                let mut extra = BTreeMap::new();
+                extra.insert("pool".into(), id.clone());
+                extra.insert(
+                    "pool_name".into(),
+                    pool.get("name_en")
+                        .or_else(|| pool.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                );
+                if let Some(posts) = pool.get("posts").and_then(Value::as_array) {
+                    for (index, post) in posts.iter().enumerate() {
+                        let mut item_extra = extra.clone();
+                        item_extra.insert("num".into(), (index + 1).to_string());
+                        if let Some(item) = parse_post(post, &inst, &item_extra) {
+                            items.push(item);
+                        }
+                    }
+                }
+            }
+            Mode::Search { tags } => {
+                let extra = BTreeMap::new();
+                let mut page = 1u64;
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("lang", "en")
+                        .append_pair("tags", &tags)
+                        .append_pair("page", &page.to_string())
+                        .append_pair("limit", "100")
+                        .finish();
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{API_ROOT}/v2/posts?{query}"), header_slice)
+                        .await?;
+                    let posts: Vec<Value> = match &data {
+                        Value::Array(list) => list.clone(),
+                        Value::Object(map) => map
+                            .get("data")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    };
+                    if posts.is_empty() {
+                        break;
+                    }
+                    let count = posts.len();
+                    for post in &posts {
+                        if let Some(item) = parse_post(post, &inst, &extra) {
+                            items.push(item);
+                        }
+                    }
+                    if count < 100 || page >= 100_000 {
+                        break;
+                    }
+                    page += 1;
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+        }
+        Ok(Extraction { items, queue: Vec::new() })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{id}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn matches_urls() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://chan.sankakucomplex.com/posts?tags=wolf").unwrap()),
+            Some(Mode::Search { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://idolcomplex.com/post/show/12345").unwrap()),
+            Some(Mode::Post { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://chan.sankakucomplex.com/pools/42").unwrap()),
+            Some(Mode::Pool { .. })
+        ));
+        assert!(parse_mode(&Url::parse("https://example.org/posts?tags=x").unwrap()).is_none());
+    }
+
+    #[test]
+    fn parses_v2_posts() {
+        let inst = INSTANCES[0];
+        let post = json!({
+            "id": "98765",
+            "file_url": "http://cs.sankakucomplex.com/data/ab/cd/file.jpg",
+            "md5": "aabbcc",
+            "created_at": {"s": 0},
+            "tag_names": ["wolf", "canine"],
+            "rating": "q",
+            "width": 800,
+            "height": 600
+        });
+        let extra = BTreeMap::new();
+        let item = parse_post(&post, &inst, &extra).unwrap();
+        assert_eq!(item.url, "https://cs.sankakucomplex.com/data/ab/cd/file.jpg");
+        assert_eq!(item.fields.get("date").map(String::as_str), Some("1970-01-01T00:00:00Z"));
+        assert_eq!(item.fields.get("tags").map(String::as_str), Some("wolf canine"));
+    }
+}
