@@ -346,7 +346,8 @@ fn decrypt_chromium_value(
     host_key: &str,
     keys: &[[u8; 16]],
 ) -> Option<String> {
-    use aes_gcm::{Aead, Aes128Gcm, KeyInit, Nonce};
+    use aes_gcm::aead::{Aead, KeyInit, Nonce};
+    use aes_gcm::Aes128Gcm;
     if encrypted.len() < 15 || &encrypted[..3] != b"v10" {
         return None;
     }
@@ -505,7 +506,8 @@ pub fn load(browser: &str) -> Result<Vec<LoadedCookie>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes_gcm::{Aead, Aes128Gcm, KeyInit, Nonce};
+    use aes_gcm::aead::{Aead, KeyInit, Nonce};
+    use aes_gcm::Aes128Gcm;
 
     #[test]
     fn maps_browser_tokens() {
