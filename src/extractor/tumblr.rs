@@ -27,32 +27,38 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
         .filter(|s| !s.is_empty())
         .collect();
 
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     if host.ends_with(".tumblr.com") {
         let blog = host.trim_end_matches(".tumblr.com").to_string();
-        return Some(match segments.as_slice() {
+        return Some(match refs.as_slice() {
             [] | ["archive"] | ["page", _] => (blog.clone(), Mode::Blog { blog }),
-            ["post", id] | ["image", id] => (blog.clone(), Mode::Post { blog, id: id.clone() }),
-            ["tagged", tag] => (blog.clone(), Mode::Tag { blog, tag: tag.clone() }),
+            ["post", id] | ["image", id] => {
+                (blog.clone(), Mode::Post { blog, id: id.to_string() })
+            }
+            ["tagged", tag] => (blog.clone(), Mode::Tag { blog, tag: tag.to_string() }),
             _ => return None,
         });
     }
     if host == "tumblr.com" || host == "www.tumblr.com" {
-        return match segments.as_slice() {
-            [blog] if !matches!(blog.as_str(), "search" | "explore" | "tagged" | "trending") => {
-                Some((blog.clone(), Mode::Blog { blog: blog.clone() }))
+        return match refs.as_slice() {
+            [blog] if !matches!(*blog, "search" | "explore" | "tagged" | "trending") => {
+                Some((blog.to_string(), Mode::Blog { blog: blog.to_string() }))
             }
             ["search", query] => Some((
                 "www.tumblr.com".into(),
-                Mode::Tag { blog: "www.tumblr.com".into(), tag: query.clone() },
+                Mode::Tag { blog: "www.tumblr.com".into(), tag: query.to_string() },
             )),
             ["tagged", tag] => Some((
                 "www.tumblr.com".into(),
-                Mode::Tag { blog: "www.tumblr.com".into(), tag: tag.clone() },
+                Mode::Tag { blog: "www.tumblr.com".into(), tag: tag.to_string() },
             )),
-            [blog, "post", id] => Some((blog.clone(), Mode::Post { blog: blog.clone(), id: id.clone() })),
+            [blog, "post", id] => Some((
+                blog.to_string(),
+                Mode::Post { blog: blog.to_string(), id: id.to_string() },
+            )),
             [blog, "tagged", tag] => Some((
-                blog.clone(),
-                Mode::Tag { blog: blog.clone(), tag: tag.clone() },
+                blog.to_string(),
+                Mode::Tag { blog: blog.to_string(), tag: tag.to_string() },
             )),
             _ => None,
         };

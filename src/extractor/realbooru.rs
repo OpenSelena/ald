@@ -262,12 +262,12 @@ impl Extractor for RealbooruExtractor {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"<meta name="rating" content="general">
+    const SAMPLE: &str = r##"<meta name="rating" content="general">
     <div class="container"><img src="https://realbooru.com/images/abc.jpg"></div>
     <div><br /><a class="tag-type-general" href="index.php?page=post&s=list&tags=wolf">wolf</a>
     <a class="tag-type-artist" href="index.php?page=post&s=list&tags=someone">someone</a></div>
     ">Posted at Dec 16, 2026 by <a href="#">uploader1</a><
-    <input id="title" style="width: 100%;" value="A Title">"#;
+    <input id="title" style="width: 100%;" value="A Title">"##;
 
     #[test]
     fn parses_post_page() {

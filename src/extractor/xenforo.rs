@@ -66,10 +66,11 @@ fn segments_after(url: &Url, inst: &Instance) -> Vec<String> {
 fn parse_mode(url: &Url) -> Option<Mode> {
     let inst = resolve(url)?;
     let segments = segments_after(url, &inst);
-    match segments.as_slice() {
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    match refs.as_slice() {
         ["threads", slug, ..] => Some(Mode::Thread {
             path: format!("{}/threads/{slug}", inst.root),
-            slug: slug.clone(),
+            slug: slug.to_string(),
         }),
         ["forums", slug, ..] => Some(Mode::Forum {
             path: format!("{}/forums/{slug}", inst.root),

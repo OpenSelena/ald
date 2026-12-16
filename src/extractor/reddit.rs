@@ -46,30 +46,33 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .path_segments()?
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
         .collect();
-    match segments.as_slice() {
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    match refs.as_slice() {
         ["r", sub] if !sub.is_empty() => Some(Mode::Subreddit {
-            subreddit: sub.clone(),
+            subreddit: sub.to_string(),
             sort: "hot".into(),
         }),
-        ["r", sub, third] if SORTS.contains(&third.as_str()) => Some(Mode::Subreddit {
-            subreddit: sub.clone(),
-            sort: third.clone(),
+        ["r", sub, third] if SORTS.contains(third) => Some(Mode::Subreddit {
+            subreddit: sub.to_string(),
+            sort: third.to_string(),
         }),
         ["r", sub, "search"] => Some(Mode::SubredditSearch {
-            subreddit: sub.clone(),
+            subreddit: sub.to_string(),
             query: query_param(url, "q").unwrap_or_default(),
         }),
-        ["r", sub, "comments", id, ..] if !id.is_empty() => {
-            Some(Mode::Submission { id: id.clone() })
+        ["r", _, "comments", id, ..] if !id.is_empty() => {
+            Some(Mode::Submission { id: id.to_string() })
         }
-        ["comments", id, ..] if !id.is_empty() => Some(Mode::Submission { id: id.clone() }),
+        ["comments", id, ..] if !id.is_empty() => {
+            Some(Mode::Submission { id: id.to_string() })
+        }
         ["user", user] | ["u", user] if !user.is_empty() => Some(Mode::User {
-            user: user.clone(),
+            user: user.to_string(),
             sort: "submitted".into(),
         }),
         ["user", user, sort] | ["u", user, sort] if !user.is_empty() => Some(Mode::User {
-            user: user.clone(),
-            sort: sort.clone(),
+            user: user.to_string(),
+            sort: sort.to_string(),
         }),
         ["search"] => Some(Mode::Search {
             query: query_param(url, "q").unwrap_or_default(),
