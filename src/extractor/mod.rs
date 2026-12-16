@@ -1,9 +1,11 @@
 pub mod ao3;
 pub mod arcalive;
+pub mod arena;
 pub mod artstation;
 pub mod aryion;
 pub mod behance;
 pub mod bilibili;
+pub mod blogger;
 pub mod bluesky;
 pub mod boosty;
 pub mod booth;
@@ -66,6 +68,7 @@ pub mod khinsider;
 pub mod komikcast;
 pub mod lensdump;
 pub mod lexica;
+pub mod livedoor;
 pub mod lofter;
 pub mod lolisafe;
 pub mod luscious;
@@ -84,7 +87,11 @@ pub mod mastodon;
 pub mod misskey;
 pub mod moebooru;
 pub mod myhentaigallery;
+pub mod naverblog;
+pub mod naverwebtoon;
 pub mod newgrounds;
+pub mod nijie;
+pub mod nitter;
 pub mod nozomi;
 pub mod paheal;
 pub mod patreon;
@@ -118,7 +125,9 @@ pub mod shimmie2;
 pub mod simplyhentai;
 pub mod sizebooru;
 pub mod skeb;
+pub mod slideshare;
 pub mod smugmug;
+pub mod speakerdeck;
 pub mod steamgriddb;
 pub mod subscribestar;
 pub mod sxypix;
@@ -358,6 +367,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(plurk::PlurkExtractor),
             Box::new(lofter::LofterExtractor),
             Box::new(ao3::Ao3Extractor),
+            Box::new(arena::ArenaExtractor),
+            Box::new(blogger::BloggerExtractor),
+            Box::new(livedoor::LivedoorExtractor),
+            Box::new(naverblog::NaverBlogExtractor),
+            Box::new(naverwebtoon::NaverWebtoonExtractor),
+            Box::new(nijie::NijieExtractor),
+            Box::new(nitter::NitterExtractor),
+            Box::new(slideshare::SlideshareExtractor),
+            Box::new(speakerdeck::SpeakerdeckExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
