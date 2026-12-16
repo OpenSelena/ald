@@ -289,7 +289,7 @@ fn parse_blog_html(page: &str, slug: &str, page_url: &str) -> Vec<MediaItem> {
         let figure = chunk.split("</figure>").next().unwrap_or("");
         let srcset = between(figure, "srcset=\"", "\"");
         if !srcset.is_empty() {
-            if let Some(last_entry) = srcset.split(", ").next_back() {
+            if let Some(last_entry) = srcset.rsplit(", ").next() {
                 let src = last_entry.split(' ').next().unwrap_or("");
                 if src.contains("/wp-content/uploads/") {
                     urls.push(join_url(ROOT, &unescape_html(src)));
