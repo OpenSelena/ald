@@ -181,7 +181,7 @@ impl Extractor for MangadexExtractor {
                     .get_json(&format!("{API}/manga/{uuid}"), &headers)
                     .await
                 {
-                    Ok(data) => manga_title(&data.get("data").unwrap_or(&data)),
+                    Ok(data) => manga_title(data.get("data").unwrap_or(&data)),
                     Err(_) => String::new(),
                 };
                 let mut offset = 0usize;
@@ -328,7 +328,7 @@ async fn chapter_items(
             .get_json(&format!("{API}/manga/{manga_id}"), headers)
             .await
         {
-            Ok(manga) => manga_title(&manga.get("data").unwrap_or(&manga)),
+            Ok(manga) => manga_title(manga.get("data").unwrap_or(&manga)),
             Err(_) => String::new(),
         }
     };

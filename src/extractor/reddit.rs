@@ -297,7 +297,7 @@ impl Extractor for RedditExtractor {
                 let posts = data
                     .as_array()
                     .and_then(|list| list.first())
-                    .map(|first| listing_posts(first))
+                    .map(listing_posts)
                     .unwrap_or_default();
                 for post in &posts {
                     items.extend(posts_from_value(post, &mut queue));
