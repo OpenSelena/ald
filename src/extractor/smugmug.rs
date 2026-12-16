@@ -113,7 +113,7 @@ fn apply_expansions(data: &Value, expands: &[&str]) -> Vec<Value> {
     objs
 }
 
-fn pick_best_size<'a>(details: &'a serde_json::Map<String, Value>, is_video: bool) -> Option<&'a Value> {
+fn pick_best_size(details: &serde_json::Map<String, Value>, is_video: bool) -> Option<&Value> {
     if !is_video {
         if let Some(orig) = details.get("ImageSizeOriginal") {
             return Some(orig);
