@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -47,8 +47,14 @@ Supported sites so far:
 - `tiktok`: single video/photo posts; user pages paginated via the item_list API (page-data fallback)
 - `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
 - `mangafox` (FanFox): manga pages queue chapters; chapter reader images
+- `mangahere`: manga pages queue chapters; mobile chapter reader images
+- `mangapark`: manga pages queue chapters; chapters via GraphQL (`/apo/`)
+- `weebcentral`: series full-chapter list and long-strip chapter images
+- `webtoons`: comic episode pagination and episode image lists
 - `lolisafe`: generic Lolisafe albums (`/a/<id>`) via `/api/album/get`
-- `patreon`: single posts via OpenGraph; creator pages queue post links
+- `patreon`: API v2 paginated creator/collection/home posts + single-post bootstrap (with OpenGraph fallback)
+- `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
+- `kemono` / `coomer`: posts, creator archives, search, Discord channels via `/api/v1`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

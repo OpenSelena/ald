@@ -9,16 +9,20 @@ pub mod directlink;
 pub mod dynastyscans;
 pub mod e621;
 pub mod facebook;
+pub mod fansly;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
 pub mod imagehosts;
 pub mod instagram;
+pub mod kemono;
 pub mod lolisafe;
 pub mod mangafire;
 pub mod mangafox;
+pub mod mangahere;
 pub mod mangadex;
 pub mod manganelo;
+pub mod mangapark;
 pub mod mastodon;
 pub mod misskey;
 pub mod moebooru;
@@ -33,6 +37,8 @@ pub mod tiktok;
 pub mod tumblr;
 pub mod twibooru;
 pub mod twitter;
+pub mod webtoons;
+pub mod weebcentral;
 pub mod xenforo;
 pub mod ytdl;
 
@@ -122,6 +128,12 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(facebook::FacebookExtractor),
             Box::new(mangafire::MangafireExtractor),
             Box::new(mangafox::MangafoxExtractor),
+            Box::new(mangahere::MangahereExtractor),
+            Box::new(mangapark::MangaparkExtractor),
+            Box::new(weebcentral::WeebcentralExtractor),
+            Box::new(webtoons::WebtoonsExtractor),
+            Box::new(fansly::FanslyExtractor),
+            Box::new(kemono::KemonoExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
