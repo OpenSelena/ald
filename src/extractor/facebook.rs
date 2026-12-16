@@ -44,18 +44,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 
 fn og_value(html: &str, property: &str) -> Option<String> {
     let marker = format!("property=\"{property}\"");
-    letpos(html, &marker).and_then(|pos| {
-        let rest = &html[pos..];
-        let content_pos = rest.find("content=")?;
-        let after = &rest[content_pos + 8..];
-        let after = after.strip_prefix('"').or_else(|| after.strip_prefix('\''))?;
-        let end = after.find('"').or_else(|| after.find('\''))?;
-        Some(after[..end].replace("&amp;", "&").replace("&quot;", "\""))
-    })
-}
-
-fn letpos(html: &str, marker: &str) -> Option<usize> {
-    html.find(marker)
+    let pos = html.find(&marker)?;
+    let rest = &html[pos..];
+    let content_pos = rest.find("content=")?;
+    let after = &rest[content_pos + 8..];
+    let after = after.strip_prefix('"').or_else(|| after.strip_prefix('\''))?;
+    let end = after.find('"').or_else(|| after.find('\''))?;
+    Some(after[..end].replace("&amp;", "&").replace("&quot;", "\""))
 }
 
 #[async_trait]

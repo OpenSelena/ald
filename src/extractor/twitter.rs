@@ -617,23 +617,61 @@ mod tests {
     #[test]
     fn parses_graphql_timeline() {
         let data = json!({
-            "data": {"user": {"result": {"timeline_v2": {"timeline": {"instructions": [
-                {"type": "TimelineAddEntries", "entries": [
-                    {"entryId": "tweet-111", "content": {"itemContent": {"tweet_results": {"result": {
-                        "__typename": "Tweet",
-                        "legacy": {
-                            "id_str": "111",
-                            "created_at": "Wed Dec 16 00:00:00 +0000 2026",
-                            "full_text": "hello wolf",
-                            "extended_entities": {"media": [
-                                {"type": "photo", "media_url_https": "https://pbs.twimg.com/media/XYZ.jpg"}
-                            ]}
-                        },
-                        "core": {"user_results": {"result": {"legacy": {"screen_name": "alice"}}}}
-                    }}}}},
-                    {"entryId": "cursor-bottom-999", "content": {"value": "CURSOR123"}}
-                ]}
-            ]}}}}}}
+            "data": {
+                "user": {
+                    "result": {
+                        "timeline_v2": {
+                            "timeline": {
+                                "instructions": [
+                                    {
+                                        "type": "TimelineAddEntries",
+                                        "entries": [
+                                            {
+                                                "entryId": "tweet-111",
+                                                "content": {
+                                                    "itemContent": {
+                                                        "tweet_results": {
+                                                            "result": {
+                                                                "__typename": "Tweet",
+                                                                "legacy": {
+                                                                    "id_str": "111",
+                                                                    "created_at": "Wed Dec 16 00:00:00 +0000 2026",
+                                                                    "full_text": "hello wolf",
+                                                                    "extended_entities": {
+                                                                        "media": [
+                                                                            {
+                                                                                "type": "photo",
+                                                                                "media_url_https": "https://pbs.twimg.com/media/XYZ.jpg"
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                },
+                                                                "core": {
+                                                                    "user_results": {
+                                                                        "result": {
+                                                                            "legacy": {
+                                                                                "screen_name": "alice"
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            {
+                                                "entryId": "cursor-bottom-999",
+                                                "content": {"value": "CURSOR123"}
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            }
         });
         let (items, cursor) = parse_timeline(&data, "alice");
         assert_eq!(items.len(), 1);
