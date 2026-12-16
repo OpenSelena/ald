@@ -1,11 +1,14 @@
 pub mod artstation;
+pub mod behance;
 pub mod bluesky;
+pub mod boosty;
 pub mod bunkr;
 pub mod catbox;
 pub mod chan4;
 pub mod chevereto;
 pub mod civitai;
 pub mod comick;
+pub mod cyberdrop;
 pub mod danbooru;
 pub mod deviantart;
 pub mod directlink;
@@ -16,6 +19,7 @@ pub mod facebook;
 pub mod fanbox;
 pub mod fansly;
 pub mod fantia;
+pub mod flickr;
 pub mod furaffinity;
 pub mod gelbooru;
 pub mod gelbooru_v01;
@@ -45,6 +49,7 @@ pub mod pixiv;
 pub mod realbooru;
 pub mod reddit;
 pub mod redgifs;
+pub mod rule34vault;
 pub mod sankaku;
 pub mod sizebooru;
 pub mod skeb;
@@ -60,6 +65,7 @@ pub mod unsplash;
 pub mod wallhaven;
 pub mod webtoons;
 pub mod weebcentral;
+pub mod wikimedia;
 pub mod xenforo;
 pub mod ytdl;
 pub mod zerochan;
@@ -178,6 +184,12 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(tapas::TapasExtractor),
             Box::new(furaffinity::FuraffinityExtractor),
             Box::new(toyhouse::ToyhouseExtractor),
+            Box::new(wikimedia::WikimediaExtractor),
+            Box::new(boosty::BoostyExtractor),
+            Box::new(cyberdrop::CyberdropExtractor),
+            Box::new(rule34vault::Rule34vaultExtractor),
+            Box::new(flickr::FlickrExtractor),
+            Box::new(behance::BehanceExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),

@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Civitai, Wallhaven, Unsplash, Pexels, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, Cyberdrop, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -77,6 +77,12 @@ Supported sites so far:
 - `tapas`: comic episodes, series pagination, creator series lists
 - `furaffinity`: submissions, galleries, folders, scraps, favorites, search (`furaffinity.net`, `fx*` mirrors)
 - `toyhouse`: user `/art` galleries, `~images` pages, CDN links, auto warning acceptance
+- `wikimedia`: Wikipedia, Wikimedia Commons, Fandom, Wiki.gg, Bulbapedia, MarioWiki files, categories, and articles
+- `boosty`: posts, user blogs, media albums, subscription feeds, dialogs via `api.boosty.to`
+- `cyberdrop`: albums (`/a/<id>`) and file links (`/f/<id>`) via `api.cyberdrop.cr`
+- `rule34vault`: posts, playlists, and tag searches via `/api/v2`
+- `flickr`: photos (`flic.kr` + `staticflickr`), albums, galleries, groups, photostreams, favorites, search with auto public `site_key`
+- `behance`: galleries (`beconfig-store_state` images/videos/collections/embeds), user portfolios, and moodboard collections via `/v3/graphql`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
