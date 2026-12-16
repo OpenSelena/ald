@@ -165,7 +165,8 @@ fn parse_window_data(html: &str) -> Result<Value> {
         let mut acc = String::new();
         for chunk in chunks {
             if let Some(json_part) = chunk.strip_prefix(PREFIX) {
-                if let Ok(val) = serde_json::from_str::<Value>(json_part) {
+                let clean = json_part.trim().trim_end_matches(';').trim();
+                if let Ok(val) = serde_json::from_str::<Value>(clean) {
                     return Ok(val);
                 }
                 split_data = true;
@@ -176,7 +177,8 @@ fn parse_window_data(html: &str) -> Result<Value> {
             if split_data {
                 acc.push_str(chunk);
                 if let Some(json_part) = acc.strip_prefix(PREFIX) {
-                    if let Ok(val) = serde_json::from_str::<Value>(json_part) {
+                    let clean = json_part.trim().trim_end_matches(';').trim();
+                    if let Ok(val) = serde_json::from_str::<Value>(clean) {
                         return Ok(val);
                     }
                 }

@@ -215,7 +215,8 @@ fn parse_gallery_meta(html: &str) -> GalleryMeta {
         .replace(',', "")
         .parse::<i64>()
         .map_or_else(|_| "0".to_string(), |n| n.to_string());
-    let tags = split_html(tags_raw)
+    let tags_inner = tags_raw.split_once('>').map_or(tags_raw, |(_, r)| r);
+    let tags = split_html(tags_inner)
         .into_iter()
         .skip(2)
         .collect::<Vec<_>>()

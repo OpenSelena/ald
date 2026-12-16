@@ -196,7 +196,7 @@ fn parse_manga_info(slug: &str, page: &str) -> BTreeMap<String, String> {
     let manga_cover = extr.next("property=\"og:image\" content=\"", "\"").to_string();
     let manga_date = extr.next("\"datePublished\":\"", "\"").to_string();
     let manga_date_updated = extr.next("\"dateModified\":\"", "\"").to_string();
-    let manga_id = parse_int_str(extr.next(" postid-", " "));
+    let manga_id = parse_int_str(extr.next("postid-", " "));
     let rating = extr.next("total_votes\">", "<").trim().to_string();
     let votes = parse_int_str(extr.next("id=\"countrate\">", "<"));
     let characters = join_even_entries(extr.next("class=\"author-content\">", "</div>"));

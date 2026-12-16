@@ -186,7 +186,9 @@ fn parse_manga_page(
 
     let manga = unescape_html(extr.next("itemprop=\"name\">", "<"));
     let year = parse_int_or_zero(extr.next("itemprop=\"datePublished\" content=\"", "-"));
-    let author = split_html(extr.next("<p class=\"staff", "</p>"))
+    let staff_raw = extr.next("<p class=\"staff", "</p>");
+    let staff_inner = staff_raw.split_once('>').map_or(staff_raw, |(_, r)| r);
+    let author = split_html(staff_inner)
         .into_iter()
         .skip(1)
         .step_by(2)

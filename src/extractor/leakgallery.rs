@@ -36,7 +36,7 @@ fn video_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r#"https://cdn\.leakgallery\.com/content[^/?#"]*/(?:compressed_)?watermark_[^"]+\.(?:mp4|mov|m4a|webm)"#,
+            r#"https://cdn\.leakgallery\.com/content[^?#"]*/(?:compressed_)?watermark_[^"]+\.(?:mp4|mov|m4a|webm)"#,
         )
         .unwrap()
     })
@@ -45,7 +45,7 @@ fn video_re() -> &'static Regex {
 fn image_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"https://cdn\.leakgallery\.com/content[^/?#"]*/watermark_[^"]+\.(?:jpe?g|png)"#)
+        Regex::new(r#"https://cdn\.leakgallery\.com/content[^?#"]*/watermark_[^"]+\.(?:jpe?g|png)"#)
             .unwrap()
     })
 }

@@ -77,7 +77,7 @@ fn normalize_url(raw: &str) -> String {
         url = format!("{stripped}:orig");
     }
     if let Some(rest) = url.strip_prefix("//") {
-        format!("https:{rest}")
+        format!("https://{rest}")
     } else if url.starts_with('/') {
         format!("{ROOT}{url}")
     } else {

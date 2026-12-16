@@ -123,7 +123,7 @@ fn parse_gallery_items(
         } else {
             join_url(ROOT, raw_url)
         };
-        let num = if page_reverse { count - idx } else { idx + 1 };
+        let num = idx + 1;
         let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
 
         let mut fields = BTreeMap::new();

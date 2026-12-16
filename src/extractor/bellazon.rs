@@ -264,7 +264,10 @@ fn parse_thread_meta(html: &str) -> ThreadMeta {
             .trim(),
     );
 
-    let breadcrumb = between(html, r#"<nav class="ipsBreadcrumb"#, "</nav>");
+    let breadcrumb_raw = between(html, r#"<nav class="ipsBreadcrumb"#, "</nav>");
+    let breadcrumb = breadcrumb_raw
+        .split_once('>')
+        .map_or(breadcrumb_raw, |(_, r)| r);
     let path_parts = split_html_text(breadcrumb);
     let section = if path_parts.len() > 3 {
         let inner = &path_parts[2..path_parts.len() - 1];
