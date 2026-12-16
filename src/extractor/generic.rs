@@ -38,7 +38,11 @@ fn find_image_links(page: &str) -> Vec<String> {
             let after = &rest[pos + attr.len()..];
             let Some(end) = after.find('"') else { break };
             let candidate = &after[..end];
-            if let Some(ext) = extension_from_url(candidate) {
+            let ext = extension_from_url(candidate).or_else(|| {
+                let clean = candidate.split(['?', '#']).next().unwrap_or(candidate);
+                clean.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
+            });
+            if let Some(ext) = ext {
                 if IMAGE_EXTS.contains(&ext.as_str()) {
                     found.push(candidate.to_string());
                 }

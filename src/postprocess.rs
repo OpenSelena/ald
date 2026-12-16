@@ -247,9 +247,9 @@ pub fn parse_iso_epoch(value: &str) -> Option<i64> {
     let year: i32 = value.get(0..4)?.parse().ok()?;
     let month: u32 = value.get(5..7)?.parse().ok()?;
     let day: u32 = value.get(8..10)?.parse().ok()?;
-    let hour: u32 = value.get(11..13)?.parse().unwrap_or(0);
-    let minute: u32 = value.get(14..16)?.parse().unwrap_or(0);
-    let second: u32 = value.get(17..19)?.parse().unwrap_or(0);
+    let hour: u32 = value.get(11..13).unwrap_or("").parse().unwrap_or(0);
+    let minute: u32 = value.get(14..16).unwrap_or("").parse().unwrap_or(0);
+    let second: u32 = value.get(17..19).unwrap_or("").parse().unwrap_or(0);
     let mut epoch = template::days_from_civil(year, month, day) * 86400
         + hour as i64 * 3600
         + minute as i64 * 60
