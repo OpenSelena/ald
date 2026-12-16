@@ -165,9 +165,8 @@ impl Extractor for WebtoonsExtractor {
                 title_no,
                 start_page,
             } => {
-                let mut page_no = start_page;
                 let mut queue = Vec::new();
-                for _ in 0..200 {
+                for page_no in (start_page..).take(200) {
                     let path = format!("{base_path}/list?title_no={title_no}&page={page_no}");
                     let html = ctx
                         .client
@@ -186,7 +185,6 @@ impl Extractor for WebtoonsExtractor {
                     if !html.contains(&next_path) {
                         break;
                     }
-                    page_no += 1;
                 }
                 Ok(Extraction {
                     items: Vec::new(),

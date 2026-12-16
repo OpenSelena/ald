@@ -39,7 +39,6 @@ enum Mode {
         channel_id: String,
     },
     DiscordServer {
-        category: &'static str,
         root: String,
         server_id: String,
     },
@@ -126,7 +125,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 }
             }
             Some(Mode::DiscordServer {
-                category,
                 root,
                 server_id: (*server_id).to_string(),
             })
