@@ -7,7 +7,9 @@ use std::time::Duration;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
+use crate::extractor::oauth::REDDIT_DEFAULT_CLIENT_ID;
 use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::oauth::{oauth2_refresh_bearer, resolve_token_value};
 
 const SORTS: &[&str] = &["hot", "new", "top", "rising", "controversial", "best"];
 
@@ -286,13 +288,49 @@ impl Extractor for RedditExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported reddit URL"))?;
         let ua = user_agent();
-        let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
+        let client_id = ctx
+            .config
+            .extractor_value("reddit", "client-id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(REDDIT_DEFAULT_CLIENT_ID);
+        let refresh_token = resolve_token_value(
+            ctx.config,
+            "reddit",
+            "refresh-token",
+            &format!("reddit:refresh-token:#{client_id}"),
+        );
+        let auth_bearer = if let Some(rt) = refresh_token {
+            Some(
+                oauth2_refresh_bearer(
+                    ctx.client.raw(),
+                    "https://www.reddit.com/api/v1/access_token",
+                    client_id,
+                    "",
+                    &rt,
+                    Some(&ua),
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
+        let host_base = if auth_bearer.is_some() {
+            "https://oauth.reddit.com"
+        } else {
+            "https://www.reddit.com"
+        };
+        let mut headers: Vec<(&str, &str)> =
+            vec![("User-Agent", ua.as_str()), ("Accept", "application/json")];
+        if let Some(ref bearer) = auth_bearer {
+            headers.push(("Authorization", bearer.as_str()));
+        }
         let mut items = Vec::new();
         let mut queue = Vec::new();
 
         match mode {
             Mode::Submission { id } => {
-                let endpoint = format!("https://www.reddit.com/comments/{id}.json?limit=500");
+                let endpoint = format!("{host_base}/comments/{id}.json?limit=500");
                 let data = ctx.client.get_json(&endpoint, &headers).await?;
                 let posts = data
                     .as_array()
@@ -305,14 +343,14 @@ impl Extractor for RedditExtractor {
             }
             Mode::Subreddit { subreddit, sort } => {
                 let base = if subreddit.is_empty() {
-                    format!("https://www.reddit.com/{sort}.json")
+                    format!("{host_base}/{sort}.json")
                 } else {
-                    format!("https://www.reddit.com/r/{subreddit}/{sort}.json")
+                    format!("{host_base}/r/{subreddit}/{sort}.json")
                 };
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
             }
             Mode::User { user, sort } => {
-                let base = format!("https://www.reddit.com/user/{user}/{sort}.json");
+                let base = format!("{host_base}/user/{user}/{sort}.json");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
             }
             Mode::SubredditSearch { subreddit, query } => {
@@ -321,7 +359,7 @@ impl Extractor for RedditExtractor {
                     .append_pair("restrict_sr", "1")
                     .append_pair("limit", "100")
                     .finish();
-                let base = format!("https://www.reddit.com/r/{subreddit}/search.json?{query_string}");
+                let base = format!("{host_base}/r/{subreddit}/search.json?{query_string}");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
             }
             Mode::Search { query } => {
@@ -329,7 +367,7 @@ impl Extractor for RedditExtractor {
                     .append_pair("q", &query)
                     .append_pair("limit", "100")
                     .finish();
-                let base = format!("https://www.reddit.com/search.json?{query_string}");
+                let base = format!("{host_base}/search.json?{query_string}");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
             }
         }

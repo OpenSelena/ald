@@ -140,8 +140,10 @@ pub mod nekohouse;
 pub mod newgrounds;
 pub mod nijie;
 pub mod nitter;
+pub mod noop;
 pub mod nozomi;
 pub mod nsfwalbum;
+pub mod oauth;
 pub mod okporn;
 pub mod paheal;
 pub mod patreon;
@@ -170,6 +172,7 @@ pub mod px500;
 pub mod rawkuma;
 pub mod readcomiconline;
 pub mod realbooru;
+pub mod recursive;
 pub mod reddit;
 pub mod redgifs;
 pub mod rule34us;
@@ -214,6 +217,7 @@ pub mod twitter;
 pub mod unsplash;
 pub mod uploadir;
 pub mod urlgalleries;
+pub mod urlshortener;
 pub mod vanillarock;
 pub mod vichan;
 pub mod vipergirls;
@@ -295,6 +299,9 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
     static REGISTRY: OnceLock<Vec<Box<dyn Extractor>>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
         vec![
+            Box::new(noop::NoopExtractor),
+            Box::new(oauth::OAuthExtractor),
+            Box::new(recursive::RecursiveExtractor),
             Box::new(bluesky::BlueskyExtractor::default()),
             Box::new(e621::E621Extractor),
             Box::new(danbooru::DanbooruExtractor),
@@ -534,6 +541,7 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(xvideos::XvideosExtractor),
             Box::new(yiffverse::YiffverseExtractor),
             Box::new(yourlesbians::YourlesbiansExtractor),
+            Box::new(urlshortener::UrlshortenerExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
@@ -617,6 +625,36 @@ mod tests {
         let url = Url::parse("https://example.com/image.png").unwrap();
         let found = find(&url).unwrap();
         assert_eq!(found.category(), "directlink");
+    }
+
+    #[test]
+    fn resolves_special_and_shortener_extractors() {
+        assert_eq!(
+            find(&Url::parse("noop://").unwrap()).unwrap().category(),
+            "noop"
+        );
+        assert_eq!(
+            find(&Url::parse("oauth:pixiv").unwrap()).unwrap().category(),
+            "oauth"
+        );
+        assert_eq!(
+            find(&Url::parse("r:https://example.com/list").unwrap())
+                .unwrap()
+                .category(),
+            "recursive"
+        );
+        assert_eq!(
+            find(&Url::parse("https://bit.ly/abc123").unwrap())
+                .unwrap()
+                .category(),
+            "urlshortener"
+        );
+        assert_eq!(
+            find(&Url::parse("https://t.co/xyz789").unwrap())
+                .unwrap()
+                .category(),
+            "urlshortener"
+        );
     }
 
     #[test]

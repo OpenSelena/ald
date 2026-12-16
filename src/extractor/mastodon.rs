@@ -6,6 +6,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::oauth::resolve_token_value;
 
 #[derive(Clone, Copy)]
 struct Instance {
@@ -145,7 +146,18 @@ impl Extractor for MastodonExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon URL"))?;
-        let headers = [("Accept", "application/json")];
+        let inst_host = inst.root.strip_prefix("https://").unwrap_or(inst.root);
+        let auth_header = resolve_token_value(
+            ctx.config,
+            "mastodon",
+            "access-token",
+            &format!("mastodon:{inst_host}:access-token"),
+        )
+        .map(|tok| format!("Bearer {tok}"));
+        let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+        if let Some(ref auth) = auth_header {
+            headers.push(("Authorization", auth.as_str()));
+        }
         let mut items = Vec::new();
 
         match mode {

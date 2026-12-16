@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Full `gallery-dl` site coverage (243 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `directlink`, `ytdl`, and `generic` HTML fallback) |
+| Extractors | Full `gallery-dl` site coverage (247 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
 
 Supported sites so far:
 
@@ -183,7 +183,11 @@ Supported sites so far:
 - `adultempire`, `agnph`, `ahottie`, `cfake`, `eporner`, `everia`, `fapachi`, `fapello`, `fikfap`, `fitnakedgirls`, `fuskator`, `girlsreleased`, `girlswithmuscle`, `hotleak`, `imgth`, `leakgallery`, `mangoxo`, `motherless`, `nekohouse`, `nsfwalbum`, `okporn`, `picazor`, `pictoa`, `poringa`, `pornhub`, `pornpics`, `pornstarstube`, `s3ndpics`, `sexcom`, `thefap`, `tumblrgallery`, `urlgalleries`, `vipergirls`, `wikifeet`, `xasiat`, `xhamster`, `xvideos`, `yiffverse`, `yourlesbians`: remaining gallery, booru, forum, and tube extractors
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
-- `deviantart`: galleries via RSS, single deviations via OpenGraph
+- `deviantart`: galleries via RSS or DeviantArt OAuth2 `/api/v1/oauth2/gallery/all` (`mature_content=true`), single deviations via OpenGraph
+- `oauth`: interactive OAuth setup (`oauth:pixiv`, `oauth:reddit`, `oauth:deviantart`, `oauth:flickr`, `oauth:tumblr`, `oauth:smugmug`, `oauth:mastodon:<instance>`); caches tokens under `~/.cache/ald/tokens.json` (`extractor.<site>.refresh-token` / `access-token` / `access-token-secret` also accept explicit values or `"cache"`)
+- `urlshortener`: shortlink expansion (`bit.ly`, `t.co`) into the URL queue
+- `recursive`: link extraction crawler for `recursive:<url>` / `r:<url>` and local `r:file:///path` lists
+- `noop`: no-op handler (`noop` / `nop`) for config, cookie, or dry-run validation
 - `ytdl`: YouTube/Vimeo/Twitch/Dailymotion videos downloaded through `yt-dlp`
 - `directlink`: direct image/video/archive links
 - `generic`: simple HTML gallery pages (OpenGraph/Twitter image fallback)
@@ -199,6 +203,15 @@ ald -d out https://e621.net/posts?tags=wolf
 
 # Custom directory/filename formats
 ald -D '{category}/{id}' -f '{id}_{num}.{extension}' 'https://safebooru.org/index.php?page=post&s=list&tags=hololive'
+
+# Interactive OAuth token setup (caches token in ~/.cache/ald/tokens.json)
+ald oauth:pixiv
+ald oauth:reddit
+ald oauth:mastodon:mastodon.social
+
+# Expand shortlinks or crawl links recursively
+ald -s https://bit.ly/3abcXYZ
+ald -s recursive:https://example.com/links.html
 ```
 
 ## Configuration

@@ -1,12 +1,19 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use md5::{Digest, Md5};
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use url::Url;
 
+use crate::extractor::oauth::{PIXIV_DEFAULT_CLIENT_ID, PIXIV_DEFAULT_CLIENT_SECRET};
 use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::oauth::{cache_get_str, iso_utc_now, resolve_token_value};
+
+const PIXIV_HASH_SECRET: &str =
+    "28c1fdd170a5204386cb1313c7077b34f83e4aaf4aa829ce78c231e05b0bae2c";
+const PIXIV_IOS_UA: &str = "PixivIOSApp/7.19.1 (iOS 16.7.2; iPhone12,8)";
 
 const ROOT: &str = "https://www.pixiv.net";
 
@@ -192,6 +199,258 @@ fn replace_page_index(url: &str, page: u64) -> String {
     }
 }
 
+fn value_to_id(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn app_illust_items(illust: &Value) -> Vec<MediaItem> {
+    let id = value_to_id(illust.get("id"));
+    if id.is_empty() {
+        return Vec::new();
+    }
+    let mut urls: Vec<String> = Vec::new();
+    if let Some(pages) = illust.get("meta_pages").and_then(Value::as_array) {
+        for page in pages {
+            if let Some(url) = page.pointer("/image_urls/original").and_then(Value::as_str) {
+                if !url.is_empty() {
+                    urls.push(url.to_string());
+                }
+            }
+        }
+    }
+    if urls.is_empty() {
+        if let Some(single) = illust
+            .pointer("/meta_single_page/original_image_url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            urls.push(single.to_string());
+        } else if let Some(large) = illust
+            .pointer("/image_urls/large")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            urls.push(large.to_string());
+        }
+    }
+    let tags: Vec<String> = illust
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|t| t.get("name").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let title = illust
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let user_id = value_to_id(illust.pointer("/user/id"));
+    let user_name = illust
+        .pointer("/user/name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let created = illust
+        .get("create_date")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let width = value_to_id(illust.get("width"));
+    let height = value_to_id(illust.get("height"));
+
+    let mut items = Vec::new();
+    for (page, url) in urls.into_iter().enumerate() {
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "pixiv".into());
+        fields.insert("id".into(), id.clone());
+        fields.insert("illust_id".into(), id.clone());
+        fields.insert("title".into(), title.clone());
+        fields.insert("user_id".into(), user_id.clone());
+        fields.insert("user_name".into(), user_name.clone());
+        fields.insert("created_at".into(), created.clone());
+        fields.insert("date".into(), created.clone());
+        fields.insert("tags".into(), tags.join(" "));
+        fields.insert("page".into(), page.to_string());
+        fields.insert("num".into(), page.to_string());
+        fields.insert("width".into(), width.clone());
+        fields.insert("height".into(), height.clone());
+        let stem = url
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| id.clone());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(&url).unwrap_or_else(|| "jpg".into()),
+        );
+        items.push(MediaItem {
+            url,
+            fields,
+            referer: Some(format!("{ROOT}/artworks/{id}")),
+        });
+    }
+    items
+}
+
+fn resolve_refresh_token(ctx: &Ctx<'_>) -> Option<String> {
+    if let Some(tok) = ctx
+        .config
+        .extractor_value("pixiv", "refresh-token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s != "cache")
+    {
+        return Some(tok.to_string());
+    }
+    if let Some(user) = ctx
+        .config
+        .extractor_value("pixiv", "username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        if let Some(tok) = cache_get_str(&format!("pixiv:{user}:refresh-token")) {
+            return Some(tok);
+        }
+    }
+    resolve_token_value(ctx.config, "pixiv", "refresh-token", "pixiv:refresh-token")
+}
+
+async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
+    let client_id = ctx
+        .config
+        .extractor_value("pixiv", "client-id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(PIXIV_DEFAULT_CLIENT_ID);
+    let client_secret = ctx
+        .config
+        .extractor_value("pixiv", "client-secret")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(PIXIV_DEFAULT_CLIENT_SECRET);
+    let time_str = iso_utc_now();
+    let hash_hex = format!(
+        "{:x}",
+        Md5::digest(format!("{time_str}{PIXIV_HASH_SECRET}").as_bytes())
+    );
+    let resp = ctx
+        .client
+        .raw()
+        .post("https://oauth.secure.pixiv.net/auth/token")
+        .header(reqwest::header::USER_AGENT, PIXIV_IOS_UA)
+        .header(reqwest::header::REFERER, "https://app-api.pixiv.net/")
+        .header("X-Client-Time", time_str)
+        .header("X-Client-Hash", hash_hex)
+        .form(&[
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("get_secure_url", "1"),
+        ])
+        .send()
+        .await?;
+    let status = resp.status().as_u16();
+    let data: Value = resp.json().await?;
+    if status >= 400 || data.get("has_error").and_then(Value::as_bool) == Some(true) {
+        return Err(anyhow!("pixiv OAuth refresh failed: {data}"));
+    }
+    let access = data
+        .get("access_token")
+        .or_else(|| data.pointer("/response/access_token"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("pixiv OAuth response missing access_token: {data}"))?;
+    Ok(format!("Bearer {access}"))
+}
+
+async fn app_api_get(ctx: &Ctx<'_>, bearer: &str, url: &str) -> Result<Value> {
+    let headers = [
+        ("Authorization", bearer),
+        ("User-Agent", PIXIV_IOS_UA),
+        ("Referer", "https://app-api.pixiv.net/"),
+        ("App-OS", "ios"),
+        ("App-OS-Version", "16.7.2"),
+        ("App-Version", "7.19.1"),
+    ];
+    ctx.client.get_json(url, &headers).await
+}
+
+async fn attach_app_ugoira_meta(ctx: &Ctx<'_>, bearer: &str, illust: &Value, items: &mut [MediaItem]) {
+    if illust.get("type").and_then(Value::as_str) != Some("ugoira") {
+        return;
+    }
+    let id = value_to_id(illust.get("id"));
+    if id.is_empty() {
+        return;
+    }
+    if let Ok(meta) = app_api_get(
+        ctx,
+        bearer,
+        &format!("https://app-api.pixiv.net/v1/ugoira/metadata?illust_id={id}"),
+    )
+    .await
+    {
+        if let Some(frames) = meta
+            .pointer("/ugoira_metadata/frames")
+            .and_then(Value::as_array)
+        {
+            let spec = frames
+                .iter()
+                .filter_map(|frame| {
+                    let file = frame.get("file")?.as_str()?;
+                    let delay = frame.get("delay")?.as_u64()?;
+                    Some(format!("{file}:{delay}"))
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            if !spec.is_empty() {
+                for item in items.iter_mut() {
+                    item.fields.insert("ugoira_frames".into(), spec.clone());
+                    item.fields.insert("ugoira".into(), "true".into());
+                }
+            }
+        }
+    }
+}
+
+async fn collect_app_illusts(
+    ctx: &Ctx<'_>,
+    bearer: &str,
+    first_url: String,
+    items: &mut Vec<MediaItem>,
+) -> Result<()> {
+    let mut next_url = Some(first_url);
+    for _ in 0..50 {
+        let Some(endpoint) = next_url.take() else {
+            break;
+        };
+        let data = app_api_get(ctx, bearer, &endpoint).await?;
+        let Some(illusts) = data.get("illusts").and_then(Value::as_array) else {
+            break;
+        };
+        for illust in illusts {
+            let mut found = app_illust_items(illust);
+            attach_app_ugoira_meta(ctx, bearer, illust, &mut found).await;
+            items.extend(found);
+        }
+        next_url = data
+            .get("next_url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl Extractor for PixivExtractor {
     fn name(&self) -> &'static str {
@@ -210,6 +469,67 @@ impl Extractor for PixivExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported pixiv URL"))?;
         let mut items = Vec::new();
         let mut queue = Vec::new();
+
+        if matches!(mode, Mode::ShortLink { .. }) {
+            if let Mode::ShortLink { code } = mode {
+                let (_text, final_url) = ctx
+                    .client
+                    .get_text_final(&format!("https://pixiv.me/{code}"), &[])
+                    .await?;
+                queue.push(final_url.to_string());
+                return Ok(Extraction { items, queue });
+            }
+        }
+
+        if let Some(rt) = resolve_refresh_token(ctx) {
+            let bearer = app_api_bearer(ctx, &rt).await?;
+            match mode {
+                Mode::Artwork { id } => {
+                    let data = app_api_get(
+                        ctx,
+                        &bearer,
+                        &format!("https://app-api.pixiv.net/v1/illust/detail?illust_id={id}"),
+                    )
+                    .await?;
+                    if let Some(illust) = data.get("illust") {
+                        let mut found = app_illust_items(illust);
+                        attach_app_ugoira_meta(ctx, &bearer, illust, &mut found).await;
+                        items.extend(found);
+                    }
+                }
+                Mode::User { id } => {
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v1/user/illusts?user_id={id}"),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::Search { word } => {
+                    let encoded =
+                        url::form_urlencoded::byte_serialize(word.as_bytes()).collect::<String>();
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v1/search/illust?word={encoded}&search_target=partial_match_for_tags&sort=date_desc"),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::Ranking => {
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        "https://app-api.pixiv.net/v1/illust/ranking?mode=day".to_string(),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::ShortLink { .. } => {}
+            }
+            return Ok(Extraction { items, queue });
+        }
 
         match mode {
             Mode::ShortLink { code } => {
@@ -378,5 +698,38 @@ mod tests {
         let html = "x window[\"__PRELOAD__\"] = {\"artworks\": {}};\n rest";
         let data = extract_preload(html).unwrap();
         assert!(data.get("artworks").is_some());
+    }
+
+    #[test]
+    fn parses_app_api_illust_json() {
+        let single = json!({
+            "id": 12345,
+            "title": "Single",
+            "user": {"id": 99, "name": "alice"},
+            "create_date": "2026-12-16T10:00:00+09:00",
+            "width": 1000,
+            "height": 800,
+            "tags": [{"name": "original"}],
+            "meta_single_page": {"original_image_url": "https://i.pximg.net/img-original/12345_p0.png"}
+        });
+        let single_items = app_illust_items(&single);
+        assert_eq!(single_items.len(), 1);
+        assert_eq!(single_items[0].url, "https://i.pximg.net/img-original/12345_p0.png");
+        assert_eq!(single_items[0].fields.get("user_name").map(String::as_str), Some("alice"));
+
+        let multi = json!({
+            "id": 67890,
+            "title": "Album",
+            "user": {"id": 99, "name": "alice"},
+            "create_date": "2026-12-16T11:00:00+09:00",
+            "tags": [],
+            "meta_pages": [
+                {"image_urls": {"original": "https://i.pximg.net/img-original/67890_p0.jpg"}},
+                {"image_urls": {"original": "https://i.pximg.net/img-original/67890_p1.jpg"}}
+            ]
+        });
+        let multi_items = app_illust_items(&multi);
+        assert_eq!(multi_items.len(), 2);
+        assert_eq!(multi_items[1].fields.get("page").map(String::as_str), Some("1"));
     }
 }

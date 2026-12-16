@@ -6,5 +6,6 @@ pub mod config;
 pub mod downloader;
 pub mod extractor;
 pub mod http;
+pub mod oauth;
 pub mod postprocess;
 pub mod template;

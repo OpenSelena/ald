@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::oauth::oauth1_header_for_config;
 
 const SITE_ROOT: &str = "https://www.flickr.com";
 const API_URL: &str = "https://api.flickr.com/services/rest/";
@@ -134,7 +135,14 @@ async fn api_call(
             qp.append_pair(k, v);
         }
     }
-    let data = ctx.client.get_json(url.as_str(), &[]).await?;
+    let auth_header = oauth1_header_for_config(ctx.config, "flickr", api_key, "", "", url.as_str())?;
+    let data = if let Some(ref auth) = auth_header {
+        ctx.client
+            .get_json(url.as_str(), &[("Authorization", auth.as_str())])
+            .await?
+    } else {
+        ctx.client.get_json(url.as_str(), &[]).await?
+    };
     if data.get("code").is_some() {
         let msg = data
             .get("message")

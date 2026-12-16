@@ -7,7 +7,9 @@ use std::time::Duration;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
+use crate::extractor::oauth::{TUMBLR_DEFAULT_API_KEY, TUMBLR_DEFAULT_API_SECRET};
 use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::oauth::{oauth1_header_for_config, resolve_oauth1_tokens};
 
 const PAGE_SIZE: usize = 50;
 
@@ -209,6 +211,103 @@ fn post_items(post: &Value, blog_name: &str) -> Vec<MediaItem> {
     items
 }
 
+fn v2_post_items(post: &Value, blog_name: &str) -> Vec<MediaItem> {
+    let get_str = |key: &str| post.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let id = match post.get("id_string").or_else(|| post.get("id")) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    if id.is_empty() {
+        return Vec::new();
+    }
+    let date = post
+        .get("timestamp")
+        .and_then(Value::as_i64)
+        .map(epoch_to_iso)
+        .unwrap_or_else(|| get_str("date"));
+    let tags: Vec<String> = post
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut urls: Vec<String> = Vec::new();
+    if let Some(photos) = post.get("photos").and_then(Value::as_array) {
+        for p in photos {
+            if let Some(u) = p
+                .pointer("/original_size/url")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                urls.push(u.to_string());
+            }
+        }
+    }
+    if urls.is_empty() {
+        if let Some(content) = post.get("content").and_then(Value::as_array) {
+            for block in content {
+                if let Some(media) = block.get("media") {
+                    if let Some(arr) = media.as_array() {
+                        if let Some(best) = arr.first().and_then(|m| m.get("url")).and_then(Value::as_str) {
+                            urls.push(best.to_string());
+                        }
+                    } else if let Some(u) = media.get("url").and_then(Value::as_str) {
+                        urls.push(u.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if urls.is_empty() {
+        if let Some(v) = post
+            .get("video_url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            urls.push(v.to_string());
+        }
+    }
+
+    let mut items = Vec::new();
+    for (index, url) in urls.iter().enumerate() {
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "tumblr".into());
+        fields.insert("blog_name".into(), blog_name.to_string());
+        fields.insert("blog".into(), format!("{blog_name}.tumblr.com"));
+        fields.insert("id".into(), id.clone());
+        fields.insert("num".into(), (index + 1).to_string());
+        fields.insert("slug".into(), get_str("slug"));
+        fields.insert("type".into(), get_str("type"));
+        fields.insert("date".into(), date.clone());
+        fields.insert("created_at".into(), date.clone());
+        fields.insert("tags".into(), tags.join(" "));
+        fields.insert("title".into(), get_str("summary"));
+        fields.insert("source".into(), get_str("source_url"));
+        let stem = url
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| id.clone());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(url).unwrap_or_else(|| "bin".into()),
+        );
+        items.push(MediaItem {
+            url: url.clone(),
+            fields,
+            referer: None,
+        });
+    }
+    items
+}
+
 #[async_trait]
 impl Extractor for TumblrExtractor {
     fn name(&self) -> &'static str {
@@ -236,6 +335,76 @@ impl Extractor for TumblrExtractor {
         } else {
             format!("{host_for_api}.tumblr.com")
         };
+
+        let api_key = ctx
+            .config
+            .extractor_value("tumblr", "api-key")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(TUMBLR_DEFAULT_API_KEY);
+        if resolve_oauth1_tokens(ctx.config, "tumblr", api_key).is_some() {
+            let mut items = Vec::new();
+            let mut offset = 0usize;
+            loop {
+                let endpoint = {
+                    let mut serializer = Serializer::new(String::new());
+                    serializer.append_pair("api_key", api_key);
+                    serializer.append_pair("offset", &offset.to_string());
+                    serializer.append_pair("limit", "20");
+                    serializer.append_pair("npf", "true");
+                    match &mode {
+                        Mode::Post { id, .. } => {
+                            serializer.append_pair("id", id);
+                        }
+                        Mode::Tag { tag, .. } => {
+                            serializer.append_pair("tag", tag);
+                        }
+                        Mode::Blog { .. } => {}
+                    }
+                    format!(
+                        "https://api.tumblr.com/v2/blog/{api_host}/posts?{}",
+                        serializer.finish()
+                    )
+                };
+                let auth = oauth1_header_for_config(
+                    ctx.config,
+                    "tumblr",
+                    api_key,
+                    TUMBLR_DEFAULT_API_KEY,
+                    TUMBLR_DEFAULT_API_SECRET,
+                    &endpoint,
+                )?;
+                let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+                if let Some(ref auth_hdr) = auth {
+                    headers.push(("Authorization", auth_hdr.as_str()));
+                }
+                let data = ctx.client.get_json(&endpoint, &headers).await?;
+                let posts = data
+                    .pointer("/response/posts")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if posts.is_empty() {
+                    break;
+                }
+                let count = posts.len();
+                for post in &posts {
+                    items.extend(v2_post_items(post, &blog_name));
+                }
+                if matches!(mode, Mode::Post { .. }) || count < 20 {
+                    break;
+                }
+                offset += count;
+                if offset > 1_000_000 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            return Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            });
+        }
 
         let mut items = Vec::new();
         let mut start = 0usize;
@@ -342,5 +511,24 @@ mod tests {
         assert_eq!(items[0].url, "https://64.media.tumblr.com/abc_1280.jpg");
         assert_eq!(items[0].fields.get("date").map(String::as_str), Some("1970-01-01T00:00:00Z"));
         assert_eq!(items[0].fields.get("tags").map(String::as_str), Some("a b"));
+    }
+
+    #[test]
+    fn parses_v2_oauth_posts() {
+        let post = json!({
+            "id_string": "555",
+            "type": "photo",
+            "timestamp": 0,
+            "slug": "npf-post",
+            "tags": ["sky"],
+            "photos": [
+                {"original_size": {"url": "https://64.media.tumblr.com/orig.png"}}
+            ]
+        });
+        let items = v2_post_items(&post, "alice");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://64.media.tumblr.com/orig.png");
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("555"));
+        assert_eq!(items[0].fields.get("blog_name").map(String::as_str), Some("alice"));
     }
 }

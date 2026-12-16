@@ -1,11 +1,14 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use percent_encoding::percent_decode_str;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
+use crate::extractor::oauth::{DEVIANTART_DEFAULT_CLIENT_ID, DEVIANTART_DEFAULT_CLIENT_SECRET};
 use crate::extractor::{extension_from_url, join_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::oauth::{oauth2_refresh_bearer, resolve_token_value};
 
 const ROOT: &str = "https://www.deviantart.com";
 
@@ -133,10 +136,107 @@ fn rss_items(xml: &str, user: &str) -> Vec<MediaItem> {
     items
 }
 
+fn oauth_gallery_items(data: &Value, fallback_user: &str) -> Vec<MediaItem> {
+    let mut items = Vec::new();
+    let Some(results) = data.get("results").and_then(Value::as_array) else {
+        return items;
+    };
+    for res in results {
+        let url = res
+            .pointer("/content/src")
+            .and_then(Value::as_str)
+            .or_else(|| res.pointer("/preview/src").and_then(Value::as_str))
+            .unwrap_or("");
+        if url.is_empty() {
+            continue;
+        }
+        let link = res.get("url").and_then(Value::as_str).unwrap_or("");
+        let title = res.get("title").and_then(Value::as_str).unwrap_or("");
+        let author = res
+            .pointer("/author/username")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback_user);
+        let stem = url
+            .split('?')
+            .next()
+            .unwrap_or(url)
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| title.to_string());
+        let id = res
+            .get("deviationid")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&stem);
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "deviantart".into());
+        fields.insert("user".into(), author.to_string());
+        fields.insert("username".into(), author.to_string());
+        fields.insert("title".into(), title.to_string());
+        fields.insert("id".into(), id.to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(url).unwrap_or_else(|| "jpg".into()),
+        );
+        fields.insert("url".into(), link.to_string());
+        items.push(MediaItem {
+            url: url.to_string(),
+            fields,
+            referer: if link.is_empty() {
+                None
+            } else {
+                Some(link.to_string())
+            },
+        });
+    }
+    items
+}
+
+async fn api_bearer_header(ctx: &Ctx<'_>) -> Result<Option<String>> {
+    let client_id = ctx
+        .config
+        .extractor_value("deviantart", "client-id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEVIANTART_DEFAULT_CLIENT_ID);
+    let client_secret = ctx
+        .config
+        .extractor_value("deviantart", "client-secret")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if client_id == DEVIANTART_DEFAULT_CLIENT_ID {
+            DEVIANTART_DEFAULT_CLIENT_SECRET
+        } else {
+            ""
+        });
+    let Some(rt) = resolve_token_value(
+        ctx.config,
+        "deviantart",
+        "refresh-token",
+        &format!("deviantart:refresh-token:#{client_id}"),
+    ) else {
+        return Ok(None);
+    };
+    let bearer = oauth2_refresh_bearer(
+        ctx.client.raw(),
+        "https://www.deviantart.com/oauth2/token",
+        client_id,
+        client_secret,
+        &rt,
+        None,
+    )
+    .await?;
+    Ok(Some(bearer))
+}
+
 #[async_trait]
 impl Extractor for DeviantartExtractor {
     fn name(&self) -> &'static str {
-        "DeviantArt (galleries via RSS, single deviations)"
+        "DeviantArt (galleries via RSS/OAuth, single deviations)"
     }
 
     fn category(&self) -> &'static str {
@@ -151,6 +251,43 @@ impl Extractor for DeviantartExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported deviantart URL"))?;
         match mode {
             Mode::Gallery { user } => {
+                if let Some(bearer) = api_bearer_header(ctx).await? {
+                    let mut items = Vec::new();
+                    let mut offset = 0u64;
+                    let headers = [
+                        ("Authorization", bearer.as_str()),
+                        ("Accept", "application/json"),
+                    ];
+                    for _ in 0..100 {
+                        let query = Serializer::new(String::new())
+                            .append_pair("username", &user)
+                            .append_pair("mature_content", "true")
+                            .append_pair("offset", &offset.to_string())
+                            .append_pair("limit", "24")
+                            .finish();
+                        let data = ctx
+                            .client
+                            .get_json(
+                                &format!("https://www.deviantart.com/api/v1/oauth2/gallery/all?{query}"),
+                                &headers,
+                            )
+                            .await?;
+                        items.extend(oauth_gallery_items(&data, &user));
+                        let has_more = data
+                            .get("has_more")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let next_offset = data.get("next_offset").and_then(Value::as_u64);
+                        match (has_more, next_offset) {
+                            (true, Some(next)) if next > offset => offset = next,
+                            _ => break,
+                        }
+                    }
+                    return Ok(Extraction {
+                        items,
+                        queue: Vec::new(),
+                    });
+                }
                 let query = Serializer::new(String::new())
                     .append_pair("q", &format!("gallery:{user}"))
                     .append_pair("type", "rss")
@@ -247,5 +384,24 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://images.example/blue.jpg");
         assert_eq!(items[0].fields.get("title").map(String::as_str), Some("Blue Wolf"));
+    }
+
+    #[test]
+    fn parses_oauth_gallery_json() {
+        let data = serde_json::json!({
+            "has_more": false,
+            "results": [{
+                "deviationid": "uuid-123",
+                "title": "Night Sky",
+                "url": "https://www.deviantart.com/bob/art/Night-Sky-123",
+                "author": {"username": "bob"},
+                "content": {"src": "https://images-wixmp.example/full.png?token=1"}
+            }]
+        });
+        let items = oauth_gallery_items(&data, "bob");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://images-wixmp.example/full.png?token=1");
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("uuid-123"));
+        assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("png"));
     }
 }

@@ -5,7 +5,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
+use crate::extractor::oauth::SMUGMUG_DEFAULT_API_SECRET;
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::oauth::oauth1_header_for_config;
 
 const API_BASE: &str = "https://api.smugmug.com/api/v2";
 const DEFAULT_API_KEY: &str = "RCVHDGjcbc4Fhzq4qzqLdZmvwmwB6LM2";
@@ -194,10 +196,19 @@ async fn api_call(ctx: &Ctx<'_>, key: &str, path_with_query: &str) -> Result<Val
     let sep = if path_with_query.contains('?') { '&' } else { '?' };
     let enc_key = utf8_percent_encode(key, NON_ALPHANUMERIC).to_string();
     let url = format!("{API_BASE}/{path_with_query}{sep}APIKey={enc_key}&_verbosity=1");
-    let data = ctx
-        .client
-        .get_json(&url, &[("Accept", "application/json")])
-        .await?;
+    let auth_header = oauth1_header_for_config(
+        ctx.config,
+        "smugmug",
+        key,
+        DEFAULT_API_KEY,
+        SMUGMUG_DEFAULT_API_SECRET,
+        &url,
+    )?;
+    let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+    if let Some(ref auth) = auth_header {
+        headers.push(("Authorization", auth.as_str()));
+    }
+    let data = ctx.client.get_json(&url, &headers).await?;
     let code = data.get("Code").and_then(Value::as_u64).unwrap_or(200);
     if !(200..400).contains(&code) {
         let msg = data

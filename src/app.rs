@@ -83,7 +83,8 @@ pub async fn run(args: Cli) -> Result<()> {
             eprintln!("warning: stopping after {MAX_QUEUED_URLS} URLs");
             break;
         }
-        let url = Url::parse(&raw).with_context(|| format!("invalid URL: {raw}"))?;
+        let normalized = normalize_input_url(&raw);
+        let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
         let extractor =
             extractor::find(&url).ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
         let dir_fmt =
@@ -200,5 +201,38 @@ fn human_bytes(n: u64) -> String {
         format!("{n} B")
     } else {
         format!("{value:.1} {}", UNITS[idx])
+    }
+}
+
+fn normalize_input_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("noop")
+        || trimmed.eq_ignore_ascii_case("nop")
+        || trimmed.eq_ignore_ascii_case("noop:")
+        || trimmed.eq_ignore_ascii_case("nop:")
+    {
+        "noop://".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_noop_aliases() {
+        assert_eq!(normalize_input_url("noop"), "noop://");
+        assert_eq!(normalize_input_url("NOP"), "noop://");
+        assert_eq!(normalize_input_url("noop:"), "noop://");
+        assert_eq!(
+            normalize_input_url("oauth:pixiv"),
+            "oauth:pixiv"
+        );
+        assert_eq!(
+            normalize_input_url("recursive:https://example.com"),
+            "recursive:https://example.com"
+        );
     }
 }
