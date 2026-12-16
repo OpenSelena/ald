@@ -86,13 +86,12 @@ fn post_to_item(raw: &Value, folder_hint: &str) -> Option<MediaItem> {
         let clean = dl.split('?').next().unwrap_or(dl).to_string();
         let e = extension_from_url(&clean).unwrap_or_else(|| "jpg".into());
         (clean, e)
-    } else if let Some(vid) = post.get("video") {
+    } else {
+        let vid = post.get("video")?;
         let dl = vid.get("download_link").and_then(Value::as_str)?.to_string();
         let src = vid.get("src").and_then(Value::as_str).unwrap_or(&dl);
         let e = extension_from_url(src).unwrap_or_else(|| "mp4".into());
         (dl, e)
-    } else {
-        return None;
     };
 
     let user = post
