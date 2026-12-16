@@ -385,7 +385,7 @@ impl Extractor for MangafireExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangafire URL"))?;
         match mode {
-            Mode::Manga { slug, manga_id } => {
+            Mode::Manga { manga_id, .. } => {
                 let chapters = manga_chapters(ctx, &manga_id, "chapter", "en").await?;
                 let mut queue = Vec::new();
                 for (chapter_info, anchor) in &chapters {
