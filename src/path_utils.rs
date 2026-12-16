@@ -14,7 +14,7 @@ impl RangeSpec {
         if idx < self.start || idx >= self.stop {
             return false;
         }
-        (idx - self.start) % self.step == 0
+        (idx - self.start).is_multiple_of(self.step)
     }
 }
 
@@ -218,8 +218,8 @@ impl PathSanitizer {
             "ascii+" => RestrictMode::AsciiPlus,
             "" | "none" => RestrictMode::None,
             custom => {
-                if custom.starts_with("re:") {
-                    RestrictMode::Regex(custom[3..].into())
+                if let Some(pat) = custom.strip_prefix("re:") {
+                    RestrictMode::Regex(pat.into())
                 } else {
                     RestrictMode::Chars(custom.into())
                 }
