@@ -85,6 +85,7 @@ pub mod nozomi;
 pub mod paheal;
 pub mod patreon;
 pub mod pexels;
+pub mod philomena;
 pub mod photo35;
 pub mod pillowfort;
 pub mod pinterest;
@@ -94,6 +95,7 @@ pub mod pixnet;
 pub mod poipiku;
 pub mod px500;
 pub mod rawkuma;
+pub mod readcomiconline;
 pub mod realbooru;
 pub mod reddit;
 pub mod redgifs;
@@ -105,6 +107,7 @@ pub mod scatbooru;
 pub mod scrolller;
 pub mod seiga;
 pub mod senmanga;
+pub mod shimmie2;
 pub mod simplyhentai;
 pub mod sizebooru;
 pub mod skeb;
@@ -115,6 +118,8 @@ pub mod sxypix;
 pub mod szurubooru;
 pub mod tapas;
 pub mod tcbscans;
+pub mod telegraph;
+pub mod tenor;
 pub mod thehentaiworld;
 pub mod three_d_booru;
 pub mod tiktok;
@@ -124,12 +129,16 @@ pub mod tumblr;
 pub mod twibooru;
 pub mod twitter;
 pub mod unsplash;
+pub mod vichan;
 pub mod vsco;
 pub mod wallhaven;
+pub mod wallpapercave;
+pub mod warosu;
 pub mod weasyl;
 pub mod webtoons;
 pub mod weebcentral;
 pub mod weebdex;
+pub mod wikiart;
 pub mod wikimedia;
 pub mod xenforo;
 pub mod xfolio;
@@ -322,6 +331,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(chan8::Chan8Extractor),
             Box::new(photo35::Photo35Extractor),
             Box::new(hatenablog::HatenablogExtractor),
+            Box::new(philomena::PhilomenaExtractor),
+            Box::new(shimmie2::Shimmie2Extractor),
+            Box::new(readcomiconline::ReadcomiconlineExtractor),
+            Box::new(vichan::VichanExtractor),
+            Box::new(warosu::WarosuExtractor),
+            Box::new(wikiart::WikiartExtractor),
+            Box::new(wallpapercave::WallpapercaveExtractor),
+            Box::new(telegraph::TelegraphExtractor),
+            Box::new(tenor::TenorExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
