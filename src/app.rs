@@ -1,25 +1,104 @@
 use anyhow::{anyhow, Context, Result};
 use futures_util::stream::{self, StreamExt};
-use std::collections::{HashSet, VecDeque};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Arc;
 use url::Url;
 
 use crate::archive::Archive;
+use crate::cache::Cache;
 use crate::cli::Cli;
 use crate::config::RuntimeConfig;
 use crate::downloader::{download_one, DownloadOptions, Outcome, Task};
 use crate::extractor::{self, Ctx};
-use crate::http::Client;
-use crate::postprocess;
+use crate::filter::{
+    check_date_bounds, eval_expr, parse_date_epoch, CategoryFilter, DateVerdict, RangeDecision,
+    RangeMatcher, TagFilter,
+};
+use crate::http::{Client, HttpOptions};
+use crate::postprocess::{self, CliPostOptions};
 use crate::template;
 
 const MAX_QUEUED_URLS: usize = 10_000;
+
+fn append_line(path: Option<&PathBuf>, line: &str) {
+    let Some(p) = path else {
+        return;
+    };
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+fn handle_cache_cli(args: &Cli, config: &RuntimeConfig) -> Result<bool> {
+    if args.cache_status {
+        let cache = Cache::open(config.cache_file.as_deref())?;
+        let (total, valid, expired) = cache.stats()?;
+        println!(
+            "cache file: {}\ntotal: {total}\nvalid: {valid}\nexpired: {expired}",
+            cache.path.display()
+        );
+        return Ok(true);
+    }
+    if let Some(ref module) = args.cache_show {
+        let cache = Cache::open(config.cache_file.as_deref())?;
+        for entry in cache.list(module)? {
+            println!("{}\t{}\t{}", entry.key, entry.expires, entry.value);
+        }
+        return Ok(true);
+    }
+    if let Some(ref module) = args.clear_cache {
+        let cache = Cache::open(config.cache_file.as_deref())?;
+        let removed = cache.clear(module)?;
+        println!("removed {removed} cache entry(ies)");
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn build_dest_path(
+    config: &RuntimeConfig,
+    dir_fmt: &str,
+    file_fmt: &str,
+    raw_fields: &BTreeMap<String, String>,
+) -> PathBuf {
+    let safe_fields = config.sanitizer.sanitize_fields(raw_fields);
+    let mut dest_dir = config.base_dir.clone();
+    for seg in template::render(dir_fmt, &safe_fields)
+        .split(['/', '\\'])
+        .map(|s| config.sanitizer.clean_segment(s))
+        .filter(|s| !s.is_empty() && s != "." && s != "..")
+    {
+        dest_dir.push(seg);
+    }
+    let rendered_name = template::render(file_fmt, &safe_fields);
+    let cleaned_name = config.sanitizer.clean_segment(&rendered_name);
+    let filename = if cleaned_name.is_empty() {
+        "file.bin".to_string()
+    } else {
+        cleaned_name
+    };
+    dest_dir.join(filename)
+}
 
 pub async fn run(args: Cli) -> Result<()> {
     if args.list_extractors {
         for (category, name) in extractor::list() {
             println!("{category}\t{name}");
         }
+        return Ok(());
+    }
+
+    let config = RuntimeConfig::from_cli(&args)?;
+    if handle_cache_cli(&args, &config)? {
         return Ok(());
     }
 
@@ -38,34 +117,79 @@ pub async fn run(args: Cli) -> Result<()> {
         return Err(anyhow!("no URLs given (try --help)"));
     }
 
-    let config = RuntimeConfig::from_cli(&args)?;
-    let post_ops = postprocess::build_ops(
+    let post_ops = postprocess::build_ops_with_cli(
         &config.file,
-        args.write_metadata,
-        args.zip,
-        args.cbz,
+        &CliPostOptions {
+            write_metadata: args.write_metadata,
+            zip: args.zip,
+            cbz: args.cbz,
+            exec: args.exec.as_deref(),
+            mtime_field: args.mtime_field.as_deref(),
+            ugoira_conv: args.ugoira_conv.as_deref(),
+        },
     );
     if config.verbose {
-        eprintln!(
+        let msg = format!(
             "ald {}: {} extractor(s) registered, {} postprocessor(s)",
             env!("CARGO_PKG_VERSION"),
             extractor::list().len(),
             post_ops.len()
         );
+        eprintln!("{msg}");
+        append_line(config.logfile.as_ref(), &msg);
     }
-    let client = Client::new(
-        config.user_agent.clone(),
-        config.cookie_file.as_deref(),
-        config.retries,
-        config.browser_cookies.as_deref(),
-    )
+
+    let client = Client::with_options(HttpOptions {
+        user_agent: config.user_agent.clone(),
+        cookie_file: config.cookie_file.clone(),
+        browser_cookies: config.browser_cookies.clone(),
+        retries: config.retries,
+        proxy: config.proxy.clone(),
+        timeout_secs: config.timeout_secs,
+        verify_tls: config.verify_tls,
+        ip_family: config.ip_family,
+        sleep_request_ms: config.sleep_request_ms,
+    })
     .context("failed to initialize HTTP client")?;
+
     let archive = match &config.archive_path {
         Some(path) => Some(Arc::new(Archive::open(path)?)),
         None => None,
     };
 
+    let cat_whitelist = config
+        .whitelist
+        .as_deref()
+        .map(|s| CategoryFilter::parse(s, true));
+    let cat_blacklist = config
+        .blacklist
+        .as_deref()
+        .map(|s| CategoryFilter::parse(s, false));
+    let tags_whitelist = config
+        .tags_whitelist
+        .as_deref()
+        .map(|s| TagFilter::parse(s, true));
+    let tags_blacklist = config
+        .tags_blacklist
+        .as_deref()
+        .map(|s| TagFilter::parse(s, false));
+    let date_after = config.date_after.as_deref().and_then(parse_date_epoch);
+    let date_before = config.date_before.as_deref().and_then(parse_date_epoch);
+    let mut file_range = config
+        .range
+        .as_deref()
+        .map(RangeMatcher::parse)
+        .transpose()?;
+    let mut child_range = config
+        .chapter_range
+        .as_deref()
+        .map(RangeMatcher::parse)
+        .transpose()?;
+
     let mut tasks: Vec<Task> = Vec::new();
+    let mut dump_records: Vec<Value> = Vec::new();
+    let mut printed_keywords: HashSet<String> = HashSet::new();
+
     let ctx = Ctx {
         client: &client,
         config: &config,
@@ -85,48 +209,138 @@ pub async fn run(args: Cli) -> Result<()> {
         }
         let normalized = normalize_input_url(&raw);
         let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
-        let extractor =
-            extractor::find(&url).ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
-        let dir_fmt =
-            config.directory_format(extractor.category(), extractor.directory_format());
-        let file_fmt =
-            config.filename_format(extractor.category(), extractor.filename_format());
-        let archive_fmt = extractor.archive_format();
+        let Some(extractor) = extractor::find(&url) else {
+            append_line(config.unsupportedfile.as_ref(), &raw);
+            if config.unsupportedfile.is_some() {
+                eprintln!("warning: no extractor for URL: {raw}");
+                continue;
+            }
+            return Err(anyhow!("no extractor for URL: {raw}"));
+        };
         let category = extractor.category();
-        if config.verbose {
-            eprintln!("[{category}] extracting {url}");
+        if let Some(ref wf) = cat_whitelist {
+            if !wf.allows(category) {
+                continue;
+            }
         }
-        let extraction = extractor
-            .extract(&ctx, url.clone())
-            .await
-            .with_context(|| format!("{category} failed for {raw}"))?;
+        if let Some(ref bf) = cat_blacklist {
+            if !bf.allows(category) {
+                continue;
+            }
+        }
+
+        let dir_fmt = config.directory_format(category, extractor.directory_format());
+        let file_fmt = config.filename_format(category, extractor.filename_format());
+        let archive_fmt = extractor.archive_format();
         if config.verbose {
-            eprintln!(
+            let msg = format!("[{category}] extracting {url}");
+            eprintln!("{msg}");
+            append_line(config.logfile.as_ref(), &msg);
+        }
+
+        let extraction = match extractor.extract(&ctx, url.clone()).await {
+            Ok(ext) => ext,
+            Err(err) => {
+                append_line(config.errorfile.as_ref(), &raw);
+                return Err(err).with_context(|| format!("{category} failed for {raw}"));
+            }
+        };
+        if config.verbose {
+            let msg = format!(
                 "[{category}] {} item(s), {} queued",
                 extraction.items.len(),
                 extraction.queue.len()
             );
+            eprintln!("{msg}");
+            append_line(config.logfile.as_ref(), &msg);
         }
+
         for queued in extraction.queue {
+            if let Some(ref expr) = config.chapter_filter {
+                let q_fields = BTreeMap::from([("url".into(), queued.clone())]);
+                if !eval_expr(expr, &q_fields)? {
+                    continue;
+                }
+            }
+            if let Some(ref mut matcher) = child_range {
+                match matcher.next_matches() {
+                    RangeDecision::Match => {}
+                    RangeDecision::Skip => continue,
+                    RangeDecision::Stop => break,
+                }
+            }
             pending.push_back(queued);
         }
+
         for item in extraction.items {
-            let dir = template::render(&dir_fmt, &item.fields);
-            let filename = template::render(&file_fmt, &item.fields);
-            let archive_key = template::render(archive_fmt, &item.fields);
-            if filename.is_empty() {
-                eprintln!("warning: empty filename for {} (skipping)", item.url);
+            if date_after.is_some() || date_before.is_some() {
+                let date_str = item
+                    .fields
+                    .get("date")
+                    .or_else(|| item.fields.get("created_at"))
+                    .map(String::as_str)
+                    .unwrap_or("");
+                match check_date_bounds(date_str, date_after, date_before) {
+                    DateVerdict::Allow => {}
+                    DateVerdict::Skip => continue,
+                    DateVerdict::StopExtraction => break,
+                }
+            }
+            if let Some(ref tw) = tags_whitelist {
+                if !tw.allows(&item.fields) {
+                    continue;
+                }
+            }
+            if let Some(ref tb) = tags_blacklist {
+                if !tb.allows(&item.fields) {
+                    continue;
+                }
+            }
+            if let Some(ref expr) = config.filter {
+                if !eval_expr(expr, &item.fields)? {
+                    continue;
+                }
+            }
+            if let Some(ref mut matcher) = file_range {
+                match matcher.next_matches() {
+                    RangeDecision::Match => {}
+                    RangeDecision::Skip => continue,
+                    RangeDecision::Stop => break,
+                }
+            }
+
+            if config.get_urls {
+                println!("{}", item.url);
                 continue;
             }
-            let dest = config.base_dir.join(&dir).join(&filename);
-            if config.verbose {
-                eprintln!(
-                    "  {} -> {} (archive key: {})",
-                    item.url,
-                    dest.display(),
-                    archive_key
-                );
+            if config.list_keywords {
+                if printed_keywords.insert(category.to_string()) {
+                    println!("Keywords for '{category}':");
+                    for (k, v) in &item.fields {
+                        if !k.starts_with('_') {
+                            println!("  {k}: {v}");
+                        }
+                    }
+                }
+                continue;
             }
+            if config.dump_json {
+                let mut meta = Map::new();
+                for (k, v) in &item.fields {
+                    if !k.starts_with('_') {
+                        meta.insert(k.clone(), Value::String(v.clone()));
+                    }
+                }
+                dump_records.push(serde_json::json!({
+                    "category": category,
+                    "url": item.url,
+                    "metadata": meta,
+                }));
+                continue;
+            }
+
+            let dest = build_dest_path(&config, &dir_fmt, &file_fmt, &item.fields);
+            let archive_key = template::render(archive_fmt, &item.fields);
             tasks.push(Task {
                 url: item.url,
                 dest,
@@ -138,44 +352,104 @@ pub async fn run(args: Cli) -> Result<()> {
         }
     }
 
-    let opts = DownloadOptions {
+    if let Some(ref export_path) = config.cookies_export {
+        let count = client.export_netscape_cookies(export_path)?;
+        if config.verbose {
+            eprintln!(
+                "exported {count} cookie(s) to {}",
+                export_path.display()
+            );
+        }
+    }
+
+    if config.get_urls || config.list_keywords {
+        return Ok(());
+    }
+    if config.dump_json {
+        println!("{}", serde_json::to_string_pretty(&dump_records)?);
+        return Ok(());
+    }
+
+    if tasks.is_empty() {
+        if config.verbose {
+            eprintln!("nothing to download");
+        }
+        return Ok(());
+    }
+
+    let opts = Arc::new(DownloadOptions {
         force: config.force,
         no_part: config.no_part,
         simulate: config.simulate,
+        mtime: config.mtime,
         retries: config.retries,
+        chunk_size: config.chunk_size,
+        rate_limit: config.rate_limit,
+        filesize_min: config.filesize_min,
+        filesize_max: config.filesize_max,
         postprocessors: post_ops,
-    };
-    let jobs = config.jobs;
+    });
+
     let mut downloaded = 0usize;
     let mut skipped = 0usize;
+    let mut skip_streak = 0usize;
     let mut failed = 0usize;
+    let abort_limit = config.terminate_after.or(config.abort_after);
 
-    let client_ref = &client;
-    let opts_ref = &opts;
-    let archive_ref = archive.as_deref();
-    let stream = stream::iter(tasks.into_iter().map(|task| async move {
-        download_one(client_ref, archive_ref, task, opts_ref).await
+    let stream = stream::iter(tasks.into_iter().map(|task| {
+        let client = &client;
+        let archive = archive.as_deref();
+        let opts = opts.clone();
+        async move {
+            let url = task.url.clone();
+            let outcome = download_one(client, archive, task, &opts).await;
+            (url, outcome)
+        }
     }))
-    .buffer_unordered(jobs);
+    .buffer_unordered(config.jobs);
+
     tokio::pin!(stream);
-    while let Some(outcome) = stream.next().await {
+    while let Some((src_url, outcome)) = stream.next().await {
         match outcome {
             Outcome::Downloaded { dest, bytes } => {
                 downloaded += 1;
-                println!("saved {} ({})", dest.display(), human_bytes(bytes));
+                skip_streak = 0;
+                if !config.quiet {
+                    println!("saved {} ({})", dest.display(), human_bytes(bytes));
+                }
+                append_line(
+                    config.logfile.as_ref(),
+                    &format!("saved {} ({bytes} B)", dest.display()),
+                );
             }
             Outcome::Simulated { dest } => {
+                skip_streak = 0;
                 println!("{}", dest.display());
             }
             Outcome::Skipped { dest, reason } => {
                 skipped += 1;
+                skip_streak += 1;
                 if config.verbose {
-                    eprintln!("skipped {} ({})", dest.display(), reason);
+                    let msg = format!("skipped {} ({})", dest.display(), reason);
+                    eprintln!("{msg}");
+                    append_line(config.logfile.as_ref(), &msg);
+                }
+                if let Some(limit) = abort_limit {
+                    if skip_streak >= limit {
+                        if config.verbose {
+                            eprintln!("stopping after {skip_streak} consecutive skip(s)");
+                        }
+                        break;
+                    }
                 }
             }
             Outcome::Failed { dest, error } => {
                 failed += 1;
-                eprintln!("failed {}: {}", dest.display(), error);
+                skip_streak = 0;
+                let msg = format!("failed {}: {}", dest.display(), error);
+                eprintln!("{msg}");
+                append_line(config.logfile.as_ref(), &msg);
+                append_line(config.errorfile.as_ref(), &src_url);
             }
         }
     }
@@ -220,19 +494,34 @@ fn normalize_input_url(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
 
     #[test]
     fn normalizes_noop_aliases() {
         assert_eq!(normalize_input_url("noop"), "noop://");
         assert_eq!(normalize_input_url("NOP"), "noop://");
         assert_eq!(normalize_input_url("noop:"), "noop://");
-        assert_eq!(
-            normalize_input_url("oauth:pixiv"),
-            "oauth:pixiv"
-        );
+        assert_eq!(normalize_input_url("oauth:pixiv"), "oauth:pixiv");
         assert_eq!(
             normalize_input_url("recursive:https://example.com"),
             "recursive:https://example.com"
+        );
+    }
+
+    #[test]
+    fn builds_sanitized_destination_path() {
+        let cli = Cli::parse_from(["ald", "--ignore-config", "-d", "/tmp/out", "--path-restrict", "windows"]);
+        let cfg = RuntimeConfig::from_cli(&cli).unwrap();
+        let fields = BTreeMap::from([
+            ("category".into(), "site".into()),
+            ("artist".into(), "bad:name/here".into()),
+            ("id".into(), "../escape".into()),
+            ("extension".into(), "jpeg".into()),
+        ]);
+        let dest = build_dest_path(&cfg, "{category}/{artist}", "{id}.{extension}", &fields);
+        assert_eq!(
+            dest,
+            PathBuf::from("/tmp/out/site/bad_name_here/.._escape.jpg")
         );
     }
 }

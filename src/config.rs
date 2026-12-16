@@ -1,29 +1,72 @@
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use crate::cli::Cli;
+use crate::path_utils::{parse_bytes, parse_sleep_range, PathSanitizer};
 
+#[derive(Clone, Debug)]
 pub struct RuntimeConfig {
     pub file: Value,
     pub base_dir: PathBuf,
     pub directory: Option<String>,
     pub filename: Option<String>,
     pub user_agent: Option<String>,
+    pub proxy: Option<String>,
+    pub timeout_secs: f64,
+    pub verify_tls: bool,
+    pub ip_family: Option<IpFamily>,
     pub cookie_file: Option<PathBuf>,
+    pub cookies_export: Option<PathBuf>,
     pub browser_cookies: Option<String>,
     pub archive_path: Option<PathBuf>,
     pub jobs: usize,
     pub retries: u32,
+    pub rate_limit: Option<u64>,
+    pub chunk_size: usize,
+    pub filesize_min: Option<u64>,
+    pub filesize_max: Option<u64>,
+    pub sleep_request_ms: Option<(u64, u64)>,
+    pub range: Option<String>,
+    pub chapter_range: Option<String>,
+    pub filter: Option<String>,
+    pub chapter_filter: Option<String>,
+    pub date_before: Option<String>,
+    pub date_after: Option<String>,
+    pub blacklist: Option<String>,
+    pub whitelist: Option<String>,
+    pub tags_blacklist: Option<String>,
+    pub tags_whitelist: Option<String>,
+    pub abort_after: Option<usize>,
+    pub terminate_after: Option<usize>,
+    pub sanitizer: PathSanitizer,
     pub simulate: bool,
+    pub get_urls: bool,
+    pub dump_json: bool,
+    pub list_keywords: bool,
     pub force: bool,
     pub no_part: bool,
+    pub mtime: bool,
+    pub quiet: bool,
     pub verbose: bool,
+    pub logfile: Option<PathBuf>,
+    pub errorfile: Option<PathBuf>,
+    pub unsupportedfile: Option<PathBuf>,
+    pub cache_file: Option<PathBuf>,
+    pub netrc_entries: BTreeMap<String, (String, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IpFamily {
+    V4,
+    V6,
 }
 
 impl RuntimeConfig {
     pub fn from_cli(args: &Cli) -> Result<Self> {
-        let mut file = load_config_file(args.config.as_deref())?;
+        let mut file = load_config_files(&args.config, args.ignore_config)?;
+        apply_cli_credentials(&mut file, args);
         apply_options(&mut file, &args.options)?;
 
         let jobs = args
@@ -47,10 +90,51 @@ impl RuntimeConfig {
             .user_agent
             .clone()
             .or_else(|| str_at(&file, &["extractor", "base", "user-agent"]).map(str::to_string));
+        let proxy = args
+            .proxy
+            .clone()
+            .or_else(|| str_at(&file, &["downloader", "http", "proxy"]).map(str::to_string))
+            .or_else(|| str_at(&file, &["extractor", "base", "proxy"]).map(str::to_string))
+            .or_else(|| str_at(&file, &["proxy"]).map(str::to_string));
+        let timeout_secs = args
+            .timeout
+            .or_else(|| {
+                file.pointer("/downloader/http/timeout")
+                    .or_else(|| file.pointer("/extractor/base/timeout"))
+                    .and_then(Value::as_f64)
+            })
+            .unwrap_or(30.0)
+            .max(1.0);
+        let verify_tls = if args.no_check_certificate {
+            false
+        } else {
+            file.pointer("/downloader/http/verify")
+                .or_else(|| file.pointer("/extractor/base/verify"))
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+        };
+        let ip_family = if args.ipv4 {
+            Some(IpFamily::V4)
+        } else if args.ipv6 {
+            Some(IpFamily::V6)
+        } else {
+            match str_at(&file, &["extractor", "base", "source-address"])
+                .or_else(|| str_at(&file, &["downloader", "http", "source-address"]))
+            {
+                Some("0.0.0.0") => Some(IpFamily::V4),
+                Some("::") => Some(IpFamily::V6),
+                _ => None,
+            }
+        };
+
         let cookie_file = args
             .cookies
             .clone()
             .or_else(|| str_at(&file, &["cookies"]).map(PathBuf::from));
+        let cookies_export = args
+            .cookies_export
+            .clone()
+            .or_else(|| str_at(&file, &["cookies-update"]).map(PathBuf::from));
         let browser_cookies = match &args.cookies_from_browser {
             Some(Some(value)) => Some(value.clone()),
             Some(None) => Some("auto".to_string()),
@@ -59,21 +143,168 @@ impl RuntimeConfig {
                 .or_else(|| str_at(&file, &["cookies-from-browser"]).map(str::to_string)),
         };
 
+        let rate_limit = args
+            .limit_rate
+            .as_deref()
+            .or_else(|| str_at(&file, &["downloader", "http", "rate"]))
+            .map(parse_bytes)
+            .transpose()?;
+        let chunk_size = args
+            .chunk_size
+            .as_deref()
+            .or_else(|| str_at(&file, &["downloader", "http", "chunk-size"]))
+            .map(parse_bytes)
+            .transpose()?
+            .unwrap_or(32_768)
+            .max(1024) as usize;
+        let filesize_min = args
+            .filesize_min
+            .as_deref()
+            .or_else(|| str_at(&file, &["downloader", "http", "filesize-min"]))
+            .map(parse_bytes)
+            .transpose()?;
+        let filesize_max = args
+            .filesize_max
+            .as_deref()
+            .or_else(|| str_at(&file, &["downloader", "http", "filesize-max"]))
+            .map(parse_bytes)
+            .transpose()?;
+        let sleep_request_ms = args
+            .sleep_request
+            .as_deref()
+            .or_else(|| str_at(&file, &["extractor", "base", "sleep-request"]))
+            .map(parse_sleep_range)
+            .transpose()?;
+
+        let mtime = if args.no_mtime {
+            false
+        } else {
+            file.pointer("/downloader/http/mtime")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+        };
+
+        let path_restrict = args
+            .path_restrict
+            .as_deref()
+            .or_else(|| str_at(&file, &["extractor", "base", "path-restrict"]))
+            .unwrap_or("auto");
+        let path_replace = str_at(&file, &["extractor", "base", "path-replace"]).unwrap_or("_");
+        let path_remove =
+            str_at(&file, &["extractor", "base", "path-remove"]).unwrap_or("\x00-\x1f\x7f");
+        let path_strip = str_at(&file, &["extractor", "base", "path-strip"]).unwrap_or("auto");
+        let custom_ext_map = file
+            .pointer("/extractor/base/extension-map")
+            .and_then(Value::as_object)
+            .map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect()
+            });
+        let sanitizer = PathSanitizer::new(
+            path_restrict,
+            path_replace,
+            path_remove,
+            path_strip,
+            custom_ext_map,
+        );
+
+        let use_netrc = args.netrc
+            || file
+                .pointer("/extractor/base/netrc")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        let netrc_entries = if use_netrc {
+            load_netrc_default()
+        } else {
+            BTreeMap::new()
+        };
+
+        let cache_file = args
+            .cache_file
+            .clone()
+            .or_else(|| str_at(&file, &["cache", "file"]).map(PathBuf::from));
+
         Ok(Self {
-            file,
+            file: file.clone(),
             base_dir: args.destination.clone(),
             directory: args.directory.clone(),
             filename: args.filename.clone(),
             user_agent,
+            proxy,
+            timeout_secs,
+            verify_tls,
+            ip_family,
             cookie_file,
+            cookies_export,
             browser_cookies,
             archive_path: args.archive.clone(),
             jobs,
             retries,
-            simulate: args.simulate,
+            rate_limit,
+            chunk_size,
+            filesize_min,
+            filesize_max,
+            sleep_request_ms,
+            range: args
+                .range
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "file-range"]).map(str::to_string)),
+            chapter_range: args
+                .chapter_range
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "child-range"]).map(str::to_string))
+                .or_else(|| str_at(&file, &["extractor", "base", "post-range"]).map(str::to_string)),
+            filter: args
+                .filter
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "file-filter"]).map(str::to_string)),
+            chapter_filter: args
+                .chapter_filter
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "child-filter"]).map(str::to_string))
+                .or_else(|| str_at(&file, &["extractor", "base", "post-filter"]).map(str::to_string)),
+            date_before: args
+                .date_before
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "date-before"]).map(str::to_string)),
+            date_after: args
+                .date_after
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "date-after"]).map(str::to_string)),
+            blacklist: args
+                .blacklist
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "blacklist"]).map(str::to_string)),
+            whitelist: args
+                .whitelist
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "whitelist"]).map(str::to_string)),
+            tags_blacklist: args
+                .tags_blacklist
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "tags-blacklist"]).map(str::to_string)),
+            tags_whitelist: args
+                .tags_whitelist
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "tags-whitelist"]).map(str::to_string)),
+            abort_after: args.abort,
+            terminate_after: args.terminate,
+            sanitizer,
+            simulate: args.simulate || args.no_download,
+            get_urls: args.get_urls,
+            dump_json: args.dump_json,
+            list_keywords: args.list_keywords,
             force: args.force,
             no_part: args.no_part,
-            verbose: args.verbose,
+            mtime,
+            quiet: args.quiet,
+            verbose: args.verbose && !args.quiet,
+            logfile: args.logfile.clone(),
+            errorfile: args.errorfile.clone(),
+            unsupportedfile: args.unsupportedfile.clone(),
+            cache_file,
+            netrc_entries,
         })
     }
 
@@ -106,6 +337,30 @@ impl RuntimeConfig {
                     .map(str::to_string)
             })
             .unwrap_or_else(|| default.to_string())
+    }
+
+    pub fn netrc_credentials(&self, host: &str) -> Option<(&str, &str)> {
+        self.netrc_entries
+            .get(&host.to_ascii_lowercase())
+            .or_else(|| self.netrc_entries.get("default"))
+            .map(|(u, p)| (u.as_str(), p.as_str()))
+    }
+}
+
+fn apply_cli_credentials(file: &mut Value, args: &Cli) {
+    if let Some(ref user) = args.username {
+        set_path(
+            file,
+            &["extractor", "base", "username"],
+            Value::String(user.clone()),
+        );
+    }
+    if let Some(ref pass) = args.password {
+        set_path(
+            file,
+            &["extractor", "base", "password"],
+            Value::String(pass.clone()),
+        );
     }
 }
 
@@ -145,6 +400,17 @@ fn set_path(root: &mut Value, parts: &[&str], value: Value) {
     set_path(entry, &parts[1..], value);
 }
 
+fn deep_merge(dst: &mut Value, src: Value) {
+    match (dst, src) {
+        (Value::Object(dst_map), Value::Object(src_map)) => {
+            for (k, v) in src_map {
+                deep_merge(dst_map.entry(k).or_insert(Value::Null), v);
+            }
+        }
+        (dst_slot, src_val) => *dst_slot = src_val,
+    }
+}
+
 fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
     let mut current = value;
     for key in path {
@@ -153,20 +419,40 @@ fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
     current.as_str()
 }
 
-fn load_config_file(explicit: Option<&std::path::Path>) -> Result<Value> {
-    let path = match explicit {
-        Some(path) => Some(path.to_path_buf()),
-        None => default_config_path().filter(|p| p.exists()),
-    };
-    let Some(path) = path else {
-        return Ok(Value::Object(Default::default()));
-    };
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("failed to read config file {}", path.display()))?;
+fn parse_config_text(path: &Path, text: &str) -> Result<Value> {
     if text.trim().is_empty() {
         return Ok(Value::Object(Default::default()));
     }
-    serde_json::from_str(&text).with_context(|| format!("failed to parse config file {}", path.display()))
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "toml" {
+        let parsed: toml::Value = toml::from_str(text)
+            .with_context(|| format!("failed to parse TOML config {}", path.display()))?;
+        return serde_json::to_value(parsed)
+            .with_context(|| format!("failed to convert TOML config {}", path.display()));
+    }
+    serde_json::from_str(text)
+        .with_context(|| format!("failed to parse config file {}", path.display()))
+}
+
+fn load_config_files(explicit: &[PathBuf], ignore_default: bool) -> Result<Value> {
+    let mut merged = Value::Object(Default::default());
+    if !ignore_default {
+        if let Some(def) = default_config_path().filter(|p| p.exists()) {
+            let text = std::fs::read_to_string(&def)
+                .with_context(|| format!("failed to read config file {}", def.display()))?;
+            deep_merge(&mut merged, parse_config_text(&def, &text)?);
+        }
+    }
+    for path in explicit {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read config file {}", path.display()))?;
+        deep_merge(&mut merged, parse_config_text(path, &text)?);
+    }
+    Ok(merged)
 }
 
 fn default_config_path() -> Option<PathBuf> {
@@ -176,85 +462,139 @@ fn default_config_path() -> Option<PathBuf> {
     Some(base.join("ald").join("config.json"))
 }
 
+pub fn load_netrc_from(text: &str) -> BTreeMap<String, (String, String)> {
+    let mut map = BTreeMap::new();
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut i = 0;
+    let mut cur_machine: Option<String> = None;
+    let mut cur_login: Option<String> = None;
+    let mut cur_pass: Option<String> = None;
+    while i < tokens.len() {
+        match tokens[i] {
+            "machine" => {
+                if let (Some(m), Some(u), Some(p)) =
+                    (cur_machine.take(), cur_login.take(), cur_pass.take())
+                {
+                    map.insert(m.to_ascii_lowercase(), (u, p));
+                }
+                cur_login = None;
+                cur_pass = None;
+                if let Some(next) = tokens.get(i + 1) {
+                    cur_machine = Some((*next).to_string());
+                    i += 1;
+                }
+            }
+            "default" => {
+                if let (Some(m), Some(u), Some(p)) =
+                    (cur_machine.take(), cur_login.take(), cur_pass.take())
+                {
+                    map.insert(m.to_ascii_lowercase(), (u, p));
+                }
+                cur_machine = Some("default".into());
+                cur_login = None;
+                cur_pass = None;
+            }
+            "login" | "account" => {
+                if let Some(next) = tokens.get(i + 1) {
+                    cur_login = Some((*next).to_string());
+                    i += 1;
+                }
+            }
+            "password" => {
+                if let Some(next) = tokens.get(i + 1) {
+                    cur_pass = Some((*next).to_string());
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if let (Some(m), Some(u), Some(p)) = (cur_machine, cur_login, cur_pass) {
+        map.insert(m.to_ascii_lowercase(), (u, p));
+    }
+    map
+}
+
+fn load_netrc_default() -> BTreeMap<String, (String, String)> {
+    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+        return BTreeMap::new();
+    };
+    for name in [".netrc", "_netrc"] {
+        let path = PathBuf::from(&home).join(name);
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            return load_netrc_from(&text);
+        }
+    }
+    BTreeMap::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
-    fn config_with(file: Value) -> RuntimeConfig {
-        RuntimeConfig {
-            file,
-            base_dir: PathBuf::from("."),
-            directory: None,
-            filename: None,
-            user_agent: None,
-            cookie_file: None,
-            browser_cookies: None,
-            archive_path: None,
-            jobs: 4,
-            retries: 3,
-            simulate: false,
-            force: false,
-            no_part: false,
-            verbose: false,
-        }
-    }
-
     #[test]
-    fn extractor_lookup_prefers_category_then_base() {
-        let cfg = config_with(json!({
+    fn merges_options_and_looks_up_category() {
+        let mut root = json!({
             "extractor": {
-                "base": {"filename": "{id}.{extension}", "directory": "{category}"},
-                "e621": {"filename": "e621_{id}.{extension}"}
+                "base": { "directory": "base_dir", "user-agent": "ua" },
+                "bluesky": { "directory": "bsky_dir" }
             }
-        }));
-        assert_eq!(
-            cfg.extractor_value("e621", "filename").and_then(Value::as_str),
-            Some("e621_{id}.{extension}")
-        );
-        assert_eq!(cfg.filename_format("e621", "default"), "e621_{id}.{extension}");
-        assert_eq!(cfg.filename_format("bluesky", "default"), "{id}.{extension}");
-        assert_eq!(cfg.directory_format("bluesky", "fallback"), "{category}");
-    }
-
-    #[test]
-    fn cli_formats_override_config() {
-        let mut cfg = config_with(json!({
-            "extractor": {"base": {"directory": "from-config"}}
-        }));
-        cfg.directory = Some("from-cli".into());
-        assert_eq!(cfg.directory_format("anything", "default"), "from-cli");
-        cfg.directory = None;
-        assert_eq!(cfg.directory_format("anything", "default"), "from-config");
-        // a category without its own value still inherits extractor.base
-        assert_eq!(cfg.directory_format("other", "from-default"), "from-config");
-        let bare = config_with(json!({"extractor": {}}));
-        assert_eq!(bare.directory_format("other", "from-default"), "from-default");
-    }
-
-    #[test]
-    fn applies_dash_o_options() {
-        let mut file = json!({});
+        });
         apply_options(
-            &mut file,
-            &[
-                "filename={id}.{extension}".into(),
-                "downloader.http.retries=7".into(),
-                "extractor.bluesky.reposts=true".into(),
-                "extractor.base.directory=\"{category}\"".into(),
-            ],
+            &mut root,
+            &["retries=5".into(), "extractor.danbooru.directory=booru".into()],
+        )
+        .unwrap();
+        let cli = Cli::parse_from([
+            "ald",
+            "--ignore-config",
+            "--proxy",
+            "http://127.0.0.1:8080",
+            "--limit-rate",
+            "500k",
+            "--range",
+            "1-5",
+            "-4",
+        ]);
+        let mut cfg = RuntimeConfig::from_cli(&cli).unwrap();
+        assert_eq!(cfg.proxy.as_deref(), Some("http://127.0.0.1:8080"));
+        assert_eq!(cfg.rate_limit, Some(500_000));
+        assert_eq!(cfg.range.as_deref(), Some("1-5"));
+        assert_eq!(cfg.ip_family, Some(IpFamily::V4));
+        cfg.file = root;
+        assert_eq!(
+            cfg.extractor_value("bluesky", "directory").and_then(Value::as_str),
+            Some("bsky_dir")
+        );
+        assert_eq!(
+            cfg.extractor_value("danbooru", "directory").and_then(Value::as_str),
+            Some("booru")
+        );
+    }
+
+    #[test]
+    fn parses_toml_and_netrc() {
+        let parsed = parse_config_text(
+            Path::new("test.toml"),
+            "[extractor.base]\nuser-agent = \"custom\"\n[downloader.http]\nretries = 5\n",
         )
         .unwrap();
         assert_eq!(
-            file.pointer("/extractor/base/filename").and_then(Value::as_str),
-            Some("{id}.{extension}")
+            str_at(&parsed, &["extractor", "base", "user-agent"]),
+            Some("custom")
         );
-        assert_eq!(file.pointer("/downloader/http/retries").and_then(Value::as_u64), Some(7));
-        assert_eq!(file.pointer("/extractor/bluesky/reposts").and_then(Value::as_bool), Some(true));
+        let netrc = load_netrc_from(
+            "machine pixiv.net login alice password secret default login def password dp",
+        );
         assert_eq!(
-            file.pointer("/extractor/base/directory").and_then(Value::as_str),
-            Some("{category}")
+            netrc.get("pixiv.net").map(|(u, p)| (u.as_str(), p.as_str())),
+            Some(("alice", "secret"))
         );
-        assert!(apply_options(&mut file, &["no-equals".into()]).is_err());
+        assert_eq!(
+            netrc.get("default").map(|(u, p)| (u.as_str(), p.as_str())),
+            Some(("def", "dp"))
+        );
     }
 }

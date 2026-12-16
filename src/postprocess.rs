@@ -1,10 +1,29 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
+use md5::Md5;
 use serde_json::Value;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::filter::eval_expr;
 use crate::template;
+
+#[derive(Clone, Debug)]
+pub struct PostOpSpec {
+    pub op: PostOp,
+    pub filter: Option<String>,
+    pub event: PostEvent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostEvent {
+    File,
+    Post,
+    After,
+    Prepare,
+}
 
 #[derive(Clone, Debug)]
 pub enum PostOp {
@@ -16,6 +35,27 @@ pub enum PostOp {
     Ugoira { extension: String },
     Classify { mapping: BTreeMap<String, String> },
     Directory { directory: String },
+    Hash {
+        hashes: Vec<(String, String)>, // (field_key, algo_name)
+        filename: Option<String>,
+    },
+    Compare {
+        shallow: bool,
+        enumerate: bool,
+        equal_action: Option<String>,
+        equal_max: usize,
+    },
+    Actions { specs: Vec<String> },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CliPostOptions<'a> {
+    pub write_metadata: bool,
+    pub zip: bool,
+    pub cbz: bool,
+    pub exec: Option<&'a str>,
+    pub mtime_field: Option<&'a str>,
+    pub ugoira_conv: Option<&'a str>,
 }
 
 /// Build the postprocessor list from the config file plus CLI shortcuts.
@@ -24,33 +64,145 @@ pub fn build_ops(
     write_metadata: bool,
     zip: bool,
     cbz: bool,
-) -> Vec<PostOp> {
+) -> Vec<PostOpSpec> {
+    build_ops_with_cli(
+        config_file,
+        &CliPostOptions {
+            write_metadata,
+            zip,
+            cbz,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<PostOpSpec> {
     let mut ops = Vec::new();
     if let Some(list) = config_file.get("postprocessors").and_then(Value::as_array) {
         for entry in list {
-            if let Some(op) = parse_op(entry) {
-                ops.push(op);
+            if let Some(spec) = parse_spec(entry) {
+                ops.push(spec);
             }
         }
     }
-    if write_metadata {
-        ops.push(PostOp::Metadata {
-            filename: "{filename}.{extension}.json".into(),
+    if cli.write_metadata {
+        ops.push(PostOpSpec {
+            op: PostOp::Metadata {
+                filename: "{filename}.{extension}.json".into(),
+            },
+            filter: None,
+            event: PostEvent::File,
         });
     }
-    if zip {
-        ops.push(PostOp::Zip { extension: "zip".into() });
+    if let Some(field) = cli.mtime_field {
+        ops.push(PostOpSpec {
+            op: PostOp::Mtime {
+                field: if field.is_empty() {
+                    "date".into()
+                } else {
+                    field.to_string()
+                },
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
     }
-    if cbz {
-        ops.push(PostOp::Zip { extension: "cbz".into() });
+    if let Some(fmt) = cli.ugoira_conv {
+        ops.push(PostOpSpec {
+            op: PostOp::Ugoira {
+                extension: fmt.to_string(),
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
+    }
+    if let Some(cmd) = cli.exec {
+        ops.push(PostOpSpec {
+            op: PostOp::Exec {
+                command: cmd.to_string(),
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
+    }
+    if cli.zip {
+        ops.push(PostOpSpec {
+            op: PostOp::Zip {
+                extension: "zip".into(),
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
+    }
+    if cli.cbz {
+        ops.push(PostOpSpec {
+            op: PostOp::Zip {
+                extension: "cbz".into(),
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
     }
     ops
 }
 
-fn parse_op(entry: &Value) -> Option<PostOp> {
+fn parse_event(raw: Option<&str>, default: PostEvent) -> PostEvent {
+    match raw.map(str::trim) {
+        Some("post") => PostEvent::Post,
+        Some("after") => PostEvent::After,
+        Some("prepare") => PostEvent::Prepare,
+        Some("file") => PostEvent::File,
+        _ => default,
+    }
+}
+
+fn parse_hash_spec(entry: &Value) -> Vec<(String, String)> {
+    let raw = entry.get("mode").or_else(|| entry.get("hashes"));
+    match raw {
+        Some(Value::Object(map)) => map
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_ascii_lowercase())))
+            .collect(),
+        Some(Value::String(s)) => s
+            .split(',')
+            .filter_map(|part| {
+                let trimmed = part.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                match trimmed.split_once(':') {
+                    Some((algo, key)) => {
+                        Some((key.trim().to_string(), algo.trim().to_ascii_lowercase()))
+                    }
+                    None => Some((trimmed.to_ascii_lowercase(), trimmed.to_ascii_lowercase())),
+                }
+            })
+            .collect(),
+        _ => vec![
+            ("md5".into(), "md5".into()),
+            ("sha1".into(), "sha1".into()),
+        ],
+    }
+}
+
+fn parse_spec(entry: &Value) -> Option<PostOpSpec> {
+    if let Some(short) = entry.as_str() {
+        let obj = Value::Object(serde_json::Map::from_iter([(
+            "name".to_string(),
+            Value::String(short.to_string()),
+        )]));
+        return parse_spec(&obj);
+    }
     let name = entry.get("name").and_then(Value::as_str)?;
+    let filter = entry
+        .get("filter")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let get = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
-    Some(match name {
+    let mut default_event = PostEvent::File;
+
+    let op = match name {
         "rename" => PostOp::Rename {
             filename: get("filename").unwrap_or_else(|| "{filename}.{extension}".into()),
         },
@@ -58,8 +210,7 @@ fn parse_op(entry: &Value) -> Option<PostOp> {
             command: get("command")?,
         },
         "metadata" => PostOp::Metadata {
-            filename: get("filename")
-                .unwrap_or_else(|| "{filename}.{extension}.json".into()),
+            filename: get("filename").unwrap_or_else(|| "{filename}.{extension}.json".into()),
         },
         "mtime" => PostOp::Mtime {
             field: get("field").unwrap_or_else(|| "date".into()),
@@ -84,28 +235,190 @@ fn parse_op(entry: &Value) -> Option<PostOp> {
         "directory" => PostOp::Directory {
             directory: get("directory")?,
         },
+        "hash" => PostOp::Hash {
+            hashes: parse_hash_spec(entry),
+            filename: get("filename"),
+        },
+        "compare" => {
+            let shallow = entry
+                .get("shallow")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let enumerate = get("action").as_deref() == Some("enumerate");
+            let (equal_action, equal_max) = match get("equal") {
+                Some(raw) => {
+                    let (act, max_s) = raw.split_once(':').unwrap_or((&raw, "1"));
+                    (
+                        Some(act.trim().to_string()),
+                        max_s.trim().parse::<usize>().unwrap_or(1).max(1),
+                    )
+                }
+                None => (None, 1),
+            };
+            PostOp::Compare {
+                shallow,
+                enumerate,
+                equal_action,
+                equal_max,
+            }
+        }
+        "actions" => {
+            default_event = PostEvent::Prepare;
+            let specs = match entry.get("mode").or_else(|| entry.get("action")) {
+                Some(Value::String(s)) => vec![s.clone()],
+                Some(Value::Array(arr)) => arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            PostOp::Actions { specs }
+        }
         _ => return None,
+    };
+
+    Some(PostOpSpec {
+        op,
+        filter,
+        event: parse_event(entry.get("event").and_then(Value::as_str), default_event),
     })
 }
 
-/// Apply postprocessors to a downloaded file, returning its final path.
-pub fn apply_all(
-    ops: &[PostOp],
-    dest: &Path,
+pub fn has_compare_op(ops: &[PostOpSpec]) -> bool {
+    ops.iter()
+        .any(|spec| matches!(spec.op, PostOp::Compare { .. }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompareDecision {
+    NotConfigured,
+    EqualSkip { equal_action: Option<String> },
+    DifferentUseTarget(PathBuf),
+}
+
+pub fn compare_before_replace(
+    ops: &[PostOpSpec],
+    existing: &Path,
+    candidate: &Path,
     fields: &BTreeMap<String, String>,
+) -> Result<CompareDecision> {
+    let mut compare_cfg = None;
+    for spec in ops {
+        if let PostOp::Compare {
+            shallow,
+            enumerate,
+            equal_action,
+            ..
+        } = &spec.op
+        {
+            if let Some(ref f) = spec.filter {
+                if !eval_expr(f, fields)? {
+                    continue;
+                }
+            }
+            compare_cfg = Some((*shallow, *enumerate, equal_action.clone()));
+            break;
+        }
+    }
+    let Some((shallow, enumerate, equal_action)) = compare_cfg else {
+        return Ok(CompareDecision::NotConfigured);
+    };
+    if !existing.exists() {
+        return Ok(CompareDecision::DifferentUseTarget(existing.to_path_buf()));
+    }
+    if files_equal(existing, candidate, shallow)? {
+        return Ok(CompareDecision::EqualSkip { equal_action });
+    }
+    if !enumerate {
+        return Ok(CompareDecision::DifferentUseTarget(existing.to_path_buf()));
+    }
+    let stem = existing
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = existing
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for num in 1usize..10_000 {
+        let name = if ext.is_empty() {
+            format!("{stem}.{num}")
+        } else {
+            format!("{stem}.{num}.{ext}")
+        };
+        let next = existing.with_file_name(name);
+        if !next.exists() {
+            return Ok(CompareDecision::DifferentUseTarget(next));
+        }
+        if files_equal(&next, candidate, shallow)? {
+            return Ok(CompareDecision::EqualSkip { equal_action });
+        }
+    }
+    Err(anyhow!("compare enumerate exceeded 10,000 variants"))
+}
+
+fn files_equal(a: &Path, b: &Path, shallow: bool) -> Result<bool> {
+    let ma = std::fs::metadata(a)?;
+    let mb = std::fs::metadata(b)?;
+    if ma.len() != mb.len() {
+        return Ok(false);
+    }
+    if shallow {
+        return Ok(true);
+    }
+    let mut fa = std::fs::File::open(a)?;
+    let mut fb = std::fs::File::open(b)?;
+    let mut ba = [0u8; 16_384];
+    let mut bb = [0u8; 16_384];
+    loop {
+        let na = fa.read(&mut ba)?;
+        let nb = fb.read(&mut bb)?;
+        if na != nb || ba[..na] != bb[..nb] {
+            return Ok(false);
+        }
+        if na == 0 {
+            return Ok(true);
+        }
+    }
+}
+
+/// Apply postprocessors for a specific lifecycle event, returning the final file path.
+pub fn apply_event(
+    ops: &[PostOpSpec],
+    event: PostEvent,
+    dest: &Path,
+    fields: &mut BTreeMap<String, String>,
     url: &str,
 ) -> Result<PathBuf> {
     let mut current = dest.to_path_buf();
-    for op in ops {
-        current = apply_one(op, &current, fields, url)?;
+    for spec in ops {
+        if spec.event != event {
+            continue;
+        }
+        if let Some(ref f) = spec.filter {
+            if !eval_expr(f, fields)? {
+                continue;
+            }
+        }
+        current = apply_one(&spec.op, &current, fields, url)?;
     }
     Ok(current)
+}
+
+/// Apply default `File` postprocessors to a downloaded file, returning its final path.
+pub fn apply_all(
+    ops: &[PostOpSpec],
+    dest: &Path,
+    fields: &mut BTreeMap<String, String>,
+    url: &str,
+) -> Result<PathBuf> {
+    apply_event(ops, PostEvent::File, dest, fields, url)
 }
 
 fn apply_one(
     op: &PostOp,
     dest: &Path,
-    fields: &BTreeMap<String, String>,
+    fields: &mut BTreeMap<String, String>,
     url: &str,
 ) -> Result<PathBuf> {
     match op {
@@ -118,8 +431,9 @@ fn apply_one(
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
-                std::fs::rename(dest, &target)
-                    .with_context(|| format!("failed to rename {} to {}", dest.display(), target.display()))?;
+                std::fs::rename(dest, &target).with_context(|| {
+                    format!("failed to rename {} to {}", dest.display(), target.display())
+                })?;
                 return Ok(target);
             }
             Ok(dest.to_path_buf())
@@ -158,8 +472,8 @@ fn apply_one(
         PostOp::Mtime { field } => {
             if let Some(stamp) = fields.get(field).and_then(|s| parse_iso_epoch(s)) {
                 if stamp >= 0 {
-                    let modified =
-                        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(stamp as u64);
+                    let modified = std::time::SystemTime::UNIX_EPOCH
+                        + std::time::Duration::from_secs(stamp as u64);
                     let times = std::fs::FileTimes::new().set_modified(modified);
                     let _ = std::fs::set_times(dest, times);
                 }
@@ -250,7 +564,6 @@ fn apply_one(
             let mut f = fields.clone();
             fill_path_fields(&mut f, dest);
             let rendered = template::render(directory, &f);
-            // Relative to the current directory's parent, like a path component.
             let base = dest
                 .parent()
                 .and_then(|p| p.parent())
@@ -262,7 +575,110 @@ fn apply_one(
             std::fs::rename(dest, &target)?;
             Ok(target)
         }
+        PostOp::Hash { hashes, filename } => {
+            let digests = compute_hashes(dest, hashes)?;
+            for (key, hex) in digests {
+                fields.insert(key, hex);
+            }
+            if let Some(fmt) = filename {
+                let mut f = fields.clone();
+                fill_path_fields(&mut f, dest);
+                let new_name = template::render(fmt, &f);
+                let target = dest.with_file_name(&new_name);
+                if target != dest {
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::rename(dest, &target)?;
+                    return Ok(target);
+                }
+            }
+            Ok(dest.to_path_buf())
+        }
+        PostOp::Compare { .. } => Ok(dest.to_path_buf()),
+        PostOp::Actions { specs } => {
+            for action in specs {
+                let (kind, rest) = action
+                    .split_once(' ')
+                    .map(|(a, b)| (a.trim(), b.trim()))
+                    .unwrap_or((action.trim(), ""));
+                match kind {
+                    "print" => {
+                        let rendered = template::render(rest, fields);
+                        println!("{rendered}");
+                    }
+                    "set" => {
+                        if let Some((k, v)) = rest.split_once('=') {
+                            let val = template::render(v.trim(), fields);
+                            fields.insert(k.trim().to_string(), val);
+                        }
+                    }
+                    "wait" => {
+                        if let Ok(secs) = rest.parse::<f64>() {
+                            if secs > 0.0 {
+                                std::thread::sleep(std::time::Duration::from_secs_f64(secs));
+                            }
+                        }
+                    }
+                    "error" | "abort" => {
+                        anyhow::bail!("{}", if rest.is_empty() { "aborted by action" } else { rest });
+                    }
+                    _ => {}
+                }
+            }
+            Ok(dest.to_path_buf())
+        }
     }
+}
+
+fn compute_hashes(path: &Path, specs: &[(String, String)]) -> Result<Vec<(String, String)>> {
+    enum HasherState {
+        Md5(Md5),
+        Sha1(Sha1),
+        Sha256(Sha256),
+    }
+
+    let mut active = Vec::new();
+    for (key, algo) in specs {
+        let state = match algo.as_str() {
+            "md5" => HasherState::Md5(Md5::new()),
+            "sha1" => HasherState::Sha1(Sha1::new()),
+            "sha256" => HasherState::Sha256(Sha256::new()),
+            other => anyhow::bail!("unsupported hash algorithm '{other}' (supported: md5, sha1, sha256)"),
+        };
+        active.push((key.clone(), state));
+    }
+
+    let mut file = std::fs::File::open(path)
+        .with_context(|| format!("failed to open {} for hashing", path.display()))?;
+    let mut buf = [0u8; 32_768];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let chunk = &buf[..n];
+        for (_, h) in &mut active {
+            match h {
+                HasherState::Md5(m) => m.update(chunk),
+                HasherState::Sha1(s) => s.update(chunk),
+                HasherState::Sha256(s) => s.update(chunk),
+            }
+        }
+    }
+
+    let out = active
+        .into_iter()
+        .map(|(k, h)| {
+            let hex = match h {
+                HasherState::Md5(m) => format!("{:x}", m.finalize()),
+                HasherState::Sha1(s) => format!("{:x}", s.finalize()),
+                HasherState::Sha256(s) => format!("{:x}", s.finalize()),
+            };
+            (k, hex)
+        })
+        .collect();
+    Ok(out)
 }
 
 fn fill_path_fields(fields: &mut BTreeMap<String, String>, dest: &Path) {
@@ -281,8 +697,6 @@ fn fill_path_fields(fields: &mut BTreeMap<String, String>, dest: &Path) {
         .or_insert_with(|| dest.to_string_lossy().into_owned());
 }
 
-/// Parse a `file1:delay1,file2:delay2` ugoira frame specification
-/// (delays in milliseconds, as reported by the Pixiv ugoira metadata API).
 fn parse_frames_spec(spec: &str) -> Vec<(String, u64)> {
     spec.split(',')
         .filter_map(|part| {
@@ -298,8 +712,6 @@ fn parse_frames_spec(spec: &str) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// Build an ffmpeg concat-demuxer list from ugoira frames. The last frame
-/// is repeated without a duration, as required by the demuxer.
 fn build_concat_list(frames: &[(String, u64)]) -> String {
     let mut out = String::new();
     for (file, delay_ms) in frames {
@@ -320,15 +732,15 @@ fn create_zip(source: &Path, archive_path: &Path) -> Result<()> {
     let file = std::fs::File::create(archive_path)
         .with_context(|| format!("failed to create {}", archive_path.display()))?;
     let mut writer = zip::ZipWriter::new(file);
-    let options = zip::write::FileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let name = source
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("file");
     writer.start_file(name, options)?;
-    let mut data = std::fs::read(source)
-        .with_context(|| format!("failed to read {}", source.display()))?;
+    let mut data =
+        std::fs::read(source).with_context(|| format!("failed to read {}", source.display()))?;
     writer.write_all(&data)?;
     data.clear();
     writer.finish()?;
@@ -348,7 +760,6 @@ pub fn parse_iso_epoch(value: &str) -> Option<i64> {
         + hour as i64 * 3600
         + minute as i64 * 60
         + second as i64;
-    // timezone offset: look for trailing Z or +HH:MM / -HH:MM after the time
     let rest = &value[19.min(value.len())..];
     if let Some(idx) = rest.find(['+', '-']) {
         let sign = if rest.as_bytes()[idx] == b'+' { 1 } else { -1 };
@@ -369,33 +780,83 @@ mod tests {
     fn parses_ops_from_config() {
         let cfg = json!({
             "postprocessors": [
-                {"name": "metadata"},
+                {"name": "hash", "mode": "md5,sha256:hash256"},
+                {"name": "metadata", "filter": "extension == 'jpg'"},
+                {"name": "compare", "action": "enumerate"},
                 {"name": "exec", "command": "echo {}"},
                 {"name": "unknown-thing"}
             ]
         });
         let ops = build_ops(&cfg, false, true, false);
-        assert_eq!(ops.len(), 3);
-        assert!(matches!(ops[0], PostOp::Metadata { .. }));
-        assert!(matches!(ops[1], PostOp::Exec { .. }));
-        assert!(matches!(ops[2], PostOp::Zip { .. }));
+        assert_eq!(ops.len(), 5);
+        assert!(matches!(ops[0].op, PostOp::Hash { .. }));
+        assert!(matches!(ops[1].op, PostOp::Metadata { .. }));
+        assert_eq!(ops[1].filter.as_deref(), Some("extension == 'jpg'"));
+        assert!(matches!(ops[2].op, PostOp::Compare { enumerate: true, .. }));
+        assert!(matches!(ops[3].op, PostOp::Exec { .. }));
+        assert!(matches!(ops[4].op, PostOp::Zip { .. }));
+    }
+
+    #[test]
+    fn hashes_and_compares_files() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ald-pp-test-{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let existing = dir.join("img.txt");
+        let cand_same = dir.join("cand_same.txt");
+        let cand_diff = dir.join("cand_diff.txt");
+        std::fs::write(&existing, b"hello").unwrap();
+        std::fs::write(&cand_same, b"hello").unwrap();
+        std::fs::write(&cand_diff, b"world!").unwrap();
+
+        let mut fields = BTreeMap::new();
+        let hash_op = PostOpSpec {
+            op: PostOp::Hash {
+                hashes: vec![("md5".into(), "md5".into()), ("sha256".into(), "sha256".into())],
+                filename: None,
+            },
+            filter: None,
+            event: PostEvent::File,
+        };
+        apply_all(&[hash_op], &existing, &mut fields, "https://x.test").unwrap();
+        assert_eq!(
+            fields.get("md5").map(String::as_str),
+            Some("5d41402abc4b2a76b9719d911017c592")
+        );
+
+        let cmp_op = vec![PostOpSpec {
+            op: PostOp::Compare {
+                shallow: false,
+                enumerate: true,
+                equal_action: None,
+                equal_max: 1,
+            },
+            filter: None,
+            event: PostEvent::File,
+        }];
+        assert_eq!(
+            compare_before_replace(&cmp_op, &existing, &cand_same, &fields).unwrap(),
+            CompareDecision::EqualSkip { equal_action: None }
+        );
+        assert_eq!(
+            compare_before_replace(&cmp_op, &existing, &cand_diff, &fields).unwrap(),
+            CompareDecision::DifferentUseTarget(dir.join("img.1.txt"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn parses_iso_timestamps() {
-        // 2026-12-16T10:11:12+01:00 == 2026-12-16T09:11:12Z
         let zoned = parse_iso_epoch("2026-12-16T10:11:12+01:00");
         let utc = parse_iso_epoch("2026-12-16T09:11:12Z");
         assert_eq!(zoned, utc);
-        assert_eq!(
-            parse_iso_epoch("2026-12-16T10:11:12+01:00"),
-            parse_iso_epoch("2026-12-16T10:11:12+01:00")
-        );
-        // epoch sanity: 1970-01-01T00:00:00Z
         assert_eq!(parse_iso_epoch("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(parse_iso_epoch("1970-01-01"), Some(0));
         assert_eq!(parse_iso_epoch("not a date"), None);
-        // one hour after UTC midnight
         assert_eq!(parse_iso_epoch("1970-01-01T01:00:00Z"), Some(3600));
         assert_eq!(parse_iso_epoch("1970-01-01T02:00:00+01:00"), Some(3600));
     }
@@ -403,7 +864,13 @@ mod tests {
     #[test]
     fn builds_ugoira_concat_list() {
         let frames = parse_frames_spec("000001.jpg:100,000002.jpg:250");
-        assert_eq!(frames, vec![("000001.jpg".to_string(), 100), ("000002.jpg".to_string(), 250)]);
+        assert_eq!(
+            frames,
+            vec![
+                ("000001.jpg".to_string(), 100),
+                ("000002.jpg".to_string(), 250)
+            ]
+        );
         let list = build_concat_list(&frames);
         assert!(list.contains("file '000001.jpg'\nduration 0.100\n"));
         assert!(list.contains("file '000002.jpg'\nduration 0.250\n"));

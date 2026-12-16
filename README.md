@@ -7,13 +7,13 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 
 | Area | State |
 |---|---|
-| CLI | `-d`, `-D`, `-f`, `-c`, `-i`, `-o`, `-s`, `-j`, `--download-archive`, `-C`, `--cookies-from-browser`, `--no-part`, `--force`, `--write-metadata`, `--zip`, `--cbz`, `--list-extractors` |
-| Config | JSON (`~/.config/ald/config.json`, `-c FILE`) with `extractor.<category>.*` / `extractor.base.*`, plus a `postprocessors` array |
-| Template engine | `{field}`, `{field:>03}` width/alignment/fill, `{field[start:end]}` (incl. negative indexes), `{field!l/!u/!c/!t/!r}` conversions, `{field:%Y-%m-%d}` dates, `{{`/`}}` |
-| HTTP | reqwest + rustls, cookies.txt loading, retries |
-| Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
-| Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
-| Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
+| CLI | `-d`, `-D`, `-f`, `-c` (repeatable JSON/TOML), `--ignore-config`, `-i`, `-o`, `-s`/`--no-download`, `-g`/`--get-urls`, `--dump-json`, `-K`/`--list-keywords`, `-j`/`--jobs`, `-q`, `--download-archive`, `-C`, `--cookies-export`, `--cookies-from-browser`, `--proxy`, `--timeout`, `-4`/`-6`, `--no-check-certificate`, `-r`/`--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `--range`/`--chapter-range`, `--filter`/`--chapter-filter`, `--date-before`/`--date-after`, `--blacklist`/`--whitelist`, `--tags-blacklist`/`--tags-whitelist`, `--abort`/`--terminate`, `--path-restrict`, `--sleep-request`, `--no-part`, `--force`, `--no-mtime`, `--write-metadata`, `--exec`, `--mtime`, `--ugoira-conv`, `--zip`, `--cbz`, `-u`/`-p`/`--netrc`, `--logfile`/`--errorfile`/`--unsupportedfile`, `--cache-status`/`--cache-show`/`--clear-cache`, `--list-extractors` |
+| Config | JSON / TOML (`~/.config/ald/config.json`, `-c FILE` repeatable, `--ignore-config`, `.netrc`), `extractor.<category>.*` / `extractor.base.*`, plus a `postprocessors` array |
+| Template engine | `{field}`, `{field:>03}` width/alignment/fill, `{field[start:end]}` (incl. negative indexes), `{field!l/!u/!c/!t/!s/!r/!a}` conversions, `{field:%Y-%m-%d}` dates, `path-restrict` sanitization, `{{`/`}}` |
+| HTTP | `reqwest` + `rustls`, HTTP/HTTPS/SOCKS proxy, `--timeout`, IPv4/IPv6, `--no-check-certificate`, Netscape `cookies.txt` import/export, `--cookies-from-browser`, retries + `Retry-After` |
+| Cache & Archive | SQLite download archive (`--download-archive`) and SQLite KV cache (`~/.cache/ald/cache.sqlite3`) |
+| Downloader | async streaming, `.part` `Range` resume, `--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, HTTP `Last-Modified` mtime, `text:` inline writer, `yt-dlp` (`ytdl:`), queued URL following |
+| Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory`, `hash` (`md5`/`sha1`/`sha256`), `compare` (`replace`/`enumerate`), `actions`, plus per-op `filter` conditions |
 | Extractors | Full `gallery-dl` site coverage (247 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
 
 Supported sites so far:

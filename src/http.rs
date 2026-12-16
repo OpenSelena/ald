@@ -1,19 +1,69 @@
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::cookie::{CookieStore, Jar};
-use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
+use std::io::Write;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
+
+use crate::browser_cookies::LoadedCookie;
+use crate::config::IpFamily;
+use crate::template::days_from_civil;
 
 pub const DEFAULT_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0";
 
+#[derive(Debug, Clone)]
+pub struct HttpOptions {
+    pub user_agent: Option<String>,
+    pub cookie_file: Option<PathBuf>,
+    pub browser_cookies: Option<String>,
+    pub retries: u32,
+    pub proxy: Option<String>,
+    pub timeout_secs: f64,
+    pub verify_tls: bool,
+    pub ip_family: Option<IpFamily>,
+    pub sleep_request_ms: Option<(u64, u64)>,
+}
+
+impl Default for HttpOptions {
+    fn default() -> Self {
+        Self {
+            user_agent: None,
+            cookie_file: None,
+            browser_cookies: None,
+            retries: 3,
+            proxy: None,
+            timeout_secs: 30.0,
+            verify_tls: true,
+            ip_family: None,
+            sleep_request_ms: None,
+        }
+    }
+}
+
 pub struct Client {
     http: reqwest::Client,
-    #[allow(dead_code)]
     jar: Arc<Jar>,
+    tracked_cookies: Mutex<Vec<TrackedCookie>>,
     pub user_agent: String,
     pub retries: u32,
+    proxy: Option<String>,
+    timeout_secs: f64,
+    verify_tls: bool,
+    ip_family: Option<IpFamily>,
+    sleep_request_ms: Option<(u64, u64)>,
+}
+
+#[derive(Debug, Clone)]
+struct TrackedCookie {
+    domain: String,
+    path: String,
+    secure: bool,
+    expires: u64,
+    name: String,
+    value: String,
 }
 
 #[derive(Debug, Clone)]
@@ -38,12 +88,24 @@ impl Client {
         retries: u32,
         browser_cookies: Option<&str>,
     ) -> Result<Self> {
+        Self::with_options(HttpOptions {
+            user_agent,
+            cookie_file: cookie_file.map(Path::to_path_buf),
+            browser_cookies: browser_cookies.map(str::to_string),
+            retries,
+            ..Default::default()
+        })
+    }
+
+    pub fn with_options(opts: HttpOptions) -> Result<Self> {
         let jar = Arc::new(Jar::default());
-        if let Some(browser) = browser_cookies.filter(|b| !b.is_empty()) {
+        let mut tracked = Vec::new();
+        if let Some(browser) = opts.browser_cookies.as_deref().filter(|b| !b.is_empty()) {
             match crate::browser_cookies::load(browser) {
                 Ok(cookies) => {
                     for cookie in &cookies {
                         crate::browser_cookies::add_to_jar(&jar, cookie);
+                        tracked.push(tracked_from_loaded(cookie));
                     }
                 }
                 Err(err) => {
@@ -51,26 +113,51 @@ impl Client {
                 }
             }
         }
-        if let Some(path) = cookie_file {
-            load_netscape_cookies(path, &jar)?;
+        if let Some(path) = opts.cookie_file.as_deref() {
+            let loaded = load_netscape_cookies(path, &jar)?;
+            tracked.extend(loaded);
         }
-        let ua = user_agent.unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
-        let http = reqwest::Client::builder()
-            .user_agent(ua.clone())
-            .cookie_provider(jar.clone())
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .context("failed to build HTTP client")?;
+        let ua = opts
+            .user_agent
+            .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
+        let timeout_secs = opts.timeout_secs.max(1.0);
+        let http = build_reqwest_client(
+            &ua,
+            jar.clone(),
+            true,
+            opts.proxy.as_deref(),
+            timeout_secs,
+            opts.verify_tls,
+            opts.ip_family,
+        )?;
         Ok(Self {
             http,
             jar,
+            tracked_cookies: Mutex::new(tracked),
             user_agent: ua,
-            retries,
+            retries: opts.retries,
+            proxy: opts.proxy,
+            timeout_secs,
+            verify_tls: opts.verify_tls,
+            ip_family: opts.ip_family,
+            sleep_request_ms: opts.sleep_request_ms,
         })
     }
 
     pub fn raw(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    fn no_redirect_client(&self) -> Result<reqwest::Client> {
+        build_reqwest_client(
+            &self.user_agent,
+            self.jar.clone(),
+            false,
+            self.proxy.as_deref(),
+            self.timeout_secs,
+            self.verify_tls,
+            self.ip_family,
+        )
     }
 
     /// Look up a cookie value from the jar (e.g. X's `ct0` CSRF cookie).
@@ -92,21 +179,108 @@ impl Client {
     pub fn set_cookie(&self, domain_url: &str, cookie_str: &str) {
         if let Ok(url) = Url::parse(domain_url) {
             self.jar.add_cookie_str(cookie_str, &url);
+            if let Some(tracked) = parse_set_cookie_tracked(&url, cookie_str) {
+                self.upsert_tracked(tracked);
+            }
         }
     }
 
-    /// HEAD request returning status and headers without failing on 4xx
-    /// (some gallery endpoints, e.g. Aryion `data.php`, signal folders and
-    /// missing posts through HEAD responses).
+    fn upsert_tracked(&self, cookie: TrackedCookie) {
+        if let Ok(mut list) = self.tracked_cookies.lock() {
+            if let Some(existing) = list.iter_mut().find(|c| {
+                c.domain == cookie.domain && c.path == cookie.path && c.name == cookie.name
+            }) {
+                *existing = cookie;
+            } else {
+                list.push(cookie);
+            }
+        }
+    }
+
+    fn record_response_cookies(&self, url_str: &str, headers: &reqwest::header::HeaderMap) {
+        let Ok(url) = Url::parse(url_str) else {
+            return;
+        };
+        for val in headers.get_all(reqwest::header::SET_COOKIE) {
+            if let Ok(s) = val.to_str() {
+                if let Some(tracked) = parse_set_cookie_tracked(&url, s) {
+                    self.upsert_tracked(tracked);
+                }
+            }
+        }
+    }
+
+    /// Export loaded and captured cookies in Netscape `cookies.txt` format.
+    pub fn export_netscape_cookies(&self, path: &Path) -> Result<usize> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let list = self
+            .tracked_cookies
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let mut out = String::from("# Netscape HTTP Cookie File\n# Exported by ald\n\n");
+        let mut count = 0usize;
+        for c in &list {
+            let domain = c.domain.trim();
+            if domain.is_empty() {
+                continue;
+            }
+            let include_subdomains = if domain.starts_with('.') { "TRUE" } else { "FALSE" };
+            let secure = if c.secure { "TRUE" } else { "FALSE" };
+            let cookie_path = if c.path.is_empty() { "/" } else { &c.path };
+            out.push_str(&format!(
+                "{domain}\t{include_subdomains}\t{cookie_path}\t{secure}\t{}\t{}\t{}\n",
+                c.expires, c.name, c.value
+            ));
+            count += 1;
+        }
+        let mut file = std::fs::File::create(path)
+            .with_context(|| format!("failed to write cookies file {}", path.display()))?;
+        file.write_all(out.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(count)
+    }
+
+    pub async fn pace_request(&self) {
+        let Some((lo, hi)) = self.sleep_request_ms else {
+            return;
+        };
+        if hi == 0 {
+            return;
+        }
+        let ms = if lo >= hi {
+            lo
+        } else {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.subsec_nanos() as u64)
+                .unwrap_or(0);
+            lo + (nanos % (hi - lo + 1))
+        };
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+
+    /// HEAD request returning status and headers without failing on 4xx.
     pub async fn head(&self, url: &str, headers: &[(&str, &str)]) -> Result<HeadResponse> {
         let mut last_err = None;
         for attempt in 0..=self.retries {
+            self.pace_request().await;
             let mut req = self.http.head(url);
             for (name, value) in headers {
                 req = req.header(*name, *value);
             }
             match req.send().await {
                 Ok(resp) => {
+                    self.record_response_cookies(url, resp.headers());
+                    let retry_wait = retry_after_ms(resp.headers());
                     let status = resp.status();
                     let headers: Vec<(String, String)> = resp
                         .headers()
@@ -126,6 +300,10 @@ impl Client {
                         || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
                     if retryable && attempt < self.retries {
                         last_err = Some(anyhow!("HEAD {url} returned {status}"));
+                        if let Some(ms) = retry_wait {
+                            tokio::time::sleep(Duration::from_millis(ms)).await;
+                            continue;
+                        }
                     } else {
                         return Ok(head);
                     }
@@ -149,15 +327,9 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>)> {
-        let client = reqwest::Client::builder()
-            .user_agent(self.user_agent.clone())
-            .cookie_provider(self.jar.clone())
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .context("failed to build no-redirect client")?;
-
+        let client = self.no_redirect_client()?;
         for method in [reqwest::Method::HEAD, reqwest::Method::GET] {
+            self.pace_request().await;
             let mut req = client.request(method.clone(), url);
             for (name, value) in headers {
                 req = req.header(*name, *value);
@@ -166,6 +338,7 @@ impl Client {
                 .send()
                 .await
                 .with_context(|| format!("{method} {url}"))?;
+            self.record_response_cookies(url, resp.headers());
             let status = resp.status().as_u16();
             if status == 405 && method == reqwest::Method::HEAD {
                 continue;
@@ -186,19 +359,14 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<HeadResponse> {
-        let client = reqwest::Client::builder()
-            .user_agent(self.user_agent.clone())
-            .cookie_provider(self.jar.clone())
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .context("failed to build no-redirect client")?;
-
+        let client = self.no_redirect_client()?;
+        self.pace_request().await;
         let mut req = client.head(url);
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
         let resp = req.send().await.with_context(|| format!("HEAD {url}"))?;
+        self.record_response_cookies(url, resp.headers());
         let status = resp.status().as_u16();
         let headers = resp
             .headers()
@@ -219,11 +387,13 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, String)> {
+        self.pace_request().await;
         let mut req = self.http.get(url);
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
         let resp = req.send().await.with_context(|| format!("GET {url}"))?;
+        self.record_response_cookies(url, resp.headers());
         let status = resp.status().as_u16();
         let body = resp
             .text()
@@ -275,14 +445,13 @@ impl Client {
         body: &serde_json::Value,
         headers: &[(&str, &str)],
     ) -> Result<serde_json::Value> {
+        self.pace_request().await;
         let mut req = self.http.post(url).json(body);
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
-        let resp = req
-            .send()
-            .await
-            .with_context(|| format!("POST {url}"))?;
+        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
+        self.record_response_cookies(url, resp.headers());
         let status = resp.status();
         let bytes = resp
             .bytes()
@@ -302,14 +471,13 @@ impl Client {
         form: &[(&str, &str)],
         headers: &[(&str, &str)],
     ) -> Result<Vec<u8>> {
+        self.pace_request().await;
         let mut req = self.http.post(url).form(form);
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
-        let resp = req
-            .send()
-            .await
-            .with_context(|| format!("POST {url}"))?;
+        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
+        self.record_response_cookies(url, resp.headers());
         let status = resp.status();
         let bytes = resp
             .bytes()
@@ -339,19 +507,14 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>, String)> {
-        let client = reqwest::Client::builder()
-            .user_agent(self.user_agent.clone())
-            .cookie_provider(self.jar.clone())
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .context("failed to build no-redirect client")?;
-
+        let client = self.no_redirect_client()?;
+        self.pace_request().await;
         let mut req = client.post(url);
         for (name, value) in headers {
             req = req.header(*name, *value);
         }
         let resp = req.send().await.with_context(|| format!("POST {url}"))?;
+        self.record_response_cookies(url, resp.headers());
         let status = resp.status().as_u16();
         let location = resp
             .headers()
@@ -368,13 +531,19 @@ impl Client {
     async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {
         let mut last_err = None;
         for attempt in 0..=self.retries {
+            self.pace_request().await;
             let mut req = self.http.get(url);
             for (name, value) in headers {
                 req = req.header(*name, *value);
             }
             match req.send().await {
-                Ok(resp) if resp.status().is_success() => return Ok(resp),
+                Ok(resp) if resp.status().is_success() => {
+                    self.record_response_cookies(url, resp.headers());
+                    return Ok(resp);
+                }
                 Ok(resp) => {
+                    self.record_response_cookies(url, resp.headers());
+                    let retry_wait = retry_after_ms(resp.headers());
                     let status = resp.status();
                     let retryable =
                         status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
@@ -384,6 +553,12 @@ impl Client {
                         bail!("GET {url} failed with {status}: {snippet}");
                     }
                     last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
+                    if attempt < self.retries {
+                        if let Some(ms) = retry_wait {
+                            tokio::time::sleep(Duration::from_millis(ms)).await;
+                            continue;
+                        }
+                    }
                 }
                 Err(err) => {
                     last_err = Some(anyhow!(err).context(format!("GET {url}")));
@@ -398,10 +573,147 @@ impl Client {
     }
 }
 
+fn build_reqwest_client(
+    ua: &str,
+    jar: Arc<Jar>,
+    follow_redirects: bool,
+    proxy: Option<&str>,
+    timeout_secs: f64,
+    verify_tls: bool,
+    ip_family: Option<IpFamily>,
+) -> Result<reqwest::Client> {
+    let mut builder = reqwest::Client::builder()
+        .user_agent(ua.to_string())
+        .cookie_provider(jar)
+        .connect_timeout(Duration::from_secs_f64(timeout_secs))
+        .read_timeout(Duration::from_secs_f64(timeout_secs.max(5.0)));
+    if !follow_redirects {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    if !verify_tls {
+        builder = builder.danger_accept_invalid_certs(true);
+    }
+    if let Some(proxy_url) = proxy.filter(|p| !p.is_empty()) {
+        let normalized = if proxy_url.contains("://") {
+            proxy_url.to_string()
+        } else {
+            format!("http://{}", proxy_url.trim_start_matches('/'))
+        };
+        builder = builder.proxy(
+            reqwest::Proxy::all(&normalized)
+                .with_context(|| format!("invalid proxy URL: {proxy_url}"))?,
+        );
+    }
+    match ip_family {
+        Some(IpFamily::V4) => {
+            builder = builder.local_address(Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
+        }
+        Some(IpFamily::V6) => {
+            builder = builder.local_address(Some(IpAddr::V6(Ipv6Addr::UNSPECIFIED)));
+        }
+        None => {}
+    }
+    builder.build().context("failed to build HTTP client")
+}
+
+pub fn retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    let val = headers.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
+    if let Ok(secs) = val.parse::<u64>() {
+        return Some(secs.min(300) * 1000);
+    }
+    if let Some(target_epoch) = http_date_to_epoch(val) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let diff = (target_epoch - now).clamp(0, 300) as u64;
+        return Some(diff * 1000);
+    }
+    None
+}
+
+/// Parse an HTTP-date (`Sun, 06 Nov 1994 08:49:37 GMT`) into Unix epoch seconds.
+pub fn http_date_to_epoch(raw: &str) -> Option<i64> {
+    let parts: Vec<&str> = raw.split_whitespace().collect();
+    // Expect `[DayName,] DD Mon YYYY HH:MM:SS GMT`
+    let slice = if parts.first()?.ends_with(',') && parts.len() >= 6 {
+        &parts[1..]
+    } else if parts.len() >= 5 {
+        &parts[..]
+    } else {
+        return None;
+    };
+    let day: u32 = slice.first()?.parse().ok()?;
+    let month: u32 = match slice.get(1)?.to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let year: i32 = slice.get(2)?.parse().ok()?;
+    let hms: Vec<&str> = slice.get(3)?.split(':').collect();
+    if hms.len() != 3 {
+        return None;
+    }
+    let hour: i64 = hms[0].parse().ok()?;
+    let minute: i64 = hms[1].parse().ok()?;
+    let second: i64 = hms[2].parse().ok()?;
+    Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
+}
+
+fn tracked_from_loaded(cookie: &LoadedCookie) -> TrackedCookie {
+    TrackedCookie {
+        domain: cookie.domain.clone(),
+        path: cookie.path.clone(),
+        secure: cookie.secure,
+        expires: 0,
+        name: cookie.name.clone(),
+        value: cookie.value.clone(),
+    }
+}
+
+fn parse_set_cookie_tracked(url: &Url, header: &str) -> Option<TrackedCookie> {
+    let mut parts = header.split(';');
+    let (name, value) = parts.next()?.trim().split_once('=')?;
+    let mut domain = url.host_str()?.to_ascii_lowercase();
+    let mut path = "/".to_string();
+    let mut secure = false;
+    for attr in parts {
+        let attr = attr.trim();
+        if let Some((k, v)) = attr.split_once('=') {
+            if k.eq_ignore_ascii_case("domain") && !v.trim().is_empty() {
+                domain = v.trim().to_string();
+            } else if k.eq_ignore_ascii_case("path") && !v.trim().is_empty() {
+                path = v.trim().to_string();
+            }
+        } else if attr.eq_ignore_ascii_case("secure") {
+            secure = true;
+        }
+    }
+    Some(TrackedCookie {
+        domain,
+        path,
+        secure,
+        expires: 0,
+        name: name.trim().to_string(),
+        value: value.trim().to_string(),
+    })
+}
+
 /// Load cookies from a Netscape `cookies.txt` file into the shared jar.
-fn load_netscape_cookies(path: &Path, jar: &Jar) -> Result<()> {
+fn load_netscape_cookies(path: &Path, jar: &Jar) -> Result<Vec<TrackedCookie>> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("failed to read cookies file {}", path.display()))?;
+    let mut tracked = Vec::new();
     for raw_line in text.lines() {
         let line = raw_line.trim();
         if line.is_empty() {
@@ -415,9 +727,11 @@ fn load_netscape_cookies(path: &Path, jar: &Jar) -> Result<()> {
         if parts.len() < 7 {
             continue;
         }
-        let domain = parts[0].trim_start_matches('.');
+        let raw_domain = parts[0];
+        let domain = raw_domain.trim_start_matches('.');
         let cookie_path = parts[2];
         let secure = parts[3].eq_ignore_ascii_case("TRUE");
+        let expires: u64 = parts[4].parse().unwrap_or(0);
         let name = parts[5];
         let value = parts[6..].join("\t");
         let scheme = if secure { "https" } else { "http" };
@@ -429,6 +743,54 @@ fn load_netscape_cookies(path: &Path, jar: &Jar) -> Result<()> {
             cookie.push_str("; Secure");
         }
         jar.add_cookie_str(&cookie, &url);
+        tracked.push(TrackedCookie {
+            domain: raw_domain.to_string(),
+            path: cookie_path.to_string(),
+            secure,
+            expires,
+            name: name.to_string(),
+            value,
+        });
     }
-    Ok(())
+    Ok(tracked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_http_dates() {
+        assert_eq!(
+            http_date_to_epoch("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        assert_eq!(
+            http_date_to_epoch("Thu, 01 Jan 1970 00:00:00 GMT"),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn builds_and_exports_cookies() {
+        let client = Client::with_options(HttpOptions {
+            proxy: Some("http://127.0.0.1:8888".into()),
+            timeout_secs: 15.0,
+            verify_tls: false,
+            ip_family: Some(IpFamily::V4),
+            ..Default::default()
+        })
+        .unwrap();
+        client.set_cookie("https://example.com/", "sid=abc123; Path=/; Secure");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ald-cookies-export-{nanos}.txt"));
+        let count = client.export_netscape_cookies(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(count, 1);
+        assert!(text.contains("example.com\tFALSE\t/\tTRUE\t0\tsid\tabc123"));
+    }
 }

@@ -1,11 +1,14 @@
 pub mod app;
 pub mod archive;
 pub mod browser_cookies;
+pub mod cache;
 pub mod cli;
 pub mod config;
 pub mod downloader;
 pub mod extractor;
+pub mod filter;
 pub mod http;
 pub mod oauth;
+pub mod path_utils;
 pub mod postprocess;
 pub mod template;
