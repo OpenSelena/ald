@@ -90,7 +90,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 
 fn attr_value_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?:src|data-src|href)\s*=\s*"([^"]+)"'#).unwrap())
+    RE.get_or_init(|| Regex::new("(?:src|data-src|href)\\s*=\\s*\"([^\"]+)\"").unwrap())
 }
 
 fn host_root(inst: &Instance) -> String {
