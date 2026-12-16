@@ -159,14 +159,9 @@ fn graphql_features() -> String {
 }
 
 fn extract_query_id_from(text: &str, operation: &str) -> Option<String> {
-    let normalized = text.replace("\\\"", "\"");
-    let patterns = [
-        format!("queryId:\""),
-        format!("operationName:\"{operation}\""),
-    ];
-    let _ = &patterns;
+    let normalized = text.replace("\\\"", "\"").replace("\\u002F", "/");
     let direct = regex::Regex::new(&format!(
-        r#"queryId:"([^"]+)",operationName:"{operation}""#
+        r#"queryId"\s*:\s*"([^"]+)"[^}}]*?operationName"\s*:\s*"{operation}""#
     ))
     .ok()
     .and_then(|re| re.captures(&normalized).map(|c| c[1].to_string()));
@@ -174,7 +169,7 @@ fn extract_query_id_from(text: &str, operation: &str) -> Option<String> {
         return direct;
     }
     let reversed = regex::Regex::new(&format!(
-        r#"operationName:"{operation}",queryId:"([^"]+)""#
+        r#"operationName"\s*:\s*"{operation}"[^}}]*?queryId"\s*:\s*"([^"]+)""#
     ))
     .ok()?;
     reversed.captures(&normalized).map(|c| c[1].to_string())
