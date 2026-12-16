@@ -28,7 +28,7 @@ impl Extractor for DirectlinkExtractor {
         if !matches!(url.scheme(), "http" | "https") {
             return false;
         }
-        let Some(segment) = url.path_segments().and_then(|s| s.next_back()) else {
+        let Some(segment) = url.path_segments().and_then(|mut s| s.next_back()) else {
             return false;
         };
         let Some((_, ext)) = segment.rsplit_once('.') else {
