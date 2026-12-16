@@ -9,6 +9,7 @@ use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem
 
 enum Mode {
     Post { user: String, id: String },
+    User { user: String },
 }
 
 pub struct TiktokExtractor;
@@ -35,6 +36,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 id: (*id).to_string(),
             })
         }
+        [user] if user.starts_with('@') && user.len() > 1 => Some(Mode::User {
+            user: user.trim_start_matches('@').to_string(),
+        }),
         _ => None,
     }
 }
@@ -60,8 +64,14 @@ fn unescape_json(value: &str) -> String {
 
 fn extract_media(html: &str) -> Vec<String> {
     let mut urls = Vec::new();
-    if let Some(cap) = play_addr_re().captures(html) {
-        urls.push(unescape_json(&cap[1]));
+    let mut seen_play = std::collections::HashSet::new();
+    for cap in play_addr_re().captures_iter(html) {
+        let url = unescape_json(&cap[1]);
+        if seen_play.insert(url.clone()) {
+            urls.push(url);
+        }
+    }
+    if !urls.is_empty() {
         return urls;
     }
     let mut seen = std::collections::HashSet::new();
@@ -92,9 +102,16 @@ impl Extractor for TiktokExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let Mode::Post { user, id } =
-            parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported tiktok URL"))?;
-        let page_url = url.to_string();
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported tiktok URL"))?;
+        let (user, id) = match &mode {
+            Mode::User { user } => (user.clone(), String::new()),
+            Mode::Post { user, id } => (user.clone(), id.clone()),
+        };
+        let page_url = if matches!(mode, Mode::User { .. }) {
+            format!("https://www.tiktok.com/@{user}")
+        } else {
+            url.to_string()
+        };
         let html = ctx.client.get_text(&page_url, &[]).await?;
         let urls = extract_media(&html);
         let mut items = Vec::new();
@@ -110,7 +127,10 @@ impl Extractor for TiktokExtractor {
                 .unwrap_or_else(|| id.clone());
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "tiktok".into());
-            fields.insert("id".into(), id.clone());
+            fields.insert(
+                "id".into(),
+                if id.is_empty() { stem.clone() } else { id.clone() },
+            );
             fields.insert("user".into(), user.clone());
             fields.insert("username".into(), user.clone());
             fields.insert("num".into(), (index + 1).to_string());

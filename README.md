@@ -7,7 +7,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 
 | Area | State |
 |---|---|
-| CLI | `-d`, `-D`, `-f`, `-c`, `-i`, `-s`, `-j`, `--download-archive`, `-C`, `--no-part`, `--force`, `--write-metadata`, `--zip`, `--cbz`, `--list-extractors` |
+| CLI | `-d`, `-D`, `-f`, `-c`, `-i`, `-o`, `-s`, `-j`, `--download-archive`, `-C`, `--cookies-from-browser`, `--no-part`, `--force`, `--write-metadata`, `--zip`, `--cbz`, `--list-extractors` |
 | Config | JSON (`~/.config/ald/config.json`, `-c FILE`) with `extractor.<category>.*` / `extractor.base.*`, plus a `postprocessors` array |
 | Template engine | `{field}`, `{field:>03}` width/alignment/fill, `{field[start:end]}` (incl. negative indexes), `{field!l/!u/!c/!t/!r}` conversions, `{field:%Y-%m-%d}` dates, `{{`/`}}` |
 | HTTP | reqwest + rustls, cookies.txt loading, retries |
@@ -42,9 +42,9 @@ Supported sites so far:
 - `misskey`: user notes and single notes (Misskey instances)
 - `mastodon`: user statuses, tags, single statuses (Mastodon instances)
 - `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters
-- `twitter`: single tweets via the syndication API (original media / best video variant)
-- `instagram`: single posts/reels via embed pages
-- `tiktok`: single video/photo posts from page data
+- `twitter`: single tweets via the syndication API (original media / best video variant); user/search first-page media scrape
+- `instagram`: single posts/reels via embed pages; profiles queue embedded post shortcodes
+- `tiktok`: single video/photo posts and user pages from page data
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
 - `ytdl`: YouTube/Vimeo/Twitch/Dailymotion videos downloaded through `yt-dlp`
 - `directlink`: direct image/video/archive links
@@ -87,6 +87,24 @@ ald -D '{category}/{id}' -f '{id}_{num}.{extension}' 'https://safebooru.org/inde
   }
 }
 ```
+
+## Browser cookies
+
+Use `--cookies-from-browser` to load cookies straight from an installed
+browser profile instead of exporting a `cookies.txt` file by hand:
+
+```sh
+ald --cookies-from-browser https://www.instagram.com/<user>/
+ald --cookies-from-browser chrome https://x.com/<user>
+ald --cookies-from-browser firefox:<profile-dir> <url>
+```
+
+Supported on Linux: Chrome, Chromium, Brave, Edge, Vivaldi, Opera
+(AES-128-GCM `v10` decryption; key derived from the OS keyring password via
+`secret-tool` when available, otherwise Chrome's `peanuts` fallback) and
+Firefox-family browsers (Firefox, Zen, LibreWolf) via a locked-database-safe
+copy of `cookies.sqlite`. Omit the value (`--cookies-from-browser`) to
+auto-detect the first installed browser.
 
 ## Development
 

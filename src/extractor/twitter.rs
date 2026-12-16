@@ -8,6 +8,8 @@ use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem
 
 enum Mode {
     Status { username: String, id: String },
+    User { username: String },
+    Search { query: String },
 }
 
 pub struct TwitterExtractor;
@@ -40,8 +42,87 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             username: String::new(),
             id: (*id).to_string(),
         }),
+        ["search"] => Some(Mode::Search {
+            query: url
+                .query_pairs()
+                .find(|(k, _)| k == "q")
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default(),
+        }),
+        [user]
+            if !matches!(
+                *user,
+                "home" | "explore" | "notifications" | "messages" | "bookmarks" | "i"
+                    | "search" | "settings"
+            ) =>
+        {
+            Some(Mode::User { username: (*user).to_string() })
+        }
         _ => None,
     }
+}
+
+fn photo_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"https://pbs\.twimg\.com/media/[A-Za-z0-9_\-]+"#).unwrap())
+}
+
+fn video_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"https://video\.twimg\.com/[^"'\s]+\.mp4"#).unwrap())
+}
+
+/// Scrape media URLs from a timeline/search page's initial embedded data.
+/// This covers the first page of results; full pagination requires the
+/// GraphQL API (not implemented).
+async fn scrape_timeline(ctx: &Ctx<'_>, page_url: &str, user_label: &str) -> Vec<MediaItem> {
+    let Ok(html) = ctx.client.get_text(page_url, &[]).await else {
+        return Vec::new();
+    };
+    let html = html.replace("\\/", "/");
+    let mut seen = std::collections::HashSet::new();
+    let mut urls: Vec<String> = Vec::new();
+    for cap in photo_re().captures_iter(&html) {
+        let url = format!("{}?name=orig", &cap[0]);
+        if seen.insert(url.clone()) {
+            urls.push(url);
+        }
+    }
+    for cap in video_re().captures_iter(&html) {
+        let url = cap[0].split('?').next().unwrap_or(&cap[0]).to_string();
+        if seen.insert(url.clone()) {
+            urls.push(url);
+        }
+    }
+    let mut items = Vec::new();
+    for (index, media_url) in urls.iter().take(500).enumerate() {
+        let stem = media_url
+            .split('?')
+            .next()
+            .unwrap_or(media_url)
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| format!("media{}", index + 1));
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "twitter".into());
+        fields.insert("id".into(), stem.clone());
+        fields.insert("user".into(), user_label.to_string());
+        fields.insert("username".into(), user_label.to_string());
+        fields.insert("num".into(), (index + 1).to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(media_url).unwrap_or_else(|| "jpg".into()),
+        );
+        items.push(MediaItem {
+            url: media_url.clone(),
+            fields,
+            referer: Some(page_url.to_string()),
+        });
+    }
+    items
 }
 
 fn media_urls(tweet: &Value) -> Vec<String> {
@@ -102,8 +183,34 @@ impl Extractor for TwitterExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let Mode::Status { username, id } =
-            parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported twitter URL"))?;
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported twitter URL"))?;
+        match &mode {
+            Mode::User { username } => {
+                let items = scrape_timeline(
+                    ctx,
+                    &format!("https://x.com/{username}"),
+                    username,
+                )
+                .await;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Search { query } => {
+                let encoded =
+                    url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
+                let items = scrape_timeline(
+                    ctx,
+                    &format!("https://x.com/search?q={encoded}&src=typed_query"),
+                    "search",
+                )
+                .await;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Status { .. } => {}
+        }
+        let (username, id) = match mode {
+            Mode::Status { username, id } => (username, id),
+            _ => unreachable!(),
+        };
         let endpoint = format!(
             "https://cdn.syndication.twimg.com/tweet-result?id={id}&lang=en&token=ald"
         );

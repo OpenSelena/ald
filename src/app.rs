@@ -57,6 +57,7 @@ pub async fn run(args: Cli) -> Result<()> {
         config.user_agent.clone(),
         config.cookie_file.as_deref(),
         config.retries,
+        config.browser_cookies.as_deref(),
     )
     .context("failed to initialize HTTP client")?;
     let archive = match &config.archive_path {

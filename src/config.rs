@@ -11,6 +11,7 @@ pub struct RuntimeConfig {
     pub filename: Option<String>,
     pub user_agent: Option<String>,
     pub cookie_file: Option<PathBuf>,
+    pub browser_cookies: Option<String>,
     pub archive_path: Option<PathBuf>,
     pub jobs: usize,
     pub retries: u32,
@@ -50,6 +51,13 @@ impl RuntimeConfig {
             .cookies
             .clone()
             .or_else(|| str_at(&file, &["cookies"]).map(PathBuf::from));
+        let browser_cookies = match &args.cookies_from_browser {
+            Some(Some(value)) => Some(value.clone()),
+            Some(None) => Some("auto".to_string()),
+            None => str_at(&file, &["extractor", "base", "cookies-from-browser"])
+                .map(str::to_string)
+                .or_else(|| str_at(&file, &["cookies-from-browser"]).map(str::to_string)),
+        };
 
         Ok(Self {
             file,
@@ -58,6 +66,7 @@ impl RuntimeConfig {
             filename: args.filename.clone(),
             user_agent,
             cookie_file,
+            browser_cookies,
             archive_path: args.archive.clone(),
             jobs,
             retries,
@@ -180,6 +189,7 @@ mod tests {
             filename: None,
             user_agent: None,
             cookie_file: None,
+            browser_cookies: None,
             archive_path: None,
             jobs: 4,
             retries: 3,

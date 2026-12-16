@@ -17,8 +17,25 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(user_agent: Option<String>, cookie_file: Option<&Path>, retries: u32) -> Result<Self> {
+    pub fn new(
+        user_agent: Option<String>,
+        cookie_file: Option<&Path>,
+        retries: u32,
+        browser_cookies: Option<&str>,
+    ) -> Result<Self> {
         let jar = Arc::new(Jar::default());
+        if let Some(browser) = browser_cookies.filter(|b| !b.is_empty()) {
+            match crate::browser_cookies::load(browser) {
+                Ok(cookies) => {
+                    for cookie in &cookies {
+                        crate::browser_cookies::add_to_jar(&jar, cookie);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("warning: failed to load browser cookies ({browser}): {err:#}");
+                }
+            }
+        }
         if let Some(path) = cookie_file {
             load_netscape_cookies(path, &jar)?;
         }

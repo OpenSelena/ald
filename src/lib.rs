@@ -1,5 +1,6 @@
 pub mod app;
 pub mod archive;
+pub mod browser_cookies;
 pub mod cli;
 pub mod config;
 pub mod downloader;

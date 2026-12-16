@@ -7,6 +7,7 @@ use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem
 
 enum Mode {
     Post { shortcode: String },
+    User { username: String },
 }
 
 pub struct InstagramExtractor;
@@ -29,6 +30,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     match segments.as_slice() {
         ["p", code, ..] | ["reel", code, ..] | ["reels", code, ..] => {
             Some(Mode::Post { shortcode: (*code).to_string() })
+        }
+        [user] if !matches!(*user, "p" | "reel" | "reels" | "explore" | "accounts") => {
+            Some(Mode::User { username: (*user).to_string() })
         }
         _ => None,
     }
@@ -60,8 +64,35 @@ impl Extractor for InstagramExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let Mode::Post { shortcode } =
-            parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported instagram URL"))?;
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported instagram URL"))?;
+        if let Mode::User { username } = &mode {
+            // Profile pages embed the first posts' shortcodes in page data
+            // (requires a logged-in session for full results). Queue each
+            // post through the single-post extractor.
+            let html = ctx
+                .client
+                .get_text(&format!("https://www.instagram.com/{username}/"), &[])
+                .await?;
+            static SHORTCODE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+            let re = SHORTCODE_RE.get_or_init(|| {
+                regex::Regex::new(r#""shortcode"\s*:\s*"([^"]+)""#).unwrap()
+            });
+            let mut seen = std::collections::HashSet::new();
+            let mut queue = Vec::new();
+            for cap in re.captures_iter(&html) {
+                if seen.insert(cap[1].to_string()) {
+                    queue.push(format!("https://www.instagram.com/p/{}/", &cap[1]));
+                }
+                if queue.len() >= 100 {
+                    break;
+                }
+            }
+            return Ok(Extraction { items: Vec::new(), queue });
+        }
+        let shortcode = match mode {
+            Mode::Post { shortcode } => shortcode,
+            Mode::User { .. } => unreachable!(),
+        };
         let embed_url = format!("https://www.instagram.com/p/{shortcode}/embed/captioned/");
         let html = ctx.client.get_text(&embed_url, &[]).await?;
         let media_url = og_value(&html, "og:video")

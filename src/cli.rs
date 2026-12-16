@@ -68,6 +68,12 @@ pub struct Cli {
     #[arg(short = 'C', long = "cookies", value_name = "FILE")]
     pub cookies: Option<PathBuf>,
 
+    /// Load cookies from a browser profile (chrome, chromium, brave, edge,
+    /// firefox, zen, ...; `auto` detects an installed browser).
+    /// Also accepts `chrome:<profile-dir>` / `firefox:<profile-dir>`.
+    #[arg(long = "cookies-from-browser", value_name = "BROWSER", num_args = 0..=1, default_missing_value = "auto")]
+    pub cookies_from_browser: Option<Option<String>>,
+
     /// User-Agent header
     #[arg(long = "user-agent", value_name = "STRING")]
     pub user_agent: Option<String>,
