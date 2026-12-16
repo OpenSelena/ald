@@ -72,8 +72,8 @@ pub async fn download_one(
         part_path(&task.dest)
     };
 
-    if let Some(original) = task.url.strip_prefix("ytdl:") {
-        return download_ytdl(archive, task, opts, &part, original).await;
+    if let Some(original) = task.url.strip_prefix("ytdl:").map(str::to_string) {
+        return download_ytdl(archive, task, opts, &part, &original).await;
     }
 
     let mut last_error = String::new();

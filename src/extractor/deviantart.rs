@@ -32,17 +32,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     let host_user = host.strip_suffix(".deviantart.com").map(str::to_string);
-    match segments.as_slice() {
+    let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    match refs.as_slice() {
         [user, "gallery"] | [user, "gallery", ..] => Some(Mode::Gallery {
-            user: (*user).clone(),
+            user: (*user).to_string(),
         }),
         [user, slug] if host_user.is_none() => Some(Mode::Deviation {
-            user: (*user).clone(),
-            slug: (*slug).clone(),
+            user: (*user).to_string(),
+            slug: (*slug).to_string(),
         }),
         [slug] => host_user.map(|user| Mode::Deviation {
             user,
-            slug: (*slug).clone(),
+            slug: (*slug).to_string(),
         }),
         [] => host_user.map(|user| Mode::Gallery { user }),
         _ => None,
