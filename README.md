@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Wallhaven, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Civitai, Wallhaven, Unsplash, Pexels, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -70,6 +70,13 @@ Supported sites so far:
 - `subscribestar`: `.com` and `.adult` posts and infinite-scroll user timelines
 - `newgrounds`: art, audio, portal movies, user tabs/favorites, search
 - `pinterest`: pins, carousels, story pins, videos, boards, board sections, search, `pin.it` short links
+- `civitai`: images, posts, models (incl. modelVersionId), collections, tags, user galleries via tRPC (`original=true`)
+- `unsplash`: photos, user uploads/likes, collections, search via `/napi/`
+- `pexels`: photos (`__NEXT_DATA__`), collections, user media, search via `/en-us/api/v3`
+- `inkbunny`: submissions, user galleries/scraps, pools, favorites, search with guest/account `api_login.php` session
+- `tapas`: comic episodes, series pagination, creator series lists
+- `furaffinity`: submissions, galleries, folders, scraps, favorites, search (`furaffinity.net`, `fx*` mirrors)
+- `toyhouse`: user `/art` galleries, `~images` pages, CDN links, auto warning acceptance
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

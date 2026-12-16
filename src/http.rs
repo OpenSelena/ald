@@ -109,6 +109,33 @@ impl Client {
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
     }
 
+    /// POST form-urlencoded key-value pairs and return the raw response body.
+    pub async fn post_form(
+        &self,
+        url: &str,
+        form: &[(&str, &str)],
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        let mut req = self.http.post(url).form(form);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?;
+        let status = resp.status();
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        if !status.is_success() {
+            let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+            bail!("POST {url} failed with {status}: {snippet}");
+        }
+        Ok(bytes.to_vec())
+    }
+
     /// POST a JSON body and parse the JSON response.
     pub async fn post_json(
         &self,
@@ -134,6 +161,33 @@ impl Client {
             bail!("POST {url} failed with {status}: {snippet}");
         }
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
+    }
+
+    /// POST form-urlencoded key-value pairs and return the raw response body.
+    pub async fn post_form(
+        &self,
+        url: &str,
+        form: &[(&str, &str)],
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        let mut req = self.http.post(url).form(form);
+        for (name, value) in headers {
+            req = req.header(*name, *value);
+        }
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?;
+        let status = resp.status();
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        if !status.is_success() {
+            let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+            bail!("POST {url} failed with {status}: {snippet}");
+        }
+        Ok(bytes.to_vec())
     }
 
     async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {

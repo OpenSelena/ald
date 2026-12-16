@@ -4,6 +4,7 @@ pub mod bunkr;
 pub mod catbox;
 pub mod chan4;
 pub mod chevereto;
+pub mod civitai;
 pub mod comick;
 pub mod danbooru;
 pub mod deviantart;
@@ -15,12 +16,14 @@ pub mod facebook;
 pub mod fanbox;
 pub mod fansly;
 pub mod fantia;
+pub mod furaffinity;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
 pub mod gofile;
 pub mod imagehosts;
 pub mod imgur;
+pub mod inkbunny;
 pub mod instagram;
 pub mod kemono;
 pub mod lolisafe;
@@ -35,6 +38,7 @@ pub mod misskey;
 pub mod moebooru;
 pub mod newgrounds;
 pub mod patreon;
+pub mod pexels;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod pixiv;
@@ -46,10 +50,13 @@ pub mod sizebooru;
 pub mod skeb;
 pub mod subscribestar;
 pub mod szurubooru;
+pub mod tapas;
 pub mod tiktok;
+pub mod toyhouse;
 pub mod tumblr;
 pub mod twibooru;
 pub mod twitter;
+pub mod unsplash;
 pub mod wallhaven;
 pub mod webtoons;
 pub mod weebcentral;
@@ -164,6 +171,13 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(subscribestar::SubscribestarExtractor),
             Box::new(newgrounds::NewgroundsExtractor),
             Box::new(pinterest::PinterestExtractor),
+            Box::new(civitai::CivitaiExtractor),
+            Box::new(unsplash::UnsplashExtractor),
+            Box::new(pexels::PexelsExtractor),
+            Box::new(inkbunny::InkbunnyExtractor),
+            Box::new(tapas::TapasExtractor),
+            Box::new(furaffinity::FuraffinityExtractor),
+            Box::new(toyhouse::ToyhouseExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),

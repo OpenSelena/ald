@@ -1,0 +1,545 @@
+use anyhow::{anyhow, Result};
+use async_trait::async_trait;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
+use url::Url;
+
+use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+
+const ROOT: &str = "https://civitai.com";
+const IMG_CDN: &str = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA";
+
+enum Mode {
+    Image { id: u64 },
+    Post { id: u64 },
+    Model { id: u64, version_id: Option<u64> },
+    Collection { id: u64 },
+    Tag { tag: String },
+    User { user: String, kind: &'static str },
+    Listing { kind: &'static str, query: Vec<(String, String)> },
+}
+
+pub struct CivitaiExtractor;
+
+fn is_host(url: &Url) -> bool {
+    matches!(
+        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
+        Some("civitai.com") | Some("www.civitai.com")
+    )
+}
+
+fn qparam(url: &Url, key: &str) -> Option<String> {
+    url.query_pairs()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+}
+
+fn parse_mode(url: &Url) -> Option<Mode> {
+    if !is_host(url) {
+        return None;
+    }
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+    let query: Vec<(String, String)> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    match segments.as_slice() {
+        ["images", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(Mode::Image { id: id.parse().ok()? })
+        }
+        ["posts", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(Mode::Post { id: id.parse().ok()? })
+        }
+        ["models", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Model {
+            id: id.parse().ok()?,
+            version_id: qparam(url, "modelVersionId").and_then(|v| v.parse().ok()),
+        }),
+        ["collections", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(Mode::Collection { id: id.parse().ok()? })
+        }
+        ["tag", tag] => Some(Mode::Tag {
+            tag: (*tag).to_string(),
+        }),
+        ["user", user] | ["user", user, "images"] => Some(Mode::User {
+            user: (*user).to_string(),
+            kind: "images",
+        }),
+        ["user", user, "videos"] => Some(Mode::User {
+            user: (*user).to_string(),
+            kind: "videos",
+        }),
+        ["user", user, "posts"] => Some(Mode::User {
+            user: (*user).to_string(),
+            kind: "posts",
+        }),
+        ["user", user, "models"] => Some(Mode::User {
+            user: (*user).to_string(),
+            kind: "models",
+        }),
+        ["images"] => Some(Mode::Listing { kind: "images", query }),
+        ["videos"] => Some(Mode::Listing { kind: "videos", query }),
+        ["posts"] => Some(Mode::Listing { kind: "posts", query }),
+        ["models"] => Some(Mode::Listing { kind: "models", query }),
+        _ => None,
+    }
+}
+
+fn api_headers<'a>(api_key: Option<&'a str>, ts: &'a str) -> Vec<(&'a str, &'a str)> {
+    let mut h = vec![
+        ("content-type", "application/json"),
+        ("x-client-version", "5.0.1386"),
+        ("x-client-date", ts),
+        ("x-client", "web"),
+        ("x-fingerprint", "undefined"),
+    ];
+    if let Some(auth) = api_key {
+        h.push(("Authorization", auth));
+    }
+    h
+}
+
+async fn trpc_call(ctx: &Ctx<'_>, endpoint: &str, params: Value, meta: Option<Value>, auth: Option<&str>) -> Result<Value> {
+    let input = match meta {
+        Some(m) => json!({ "json": params, "meta": { "values": m } }),
+        None => json!({ "json": params }),
+    };
+    let mut url = Url::parse(&format!("{ROOT}/api/trpc/{endpoint}"))?;
+    url.query_pairs_mut().append_pair("input", &input.to_string());
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis().to_string())
+        .unwrap_or_else(|_| "0".into());
+    let resp = ctx.client.get_json(url.as_str(), &api_headers(auth, &ts)).await?;
+    Ok(resp
+        .pointer("/result/data/json")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+async fn trpc_paginate(ctx: &Ctx<'_>, endpoint: &str, mut params: Value, auth: Option<&str>) -> Result<Vec<Value>> {
+    let mut out = Vec::new();
+    let mut meta = Some(json!({ "cursor": ["undefined"] }));
+    if let Some(obj) = params.as_object_mut() {
+        obj.entry("cursor").or_insert(Value::Null);
+    }
+    for _ in 0..100 {
+        let data = trpc_call(ctx, endpoint, params.clone(), meta.take(), auth).await?;
+        if let Some(arr) = data.get("items").and_then(Value::as_array) {
+            if arr.is_empty() {
+                break;
+            }
+            out.extend(arr.iter().cloned());
+        } else {
+            break;
+        }
+        let next = data.get("nextCursor");
+        if next.is_none() || next == Some(&Value::Null) {
+            break;
+        }
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("cursor".into(), next.cloned().unwrap_or(Value::Null));
+        }
+    }
+    Ok(out)
+}
+
+fn str_val(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn image_download_url(img: &Value, img_quality: &str, vid_quality: &str) -> Option<(String, String)> {
+    let raw = img.get("url").and_then(Value::as_str)?;
+    let is_video = img.get("type").and_then(Value::as_str) == Some("video");
+    let quality = if is_video { vid_quality } else { img_quality };
+    let default_ext = if is_video { "webm" } else { "png" };
+    if raw.contains('/') {
+        let parts: Vec<&str> = raw.split('/').collect();
+        if parts.len() >= 4 {
+            let uuid = parts[parts.len() - 3].to_string();
+            let mut rebuilt = parts.clone();
+            let q_idx = rebuilt.len() - 2;
+            rebuilt[q_idx] = quality;
+            return Some((rebuilt.join("/"), uuid));
+        }
+        return Some((raw.to_string(), raw.to_string()));
+    }
+    let id = str_val(img.get("id"));
+    let name = img
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let ext = img
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .and_then(|m| m.rsplit_once('/').map(|(_, e)| e))
+                .unwrap_or(default_ext);
+            format!("{id}.{ext}")
+        });
+    Some((format!("{IMG_CDN}/{raw}/{quality}/{name}"), raw.to_string()))
+}
+
+fn push_image_item(
+    img: &Value,
+    user_hint: &str,
+    img_q: &str,
+    vid_q: &str,
+    out: &mut Vec<MediaItem>,
+) {
+    let Some((url, uuid)) = image_download_url(img, img_q, vid_q) else {
+        return;
+    };
+    let id = str_val(img.get("id"));
+    let user = img
+        .pointer("/user/username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(user_hint)
+        .to_string();
+    let is_video = img.get("type").and_then(Value::as_str) == Some("video");
+    let ext = extension_from_url(&url).unwrap_or_else(|| {
+        if is_video { "webm".into() } else { "png".into() }
+    });
+    let num = out.len() + 1;
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "civitai".into());
+    fields.insert("id".into(), if id.is_empty() { uuid.clone() } else { id.clone() });
+    fields.insert("uuid".into(), uuid);
+    fields.insert("user".into(), user.clone());
+    fields.insert("username".into(), user);
+    fields.insert("num".into(), num.to_string());
+    fields.insert("filename".into(), if id.is_empty() { format!("civitai_{num}") } else { id });
+    fields.insert("extension".into(), ext);
+    out.push(MediaItem {
+        url,
+        fields,
+        referer: Some(format!("{ROOT}/")),
+    });
+}
+
+#[async_trait]
+impl Extractor for CivitaiExtractor {
+    fn name(&self) -> &'static str {
+        "Civitai"
+    }
+
+    fn category(&self) -> &'static str {
+        "civitai"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported civitai URL"))?;
+        let auth_header = ctx
+            .config
+            .extractor_value("civitai", "api-key")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(|k| format!("Bearer {k}"));
+        let auth = auth_header.as_deref();
+        let browsing = match ctx.config.extractor_value("civitai", "nsfw").and_then(Value::as_bool) {
+            Some(false) => 1,
+            _ => 31,
+        };
+        let img_q = ctx
+            .config
+            .extractor_value("civitai", "quality")
+            .and_then(Value::as_str)
+            .unwrap_or("original=true");
+        let vid_q = ctx
+            .config
+            .extractor_value("civitai", "quality-videos")
+            .and_then(Value::as_str)
+            .unwrap_or("original=true,quality=100");
+
+        match mode {
+            Mode::Image { id } => {
+                let img = trpc_call(ctx, "image.get", json!({ "id": id }), None, auth).await?;
+                let mut items = Vec::new();
+                push_image_item(&img, "", img_q, vid_q, &mut items);
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Post { id } => {
+                let post = trpc_call(ctx, "post.get", json!({ "id": id }), None, auth).await?;
+                let username = post
+                    .pointer("/user/username")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let imgs = trpc_paginate(
+                    ctx,
+                    "image.getInfinite",
+                    json!({ "postId": id, "pending": true, "browsingLevel": browsing }),
+                    auth,
+                )
+                .await?;
+                let mut items = Vec::new();
+                for img in &imgs {
+                    push_image_item(img, &username, img_q, vid_q, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Model { id, version_id } => {
+                let model = trpc_call(ctx, "model.getById", json!({ "id": id }), None, auth).await?;
+                let username = model
+                    .pointer("/user/username")
+                    .or_else(|| model.pointer("/creator/username"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let uid = model
+                    .pointer("/user/id")
+                    .or_else(|| model.pointer("/creator/id"))
+                    .and_then(Value::as_u64);
+                let versions = model
+                    .get("modelVersions")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let selected: Vec<Value> = match version_id {
+                    Some(vid) => versions
+                        .into_iter()
+                        .filter(|v| v.get("id").and_then(Value::as_u64) == Some(vid))
+                        .collect(),
+                    None => versions,
+                };
+                let mut items = Vec::new();
+                for ver in selected {
+                    let Some(vid) = ver.get("id").and_then(Value::as_u64) else { continue };
+                    let imgs = trpc_paginate(
+                        ctx,
+                        "image.getInfinite",
+                        json!({
+                            "modelVersionId": vid,
+                            "prioritizedUserIds": uid.map(|u| vec![u]).unwrap_or_default(),
+                            "limit": 20,
+                            "pending": true,
+                            "browsingLevel": browsing,
+                        }),
+                        auth,
+                    )
+                    .await?;
+                    for img in &imgs {
+                        push_image_item(img, &username, img_q, vid_q, &mut items);
+                    }
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Collection { id } => {
+                let imgs = trpc_paginate(
+                    ctx,
+                    "image.getInfinite",
+                    json!({
+                        "collectionId": id,
+                        "browsingLevel": browsing,
+                        "include": ["cosmetics"],
+                    }),
+                    auth,
+                )
+                .await?;
+                let mut items = Vec::new();
+                for img in &imgs {
+                    push_image_item(img, "", img_q, vid_q, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::Tag { tag } => {
+                let models = trpc_paginate(
+                    ctx,
+                    "model.getAll",
+                    json!({ "tagname": tag, "browsingLevel": browsing }),
+                    auth,
+                )
+                .await?;
+                let queue = models
+                    .into_iter()
+                    .filter_map(|m| m.get("id").and_then(Value::as_u64))
+                    .map(|mid| format!("{ROOT}/models/{mid}"))
+                    .collect();
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::User { user, kind } => match kind {
+                "models" => {
+                    let models = trpc_paginate(
+                        ctx,
+                        "model.getAll",
+                        json!({ "username": user, "browsingLevel": browsing }),
+                        auth,
+                    )
+                    .await?;
+                    let queue = models
+                        .into_iter()
+                        .filter_map(|m| m.get("id").and_then(Value::as_u64))
+                        .map(|mid| format!("{ROOT}/models/{mid}"))
+                        .collect();
+                    Ok(Extraction {
+                        items: Vec::new(),
+                        queue,
+                    })
+                }
+                "posts" => {
+                    let posts = trpc_paginate(
+                        ctx,
+                        "post.getInfinite",
+                        json!({ "username": user, "browsingLevel": browsing }),
+                        auth,
+                    )
+                    .await?;
+                    let queue = posts
+                        .into_iter()
+                        .filter_map(|p| p.get("id").and_then(Value::as_u64))
+                        .map(|pid| format!("{ROOT}/posts/{pid}"))
+                        .collect();
+                    Ok(Extraction {
+                        items: Vec::new(),
+                        queue,
+                    })
+                }
+                _ => {
+                    let t = if kind == "videos" { "video" } else { "image" };
+                    let imgs = trpc_paginate(
+                        ctx,
+                        "image.getInfinite",
+                        json!({
+                            "username": user,
+                            "types": [t],
+                            "browsingLevel": browsing,
+                            "useIndex": true,
+                        }),
+                        auth,
+                    )
+                    .await?;
+                    let mut items = Vec::new();
+                    for img in &imgs {
+                        push_image_item(img, &user, img_q, vid_q, &mut items);
+                    }
+                    Ok(Extraction {
+                        items,
+                        queue: Vec::new(),
+                    })
+                }
+            },
+            Mode::Listing { kind, query } => {
+                let mut params = json!({ "browsingLevel": browsing, "useIndex": true });
+                if let Some(obj) = params.as_object_mut() {
+                    for (k, v) in query {
+                        obj.insert(k, Value::String(v));
+                    }
+                }
+                match kind {
+                    "models" => {
+                        let models = trpc_paginate(ctx, "model.getAll", params, auth).await?;
+                        let queue = models
+                            .into_iter()
+                            .filter_map(|m| m.get("id").and_then(Value::as_u64))
+                            .map(|mid| format!("{ROOT}/models/{mid}"))
+                            .collect();
+                        Ok(Extraction {
+                            items: Vec::new(),
+                            queue,
+                        })
+                    }
+                    "posts" => {
+                        let posts = trpc_paginate(ctx, "post.getInfinite", params, auth).await?;
+                        let queue = posts
+                            .into_iter()
+                            .filter_map(|p| p.get("id").and_then(Value::as_u64))
+                            .map(|pid| format!("{ROOT}/posts/{pid}"))
+                            .collect();
+                        Ok(Extraction {
+                            items: Vec::new(),
+                            queue,
+                        })
+                    }
+                    _ => {
+                        let t = if kind == "videos" { "video" } else { "image" };
+                        if let Some(obj) = params.as_object_mut() {
+                            obj.insert("types".into(), json!([t]));
+                        }
+                        let imgs = trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
+                        let mut items = Vec::new();
+                        for img in &imgs {
+                            push_image_item(img, "", img_q, vid_q, &mut items);
+                        }
+                        Ok(Extraction {
+                            items,
+                            queue: Vec::new(),
+                        })
+                    }
+                }
+            }
+        }
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{username}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{uuid}"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_civitai_urls() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/images/12345").unwrap()),
+            Some(Mode::Image { id: 12345 })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/models/99/slug?modelVersionId=101").unwrap()),
+            Some(Mode::Model { id: 99, version_id: Some(101) })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/user/alice/videos").unwrap()),
+            Some(Mode::User { user, kind: "videos" }) if user == "alice"
+        ));
+    }
+
+    #[test]
+    fn builds_original_cdn_url() {
+        let img = json!({
+            "id": 777,
+            "url": "11111111-2222-3333-4444-555555555555",
+            "mimeType": "image/jpeg"
+        });
+        let (u, uuid) = image_download_url(&img, "original=true", "original=true").unwrap();
+        assert_eq!(uuid, "11111111-2222-3333-4444-555555555555");
+        assert_eq!(u, "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/11111111-2222-3333-4444-555555555555/original=true/777.jpeg");
+    }
+}
