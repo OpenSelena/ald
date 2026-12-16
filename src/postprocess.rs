@@ -150,8 +150,12 @@ fn apply_one(
         }
         PostOp::Mtime { field } => {
             if let Some(stamp) = fields.get(field).and_then(|s| parse_iso_epoch(s)) {
-                let time = filetime::FileTime::from_unix_time(stamp, 0);
-                let _ = filetime::set_file_mtime(dest, time);
+                if stamp >= 0 {
+                    let modified =
+                        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(stamp as u64);
+                    let times = std::fs::FileTimes::new().set_modified(modified);
+                    let _ = std::fs::set_times(dest, times);
+                }
             }
             Ok(dest.to_path_buf())
         }
@@ -207,10 +211,10 @@ fn fill_path_fields(fields: &mut BTreeMap<String, String>, dest: &Path) {
         .extension()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    fields.entry("filename").or_insert(stem);
-    fields.entry("extension").or_insert(ext);
+    fields.entry("filename".to_string()).or_insert(stem);
+    fields.entry("extension".to_string()).or_insert(ext);
     fields
-        .entry("filepath")
+        .entry("filepath".to_string())
         .or_insert_with(|| dest.to_string_lossy().into_owned());
 }
 

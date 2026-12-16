@@ -221,13 +221,15 @@ impl Extractor for SzurubooruExtractor {
                 extra.insert("search_tags".into(), query.clone());
                 let mut offset = 0usize;
                 loop {
-                    let mut serializer = Serializer::new(String::new());
-                    if !query.is_empty() {
-                        serializer.append_pair("query", &query);
-                    }
-                    serializer.append_pair("offset", &offset.to_string());
-                    serializer.append_pair("limit", PER_PAGE);
-                    let endpoint = format!("{}/api/posts/?{}", inst.root, serializer.finish());
+                    let endpoint = {
+                        let mut serializer = Serializer::new(String::new());
+                        if !query.is_empty() {
+                            serializer.append_pair("query", &query);
+                        }
+                        serializer.append_pair("offset", &offset.to_string());
+                        serializer.append_pair("limit", PER_PAGE);
+                        format!("{}/api/posts/?{}", inst.root, serializer.finish())
+                    };
                     let data = ctx.client.get_json(&endpoint, &headers).await?;
                     let results: Vec<Value> = data
                         .get("results")

@@ -19,7 +19,7 @@ enum Mode {
     Random(String),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PageMode {
     Desc,
     Asc,
@@ -352,13 +352,13 @@ async fn collect_tag_posts(
             PageMode::Page => {
                 page_string = page_num.to_string();
                 pairs.push(("page", &page_string));
-                page_value = page_string;
+                page_value = page_string.clone();
             }
             PageMode::Desc | PageMode::Asc => {
                 if let Some(cursor) = &page_cursor {
                     page_string = cursor.clone();
                     pairs.push(("page", &page_string));
-                    page_value = page_string;
+                    page_value = page_string.clone();
                 } else {
                     page_value = String::new();
                 }
