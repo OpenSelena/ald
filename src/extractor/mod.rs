@@ -3,6 +3,7 @@ pub mod aryion;
 pub mod behance;
 pub mod bluesky;
 pub mod boosty;
+pub mod booth;
 pub mod bunkr;
 pub mod catbox;
 pub mod chan4;
@@ -15,6 +16,7 @@ pub mod deviantart;
 pub mod directlink;
 pub mod dynastyscans;
 pub mod e621;
+pub mod eightmuses;
 pub mod erome;
 pub mod facebook;
 pub mod fanbox;
@@ -35,14 +37,18 @@ pub mod imagefap;
 pub mod imagehosts;
 pub mod imagepond;
 pub mod imageshack;
+pub mod imgbb;
+pub mod imgbox;
 pub mod imgur;
 pub mod imhentai;
 pub mod inkbunny;
 pub mod instagram;
+pub mod itaku;
 pub mod iwara;
 pub mod kemono;
 pub mod komikcast;
 pub mod lolisafe;
+pub mod luscious;
 pub mod mangafire;
 pub mod mangafox;
 pub mod mangafreak;
@@ -59,6 +65,7 @@ pub mod misskey;
 pub mod moebooru;
 pub mod myhentaigallery;
 pub mod newgrounds;
+pub mod nozomi;
 pub mod paheal;
 pub mod patreon;
 pub mod pexels;
@@ -258,6 +265,13 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(simplyhentai::SimplyhentaiExtractor),
             Box::new(thehentaiworld::ThehentaiworldExtractor),
             Box::new(mangataro::MangataroExtractor),
+            Box::new(eightmuses::EightmusesExtractor),
+            Box::new(imgbox::ImgboxExtractor),
+            Box::new(imgbb::ImgbbExtractor),
+            Box::new(luscious::LusciousExtractor),
+            Box::new(nozomi::NozomiExtractor),
+            Box::new(booth::BoothExtractor),
+            Box::new(itaku::ItakuExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),

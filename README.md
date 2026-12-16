@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Nozomi, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, 8muses, Luscious, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, ImgBB, Imgbox, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, Booth, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Itaku, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -117,6 +117,13 @@ Supported sites so far:
 - `simplyhentai`: series/manga/tag/language listings (queued galleries) and gallery pages via `api-v3.simply-hentai.com`
 - `thehentaiworld`: tag listings and single image/video posts (incl. multi-page doujin galleries) on `thehentaiworld.com`
 - `mangataro`: manga chapter queues via signed `/auth/manga-chapters` (MD5 token) and chapters via `/auth/chapter-content` on `mangataro.org`
+- `8muses`: albums and nested subalbums via ROT47 ractive JSON decoding on `comics.8muses.com`
+- `imgbox`: galleries (`/g/<key>`) and single images (incl. `images*.imgbox.com` thumbs) on `imgbox.com`
+- `imgbb`: single images (`ibb.co`), albums, and `*.imgbb.com` profiles with `/json` AJAX pagination
+- `luscious`: albums and album searches via `members.luscious.net/graphql/nobatch` (`gif` toggle)
+- `nozomi`: posts, index/tag `.nozomi` big-endian streams, and tag intersection/exclusion search on `nozomi.la`
+- `booth`: items (`data-origin` + `.json` fallback with `adult=t`), shops, and browse listings on `*.booth.pm`
+- `itaku`: images, videos, posts, galleries, stars, bookmarks, and tag searches via `/api` on `itaku.ee`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
