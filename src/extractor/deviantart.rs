@@ -41,6 +41,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             user: (*user).to_string(),
             slug: (*slug).to_string(),
         }),
+        [user, "art", slug] => Some(Mode::Deviation {
+            user: (*user).to_string(),
+            slug: (*slug).to_string(),
+        }),
         ["art", slug] => host_user.clone().map(|user| Mode::Deviation {
             user,
             slug: (*slug).to_string(),
