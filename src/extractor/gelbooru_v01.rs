@@ -14,14 +14,16 @@ struct Instance {
     category: &'static str,
     root: &'static str,
     host: &'static str,
+    base: &'static str,
 }
 
 const INSTANCES: &[Instance] = &[
-    Instance { category: "thecollection", root: "https://the-collection.booru.org", host: "the-collection.booru.org" },
-    Instance { category: "illusioncardsbooru", root: "https://illusioncards.booru.org", host: "illusioncards.booru.org" },
-    Instance { category: "allgirlbooru", root: "https://allgirl.booru.org", host: "allgirl.booru.org" },
-    Instance { category: "drawfriends", root: "https://drawfriends.booru.org", host: "drawfriends.booru.org" },
-    Instance { category: "vidyart2", root: "https://vidyart2.booru.org", host: "vidyart2.booru.org" },
+    Instance { category: "thecollection", root: "https://the-collection.booru.org", host: "the-collection.booru.org", base: "/index.php" },
+    Instance { category: "illusioncardsbooru", root: "https://illusioncards.booru.org", host: "illusioncards.booru.org", base: "/index.php" },
+    Instance { category: "allgirlbooru", root: "https://allgirl.booru.org", host: "allgirl.booru.org", base: "/index.php" },
+    Instance { category: "drawfriends", root: "https://drawfriends.booru.org", host: "drawfriends.booru.org", base: "/index.php" },
+    Instance { category: "vidyart2", root: "https://vidyart2.booru.org", host: "vidyart2.booru.org", base: "/index.php" },
+    Instance { category: "scatbooru", root: "https://scatbooru.co.uk", host: "scatbooru.co.uk", base: "/" },
 ];
 
 enum Mode {
@@ -82,7 +84,7 @@ async fn parse_post_page(
     id: &str,
     extra: &BTreeMap<String, String>,
 ) -> Option<MediaItem> {
-    let url = format!("{}/index.php?page=post&s=view&id={id}", inst.root);
+    let url = format!("{}{}?page=post&s=view&id={id}", inst.root, inst.base);
     let page = ctx.client.get_text(&url, &[]).await.ok()?;
     let raw_file = extract_between(&page, "<img alt=\"img\" src=\"", "\"")?;
     let file_url = join_url(inst.root, raw_file);
@@ -188,7 +190,7 @@ impl Extractor for GelbooruV01Extractor {
                         .finish();
                     let page = ctx
                         .client
-                        .get_text(&format!("{}/index.php?{query}", inst.root), &[])
+                        .get_text(&format!("{}{}?{query}", inst.root, inst.base), &[])
                         .await?;
                     let ids: Vec<String> = thumb_id_re()
                         .captures_iter(&page)

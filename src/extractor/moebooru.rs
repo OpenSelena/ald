@@ -22,6 +22,7 @@ const INSTANCES: &[Instance] = &[
     Instance { category: "konachan", root: "https://konachan.com", hosts: &["konachan.com", "konachan.net"] },
     Instance { category: "sakugabooru", root: "https://www.sakugabooru.com", hosts: &["sakugabooru.com", "www.sakugabooru.com"] },
     Instance { category: "lolibooru", root: "https://lolibooru.moe", hosts: &["lolibooru.moe"] },
+    Instance { category: "3dbooru", root: "https://behoimi.org", hosts: &["behoimi.org", "www.behoimi.org"] },
 ];
 
 enum Mode {

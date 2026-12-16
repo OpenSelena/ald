@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, XenForo forums, image hosts, Realbooru, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -25,6 +25,12 @@ Supported sites so far:
 - Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
 - `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
 - `bcbnsfw`, `snootbooru`, `visuabusters`: searches and single posts
+- `3dbooru`, `scatbooru`, `realbooru`: additional booru-family sites
+- `reddit`: subreddit/user/search listings, single submissions, galleries
+- `tumblr`: blogs, tags, single posts (legacy read API)
+- `mangadex`: manga chapter queues, chapters, covers, authors
+- XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, …): threads, forums (queued), media, members
+- Image hosts: Postimg, Pixhost, Imagetwist, TurboImageHost, Imx.to, and more
 - `directlink`: direct image/video/archive links
 - `generic`: simple HTML gallery pages (OpenGraph/Twitter image fallback)
 

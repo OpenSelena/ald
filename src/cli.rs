@@ -27,6 +27,11 @@ pub struct Cli {
     #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: Option<PathBuf>,
 
+    /// Set a config option KEY=VALUE (repeatable).
+    /// A dotted KEY sets that config path; a bare KEY sets `extractor.base.KEY`.
+    #[arg(short = 'o', long = "option", value_name = "KEY=VALUE")]
+    pub options: Vec<String>,
+
     /// Base download directory
     #[arg(short = 'd', long = "destination", value_name = "DIR", default_value = ".")]
     pub destination: PathBuf,

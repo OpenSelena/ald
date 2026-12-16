@@ -5,8 +5,14 @@ pub mod e621;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
+pub mod imagehosts;
+pub mod mangadex;
 pub mod moebooru;
+pub mod realbooru;
+pub mod reddit;
 pub mod szurubooru;
+pub mod tumblr;
+pub mod xenforo;
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -68,6 +74,12 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(gelbooru_v01::GelbooruV01Extractor),
             Box::new(moebooru::MoebooruExtractor),
             Box::new(szurubooru::SzurubooruExtractor),
+            Box::new(reddit::RedditExtractor),
+            Box::new(tumblr::TumblrExtractor),
+            Box::new(mangadex::MangadexExtractor),
+            Box::new(xenforo::XenforoExtractor),
+            Box::new(imagehosts::ImagehostExtractor),
+            Box::new(realbooru::RealbooruExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(generic::GenericExtractor),
         ]

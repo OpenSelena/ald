@@ -22,7 +22,8 @@ pub struct RuntimeConfig {
 
 impl RuntimeConfig {
     pub fn from_cli(args: &Cli) -> Result<Self> {
-        let file = load_config_file(args.config.as_deref())?;
+        let mut file = load_config_file(args.config.as_deref())?;
+        apply_options(&mut file, &args.options)?;
 
         let jobs = args
             .jobs
@@ -97,6 +98,42 @@ impl RuntimeConfig {
             })
             .unwrap_or_else(|| default.to_string())
     }
+}
+
+fn apply_options(file: &mut Value, options: &[String]) -> Result<()> {
+    for option in options {
+        let Some((key, raw_value)) = option.split_once('=') else {
+            anyhow::bail!("invalid option (expected KEY=VALUE): {option}");
+        };
+        let value: Value = serde_json::from_str(raw_value)
+            .unwrap_or_else(|_| Value::String(raw_value.to_string()));
+        if key.contains('.') {
+            let parts: Vec<&str> = key.split('.').collect();
+            set_path(file, &parts, value);
+        } else {
+            set_path(file, &["extractor", "base", key], value);
+        }
+    }
+    Ok(())
+}
+
+fn set_path(root: &mut Value, parts: &[&str], value: Value) {
+    if parts.is_empty() {
+        *root = value;
+        return;
+    }
+    if !root.is_object() {
+        *root = Value::Object(Default::default());
+    }
+    let map = root.as_object_mut().unwrap();
+    if parts.len() == 1 {
+        map.insert(parts[0].to_string(), value);
+        return;
+    }
+    let entry = map
+        .entry(parts[0].to_string())
+        .or_insert_with(|| Value::Object(Default::default()));
+    set_path(entry, &parts[1..], value);
 }
 
 fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
@@ -183,5 +220,31 @@ mod tests {
         assert_eq!(cfg.directory_format("other", "from-default"), "from-config");
         let bare = config_with(json!({"extractor": {}}));
         assert_eq!(bare.directory_format("other", "from-default"), "from-default");
+    }
+
+    #[test]
+    fn applies_dash_o_options() {
+        let mut file = json!({});
+        apply_options(
+            &mut file,
+            &[
+                "filename={id}.{extension}".into(),
+                "downloader.http.retries=7".into(),
+                "extractor.bluesky.reposts=true".into(),
+                "extractor.base.directory=\"{category}\"".into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            file.pointer("/extractor/base/filename").and_then(Value::as_str),
+            Some("{id}.{extension}")
+        );
+        assert_eq!(file.pointer("/downloader/http/retries").and_then(Value::as_u64), Some(7));
+        assert_eq!(file.pointer("/extractor/bluesky/reposts").and_then(Value::as_bool), Some(true));
+        assert_eq!(
+            file.pointer("/extractor/base/directory").and_then(Value::as_str),
+            Some("{category}")
+        );
+        assert!(apply_options(&mut file, &["no-equals".into()]).is_err());
     }
 }

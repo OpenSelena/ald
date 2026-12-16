@@ -74,7 +74,13 @@ pub async fn download_one(
 
     let mut last_error = String::new();
     for attempt in 0..=opts.retries {
-        match try_once(client, &task, &part).await {
+        // Resume from an existing .part file when possible.
+        let resume_from = if opts.no_part {
+            0
+        } else {
+            tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0)
+        };
+        match try_once(client, &task, &part, resume_from).await {
             Ok(bytes) => {
                 if !opts.no_part {
                     if let Err(err) = tokio::fs::rename(&part, &task.dest).await {
@@ -110,7 +116,8 @@ pub async fn download_one(
             }
             Err(err) => {
                 last_error = format!("{err:#}");
-                let _ = tokio::fs::remove_file(&part).await;
+                // Keep the .part file so the next attempt (or a future run)
+                // can resume from it.
                 if attempt < opts.retries {
                     tokio::time::sleep(Duration::from_millis(1000 * (attempt as u64 + 1))).await;
                 }
@@ -123,10 +130,13 @@ pub async fn download_one(
     }
 }
 
-async fn try_once(client: &Client, task: &Task, part: &Path) -> Result<u64> {
+async fn try_once(client: &Client, task: &Task, part: &Path, resume_from: u64) -> Result<u64> {
     let mut req = client.raw().get(&task.url);
     if let Some(referer) = &task.referer {
         req = req.header(REFERER, referer);
+    }
+    if resume_from > 0 {
+        req = req.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
     let resp = req.send().await.with_context(|| format!("GET {}", task.url))?;
     let status = resp.status();
@@ -135,11 +145,21 @@ async fn try_once(client: &Client, task: &Task, part: &Path) -> Result<u64> {
         let snippet: String = body.chars().take(200).collect();
         anyhow::bail!("GET {} returned {status}: {snippet}", task.url);
     }
-    let mut file = tokio::fs::File::create(part)
-        .await
-        .with_context(|| format!("failed to create {}", part.display()))?;
+    // Append only when the server honored the Range request (206).
+    let append = resume_from > 0 && status == reqwest::StatusCode::PARTIAL_CONTENT;
+    let mut file = if append {
+        tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(part)
+            .await
+            .with_context(|| format!("failed to open {} for appending", part.display()))?
+    } else {
+        tokio::fs::File::create(part)
+            .await
+            .with_context(|| format!("failed to create {}", part.display()))?
+    };
     let mut stream = resp.bytes_stream();
-    let mut total = 0u64;
+    let mut total = if append { resume_from } else { 0u64 };
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.with_context(|| format!("failed reading {}", task.url))?;
         file.write_all(&chunk)
