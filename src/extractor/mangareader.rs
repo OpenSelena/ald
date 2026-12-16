@@ -56,23 +56,17 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .collect();
     match segments.as_slice() {
         ["read", manga_path, lang, ch_seg] if has_numeric_suffix(manga_path) => {
-            if let Some(ch_str) = ch_seg.strip_prefix("chapter-") {
-                Some(Mode::Chapter {
-                    manga_path: (*manga_path).to_string(),
-                    lang: (*lang).to_string(),
-                    kind: "chap".to_string(),
-                    ch_str: ch_str.to_string(),
-                })
-            } else if let Some(ch_str) = ch_seg.strip_prefix("volume-") {
-                Some(Mode::Chapter {
-                    manga_path: (*manga_path).to_string(),
-                    lang: (*lang).to_string(),
-                    kind: "vol".to_string(),
-                    ch_str: ch_str.to_string(),
-                })
+            let (kind, ch_str) = if let Some(c) = ch_seg.strip_prefix("chapter-") {
+                ("chap", c)
             } else {
-                None
-            }
+                ("vol", ch_seg.strip_prefix("volume-")?)
+            };
+            Some(Mode::Chapter {
+                manga_path: (*manga_path).to_string(),
+                lang: (*lang).to_string(),
+                kind: kind.to_string(),
+                ch_str: ch_str.to_string(),
+            })
         }
         [manga_path] if has_numeric_suffix(manga_path) => Some(Mode::Manga {
             manga_path: (*manga_path).to_string(),
