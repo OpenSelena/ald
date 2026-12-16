@@ -14,6 +14,9 @@ pub mod gelbooru_v01;
 pub mod generic;
 pub mod imagehosts;
 pub mod instagram;
+pub mod lolisafe;
+pub mod mangafire;
+pub mod mangafox;
 pub mod mangadex;
 pub mod manganelo;
 pub mod mastodon;
@@ -117,6 +120,9 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(deviantart::DeviantartExtractor),
             Box::new(patreon::PatreonExtractor),
             Box::new(facebook::FacebookExtractor),
+            Box::new(mangafire::MangafireExtractor),
+            Box::new(mangafox::MangafoxExtractor),
+            Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
             Box::new(generic::GenericExtractor),

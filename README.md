@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X (single tweets), Instagram (single posts), TikTok (single posts), DeviantArt, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, Lolisafe, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -45,6 +45,9 @@ Supported sites so far:
 - `twitter`: single tweets via the syndication API (original media / best video variant); user/search timelines paginated via GraphQL (falls back to first-page scrape)
 - `instagram`: single posts/reels via embed pages; profiles paginated via `web_profile_info` (shortcode scrape fallback)
 - `tiktok`: single video/photo posts; user pages paginated via the item_list API (page-data fallback)
+- `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
+- `mangafox` (FanFox): manga pages queue chapters; chapter reader images
+- `lolisafe`: generic Lolisafe albums (`/a/<id>`) via `/api/album/get`
 - `patreon`: single posts via OpenGraph; creator pages queue post links
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
