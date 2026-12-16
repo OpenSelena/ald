@@ -520,6 +520,5 @@ mod tests {
         let fields = chapter_fields(anchors.get("chapter-1").unwrap());
         assert_eq!(fields.get("chapter").map(String::as_str), Some("1"));
         assert_eq!(fields.get("chapter_id").map(String::as_str), Some("42"));
-        let _ = json!({});
     }
 }
