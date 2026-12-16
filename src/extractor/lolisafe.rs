@@ -18,7 +18,7 @@ fn is_lolisafe_path(url: &Url) -> bool {
         .path_segments()
         .map(|s| s.collect())
         .unwrap_or_default();
-    matches!(segments.first(), Some(&"a"))
+    matches!(segments.first(), Some(&"a") | Some(&"f") | Some(&"v") | Some(&"i"))
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {

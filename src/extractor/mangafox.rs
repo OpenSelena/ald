@@ -94,7 +94,10 @@ fn parse_chapter_pages(html: &str, root: &str) -> Vec<String> {
         let Some(end) = after.find('"') else { break };
         let candidate = &after[..end];
         let clean = candidate.split(['?', '#']).next().unwrap_or(candidate);
-        if let Some(ext) = extension_from_url(candidate) {
+        let ext = clean
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase());
+        if let Some(ext) = ext {
             if matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif") {
                 let absolute = if candidate.starts_with("http") {
                     candidate.to_string()
@@ -245,6 +248,7 @@ mod tests {
         let html = r#"<img src="https://img.example/1.jpg"><img src="/2.png"><img src="logo.gif">x<img src="https://img.example/3.webp">"#;
         let urls = parse_chapter_pages(html, "https://fanfox.net");
         assert_eq!(urls.len(), 4);
+        assert_eq!(urls[0], "https://img.example/1.jpg");
         assert_eq!(urls[1], "https://fanfox.net//2.png");
     }
 }
