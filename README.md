@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, Cyberdrop, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaHere, MangaPark, WeebCentral, Webtoons, Tapas, Lolisafe, Cyberdrop, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -83,6 +83,12 @@ Supported sites so far:
 - `rule34vault`: posts, playlists, and tag searches via `/api/v2`
 - `flickr`: photos (`flic.kr` + `staticflickr`), albums, galleries, groups, photostreams, favorites, search with auto public `site_key`
 - `behance`: galleries (`beconfig-store_state` images/videos/collections/embeds), user portfolios, and moodboard collections via `/v3/graphql`
+- `500px`: single photos (`v1/photos`), user profiles, galleries, and liked photos via GraphQL + 4096px `v1/photos` upgrade
+- `vsco`: user galleries, collections, single images/videos (`.m3u8` via `ytdl`), avatars, and spaces (`__PRELOADED_STATE__` + APIs)
+- `pillowfort`: posts and user blogs (`/json/`) with inline image extraction and configurable reblog filtering
+- `weasyl`: submissions, journals, user galleries, folders, and favorites with optional `X-Weasyl-API-Key`
+- `iwara`: images, videos (with SHA-1 `X-Version` source resolution), playlists, profiles, search, and tags on `iwara.tv` / `iwara.ai`
+- `rule34xyz`: posts, playlists, and tag searches on `rule34.xyz` / `rule34.world` via `/api/v2`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph

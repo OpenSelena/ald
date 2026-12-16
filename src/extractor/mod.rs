@@ -29,6 +29,7 @@ pub mod imagehosts;
 pub mod imgur;
 pub mod inkbunny;
 pub mod instagram;
+pub mod iwara;
 pub mod kemono;
 pub mod lolisafe;
 pub mod mangafire;
@@ -43,13 +44,16 @@ pub mod moebooru;
 pub mod newgrounds;
 pub mod patreon;
 pub mod pexels;
+pub mod pillowfort;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod pixiv;
+pub mod px500;
 pub mod realbooru;
 pub mod reddit;
 pub mod redgifs;
 pub mod rule34vault;
+pub mod rule34xyz;
 pub mod sankaku;
 pub mod sizebooru;
 pub mod skeb;
@@ -62,7 +66,9 @@ pub mod tumblr;
 pub mod twibooru;
 pub mod twitter;
 pub mod unsplash;
+pub mod vsco;
 pub mod wallhaven;
+pub mod weasyl;
 pub mod webtoons;
 pub mod weebcentral;
 pub mod wikimedia;
@@ -190,6 +196,12 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(rule34vault::Rule34vaultExtractor),
             Box::new(flickr::FlickrExtractor),
             Box::new(behance::BehanceExtractor),
+            Box::new(px500::Px500Extractor),
+            Box::new(vsco::VscoExtractor),
+            Box::new(pillowfort::PillowfortExtractor),
+            Box::new(weasyl::WeasylExtractor),
+            Box::new(iwara::IwaraExtractor),
+            Box::new(rule34xyz::Rule34xyzExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
