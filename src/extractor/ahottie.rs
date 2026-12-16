@@ -230,7 +230,7 @@ async fn paginate_albums(
     base: &str,
     params: &[(String, String)],
 ) -> Result<Vec<String>> {
-    let mut page_num = params
+    let start_page = params
         .iter()
         .find(|(k, _)| k == "page")
         .and_then(|(_, v)| v.parse::<usize>().ok())
@@ -239,7 +239,7 @@ async fn paginate_albums(
     let mut queue = Vec::new();
     let mut seen_albums = HashSet::new();
 
-    for _ in 0..MAX_PAGES {
+    for page_num in (start_page..).take(MAX_PAGES) {
         let page_url = build_listing_url(base, params, page_num);
         let page = ctx.client.get_text(&page_url, &[]).await?;
         let (albums, has_next) = parse_listing_albums(&page);
@@ -253,7 +253,6 @@ async fn paginate_albums(
         if !has_next || added == 0 {
             break;
         }
-        page_num += 1;
     }
     Ok(queue)
 }

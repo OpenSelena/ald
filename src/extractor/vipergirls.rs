@@ -71,11 +71,11 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     let thread_id = parse_thread_id(segments[1])?;
     let query = url.query().unwrap_or("");
 
-    if query.starts_with("p=") {
+    if let Some(after_p) = query.strip_prefix("p=") {
         if segments.len() != 2 {
             return None;
         }
-        let p_val = query[2..].split('&').next().unwrap_or("");
+        let p_val = after_p.split('&').next().unwrap_or("");
         if p_val.is_empty() || !p_val.chars().all(|c| c.is_ascii_digit()) {
             return None;
         }

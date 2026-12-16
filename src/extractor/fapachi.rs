@@ -139,8 +139,7 @@ impl Extractor for FapachiExtractor {
             Mode::User { user, page } => {
                 let mut queue = Vec::new();
                 let mut seen = HashSet::new();
-                let mut pnum = page;
-                for _ in 0..MAX_PAGES {
+                for pnum in (page..).take(MAX_PAGES) {
                     let page_url = format!("{ROOT}/{user}/page/{pnum}");
                     let html = ctx.client.get_text(&page_url, &[]).await?;
                     let (urls, has_next) = parse_user_page(&html);
@@ -154,7 +153,6 @@ impl Extractor for FapachiExtractor {
                     if !has_next || added == 0 {
                         break;
                     }
-                    pnum += 1;
                 }
                 Ok(Extraction {
                     items: Vec::new(),

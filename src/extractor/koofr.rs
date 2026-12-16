@@ -261,7 +261,7 @@ impl Extractor for KoofrExtractor {
                     let (_, final_url) = ctx.client.get_text_final(&short_url, &[]).await?;
                     final_url
                         .path_segments()
-                        .and_then(|s| s.filter(|p| !p.is_empty()).next_back())
+                        .and_then(|mut s| s.rfind(|p| !p.is_empty()))
                         .ok_or_else(|| anyhow!("failed to resolve k00.fr short URL: {short_url}"))?
                         .to_string()
                 }

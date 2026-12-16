@@ -77,7 +77,7 @@ fn value_as_string(val: &Value) -> String {
 
 fn extract_initials_json(html: &str) -> Result<Value> {
     let raw = between(html, "window.initials=", "</script>")
-        .trim_end_matches(|c| matches!(c, '\n' | '\r' | ';' | ' ' | '\t'));
+        .trim_end_matches(['\n', '\r', ';', ' ', '\t']);
     if raw.is_empty() {
         return Err(anyhow!("xhamster: window.initials JSON not found"));
     }

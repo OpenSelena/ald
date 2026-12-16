@@ -100,7 +100,13 @@ fn xml_element_to_map(node: roxmltree::Node<'_, '_>) -> BTreeMap<String, String>
     map
 }
 
-fn parse_posts_xml(xml: &str) -> Result<(usize, usize, Vec<BTreeMap<String, String>>)> {
+struct ParsedPostsXml {
+    offset: usize,
+    count: usize,
+    posts: Vec<BTreeMap<String, String>>,
+}
+
+fn parse_posts_xml(xml: &str) -> Result<ParsedPostsXml> {
     let doc = roxmltree::Document::parse(xml)?;
     let root = doc.root_element();
     if root.tag_name().name() != "posts" {
@@ -119,7 +125,11 @@ fn parse_posts_xml(xml: &str) -> Result<(usize, usize, Vec<BTreeMap<String, Stri
         .filter(|n| n.is_element())
         .map(xml_element_to_map)
         .collect();
-    Ok((offset, count, posts))
+    Ok(ParsedPostsXml {
+        offset,
+        count,
+        posts,
+    })
 }
 
 fn parse_single_post_xml(xml: &str) -> Result<BTreeMap<String, String>> {
@@ -299,13 +309,17 @@ impl Extractor for AgnphExtractor {
                     .find(|(k, _)| k == "page")
                     .and_then(|(_, v)| v.parse::<usize>().ok())
                     .unwrap_or(1);
-                let mut page = PAGE_START + initial_page.saturating_sub(1);
+                let start_page = PAGE_START + initial_page.saturating_sub(1);
                 let mut seen_ids = HashSet::new();
 
-                for _ in 0..MAX_PAGES {
+                for page in (start_page..).take(MAX_PAGES) {
                     let api_url = build_list_url(&params, page);
                     let xml = ctx.client.get_text(&api_url, &[]).await?;
-                    let (offset, total_count, posts) = parse_posts_xml(&xml)?;
+                    let ParsedPostsXml {
+                        offset,
+                        count: total_count,
+                        posts,
+                    } = parse_posts_xml(&xml)?;
                     let batch_len = posts.len();
                     let mut added = 0usize;
 
@@ -334,7 +348,6 @@ impl Extractor for AgnphExtractor {
                     {
                         break;
                     }
-                    page += 1;
                 }
             }
         }
@@ -380,7 +393,11 @@ mod tests {
                 <has_children>true</has_children>
             </post>
         </posts>"#;
-        let (offset, count, posts) = parse_posts_xml(xml).unwrap();
+        let ParsedPostsXml {
+            offset,
+            count,
+            posts,
+        } = parse_posts_xml(xml).unwrap();
         assert_eq!(offset, 0);
         assert_eq!(count, 2);
         assert_eq!(posts.len(), 1);

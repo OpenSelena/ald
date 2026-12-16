@@ -750,14 +750,14 @@ impl Extractor for SexcomExtractor {
                 media_type.as_str()
             };
 
-            let mut page = params
+            let start_page = params
                 .get("page")
                 .and_then(|s| s.parse::<usize>().ok())
                 .unwrap_or(1);
             let mut seen_ids = HashSet::new();
             let mut items = Vec::new();
 
-            for _ in 0..500 {
+            for page in (start_page..).take(500) {
                 let api_url = build_search_api_url(endpoint_type, &params, page);
                 let data = ctx.client.get_json(&api_url, &[]).await?;
                 let (batch, any_new) =
@@ -770,7 +770,6 @@ impl Extractor for SexcomExtractor {
                 if !any_new || page >= total_pages {
                     break;
                 }
-                page += 1;
             }
 
             return Ok(Extraction {

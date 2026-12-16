@@ -85,14 +85,12 @@ fn parse_post(post: &Value, hashtag: Option<&str>) -> Option<MediaItem> {
     {
         let ext = extension_from_url(orig).unwrap_or_else(|| "mp4".to_string());
         (orig.to_string(), ext, false)
-    } else if let Some(stream) = post
-        .get("videoStreamUrl")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
-        (format!("ytdl:{stream}"), "mp4".to_string(), true)
     } else {
-        return None;
+        let stream = post
+            .get("videoStreamUrl")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?;
+        (format!("ytdl:{stream}"), "mp4".to_string(), true)
     };
 
     let label = post
