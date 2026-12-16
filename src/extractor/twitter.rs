@@ -181,12 +181,7 @@ async fn find_query_id(ctx: &Ctx<'_>, html: &str, operation: &str) -> Option<Str
     }
     static SRC_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = SRC_RE.get_or_init(|| regex::Regex::new(r#"src="([^"]+\.js)""#).unwrap());
-    let mut tried = 0usize;
-    for cap in re.captures_iter(html) {
-        if tried >= 8 {
-            break;
-        }
-        tried += 1;
+    for cap in re.captures_iter(html).take(8) {
         let src = &cap[1];
         let absolute = if let Some(rest) = src.strip_prefix("//") {
             format!("https://{rest}")
@@ -204,7 +199,7 @@ async fn find_query_id(ctx: &Ctx<'_>, html: &str, operation: &str) -> Option<Str
     None
 }
 
-fn unwrap_tweet<'a>(result: &'a Value) -> &'a Value {
+fn unwrap_tweet(result: &Value) -> &Value {
     result.get("tweet").unwrap_or(result)
 }
 
