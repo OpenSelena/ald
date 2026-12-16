@@ -15,7 +15,6 @@ enum Mode {
         thread: String,
     },
     Board {
-        site: &'static str,
         root: String,
         board: String,
     },
@@ -53,7 +52,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             }
         }
         [board] if !board.is_empty() => Some(Mode::Board {
-            site,
             root,
             board: (*board).to_string(),
         }),
@@ -64,7 +62,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                     || tail.strip_suffix(".html").unwrap_or(tail).chars().all(|c| c.is_ascii_digit())) =>
         {
             Some(Mode::Board {
-                site,
                 root,
                 board: (*board).to_string(),
             })
@@ -181,7 +178,7 @@ impl Extractor for VichanExtractor {
                     queue: Vec::new(),
                 })
             }
-            Mode::Board { root, board, .. } => {
+            Mode::Board { root, board } => {
                 let api_url = format!("{root}/{board}/threads.json");
                 let resp = ctx.client.get_json(&api_url, &[]).await?;
                 let mut queue = Vec::new();

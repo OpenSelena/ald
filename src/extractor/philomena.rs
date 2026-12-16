@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
@@ -13,7 +13,6 @@ enum Mode {
     Post {
         site: &'static str,
         root: &'static str,
-        default_filter: &'static str,
         id: String,
     },
     Search {
@@ -69,7 +68,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             Some(Mode::Post {
                 site,
                 root,
-                default_filter,
                 id: (*id).to_string(),
             })
         }
@@ -247,12 +245,7 @@ impl Extractor for PhilomenaExtractor {
             .unwrap_or(true);
 
         let items = match mode {
-            Mode::Post {
-                site,
-                root,
-                default_filter: _,
-                id,
-            } => {
+            Mode::Post { site, root, id } => {
                 let api_key = opt_str(ctx, site, "api-key");
                 let api_url = match api_key {
                     Some(k) => format!("{root}/api/v1/json/images/{id}?key={k}"),

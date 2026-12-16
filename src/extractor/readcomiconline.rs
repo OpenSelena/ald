@@ -2,7 +2,6 @@ use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -29,7 +28,6 @@ enum Mode {
     Listing {
         root: String,
         path: String,
-        tag_name: String,
     },
 }
 
@@ -73,7 +71,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             Some(Mode::Listing {
                 root,
                 path: format!("/{kind}/{name}"),
-                tag_name: percent_decode_str(name).decode_utf8_lossy().into_owned(),
             })
         }
         _ => None,
@@ -270,7 +267,7 @@ impl Extractor for ReadcomiconlineExtractor {
                     queue: parse_comic_issues(&html, &root),
                 })
             }
-            Mode::Listing { root, path, .. } => {
+            Mode::Listing { root, path } => {
                 let domain = root.trim_start_matches("https://");
                 ctx.client
                     .set_cookie(&root, &format!("list-view=list; Domain={domain}; Path=/"));
@@ -333,7 +330,7 @@ mod tests {
             "B".repeat(17),
             &b64[18..n - 2]
         );
-        let obf = format!("{s1_prefix}{}=s0", format!("{}{}", "C".repeat(9), &b64[n - 2..]));
+        let obf = format!("{s1_prefix}{}{}=s0", "C".repeat(9), &b64[n - 2..]);
         let decoded = decode_baeu(&obf, "https://img.cdn").unwrap();
         assert_eq!(decoded, "https://img.cdn/1234567890123/img/page.jpg=s0");
     }
