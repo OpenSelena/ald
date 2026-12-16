@@ -58,6 +58,21 @@ impl Client {
         &self.http
     }
 
+    /// Look up a cookie value from the jar (e.g. X's `ct0` CSRF cookie).
+    pub fn cookie_value(&self, domain_url: &str, name: &str) -> Option<String> {
+        let url = Url::parse(domain_url).ok()?;
+        let header = self.jar.cookies(&url)?.to_str().ok()?.to_string();
+        for part in header.split(';') {
+            let part = part.trim();
+            if let Some((key, value)) = part.split_once('=') {
+                if key.trim() == name {
+                    return Some(value.trim().to_string());
+                }
+            }
+        }
+        None
+    }
+
     pub async fn get_bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
         let resp = self.get_response(url, headers).await?;
         let bytes = resp

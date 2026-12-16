@@ -223,7 +223,38 @@ impl Extractor for PixivExtractor {
                 let page_url = format!("{ROOT}/artworks/{id}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
                 if let Some(data) = extract_preload(&html) {
-                    items.extend(artwork_items(&data, &id));
+                    let mut found = artwork_items(&data, &id);
+                    for item in found.iter_mut() {
+                        let is_zip = item
+                            .fields
+                            .get("extension")
+                            .map(|e| e == "zip")
+                            .unwrap_or(false);
+                        if is_zip {
+                            let meta_url =
+                                format!("https://www.pixiv.net/ajax/illust/{id}/ugoira_meta");
+                            if let Ok(meta) = ctx.client.get_json(&meta_url, &[]).await {
+                                if let Some(frames) =
+                                    meta.pointer("/body/frames").and_then(Value::as_array)
+                                {
+                                    let spec = frames
+                                        .iter()
+                                        .filter_map(|frame| {
+                                            let file = frame.get("file")?.as_str()?;
+                                            let delay = frame.get("delay")?.as_u64()?;
+                                            Some(format!("{file}:{delay}"))
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(",");
+                                    if !spec.is_empty() {
+                                        item.fields.insert("ugoira_frames".into(), spec);
+                                        item.fields.insert("ugoira".into(), "true".into());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    items.extend(found);
                 }
             }
             Mode::User { id } => {

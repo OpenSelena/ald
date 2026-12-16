@@ -8,6 +8,7 @@ pub mod deviantart;
 pub mod directlink;
 pub mod dynastyscans;
 pub mod e621;
+pub mod facebook;
 pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
@@ -18,6 +19,7 @@ pub mod manganelo;
 pub mod mastodon;
 pub mod misskey;
 pub mod moebooru;
+pub mod patreon;
 pub mod pixiv;
 pub mod realbooru;
 pub mod reddit;
@@ -113,6 +115,8 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(instagram::InstagramExtractor),
             Box::new(tiktok::TiktokExtractor),
             Box::new(deviantart::DeviantartExtractor),
+            Box::new(patreon::PatreonExtractor),
+            Box::new(facebook::FacebookExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
             Box::new(generic::GenericExtractor),

@@ -448,32 +448,124 @@ fn find_chromium_profile(user_data: &Path) -> Option<PathBuf> {
     chromium_profiles(user_data, None).into_iter().next()
 }
 
-fn secret_tool_passwords() -> Vec<String> {
+fn keychain_passwords() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for (attr, value) in [
-        ("service", "Chrome Safe Storage"),
-        ("service", "Chromium Safe Storage"),
-        ("service", "Brave Safe Storage"),
-        ("service", "Microsoft Edge Safe Storage"),
-        ("service", "Vivaldi Safe Storage"),
-        ("service", "Opera Safe Storage"),
-        ("service", "Helium Safe Storage"),
-        ("service", "Arc Safe Storage"),
-    ] {
-        if let Ok(output) = std::process::Command::new("secret-tool")
-            .args(["lookup", attr, value])
-            .output()
-        {
-            if output.status.success() {
-                let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !text.is_empty() && !out.contains(&text) {
-                    out.push(text);
+    #[cfg(target_os = "linux")]
+    {
+        for (attr, value) in [
+            ("service", "Chrome Safe Storage"),
+            ("service", "Chromium Safe Storage"),
+            ("service", "Brave Safe Storage"),
+            ("service", "Microsoft Edge Safe Storage"),
+            ("service", "Vivaldi Safe Storage"),
+            ("service", "Opera Safe Storage"),
+            ("service", "Helium Safe Storage"),
+            ("service", "Arc Safe Storage"),
+        ] {
+            if let Ok(output) = std::process::Command::new("secret-tool")
+                .args(["lookup", attr, value])
+                .output()
+            {
+                if output.status.success() {
+                    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    if !text.is_empty() && !out.contains(&text) {
+                        out.push(text);
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for service in [
+            "Chrome Safe Storage",
+            "Chromium Safe Storage",
+            "Brave Safe Storage",
+            "Microsoft Edge Safe Storage",
+            "Vivaldi Safe Storage",
+            "Opera Safe Storage",
+            "Helium Safe Storage",
+            "Arc Safe Storage",
+        ] {
+            if let Ok(output) = std::process::Command::new("security")
+                .args(["find-generic-password", "-s", service, "-w"])
+                .output()
+            {
+                if output.status.success() {
+                    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                    if !text.is_empty() && !out.contains(&text) {
+                        out.push(text);
+                    }
                 }
             }
         }
     }
     out.push("peanuts".to_string());
     out
+}
+
+#[cfg(windows)]
+fn windows_chromium_key(user_data: &Path) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let text = std::fs::read_to_string(user_data.join("Local State")).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let encoded = json.pointer("/os_crypt/encrypted_key")?.as_str()?;
+    let decoded = base64::engine::general_purpose::STANDARD.decode(encoded).ok()?;
+    let payload = decoded.strip_prefix(b"DPAPI")?;
+    dpapi_decrypt(payload)
+}
+
+#[cfg(not(windows))]
+fn windows_chromium_key(_user_data: &Path) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(windows)]
+fn dpapi_decrypt(data: &[u8]) -> Option<Vec<u8>> {
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+    extern "system" {
+        fn CryptUnprotectData(
+            p_data_in: *const DataBlob,
+            p_sz_provider: *const u16,
+            p_data_entropy: *const DataBlob,
+            dw_flags: u32,
+            p_prompt_str: *const std::ffi::c_void,
+            p_data_out: *mut DataBlob,
+        ) -> i32;
+        fn LocalFree(mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+    }
+    let input = DataBlob {
+        cb_data: data.len() as u32,
+        pb_data: data.as_ptr() as *mut u8,
+    };
+    let mut output = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        CryptUnprotectData(
+            &input,
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            &mut output,
+        )
+    };
+    if ok == 0 || output.pb_data.is_null() {
+        return None;
+    }
+    let result = unsafe {
+        std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec()
+    };
+    unsafe {
+        LocalFree(output.pb_data as *mut std::ffi::c_void);
+    }
+    Some(result)
 }
 
 fn derive_key(password: &str) -> [u8; 16] {
@@ -486,34 +578,40 @@ fn derive_key(password: &str) -> [u8; 16] {
 fn decrypt_chromium_value(
     encrypted: &[u8],
     host_key: &str,
-    keys: &[[u8; 16]],
+    keys: &[Vec<u8>],
 ) -> Option<String> {
     use aes_gcm::aead::{Aead, KeyInit};
-    use aes_gcm::Aes128Gcm;
+    use aes_gcm::{Aes128Gcm, Aes256Gcm};
     if encrypted.len() < 15 || &encrypted[..3] != b"v10" {
         return None;
     }
     use aes_gcm::aead::generic_array::GenericArray;
     let ciphertext = &encrypted[15..];
+    let nonce = GenericArray::from_slice(&encrypted[3..15]);
     for key in keys {
-        if let Ok(cipher) = Aes128Gcm::new_from_slice(key) {
-            if let Ok(mut plain) =
-                cipher.decrypt(GenericArray::from_slice(&encrypted[3..15]), ciphertext)
-            {
-                let mut hasher = Sha256::new();
-                hasher.update(host_key.as_bytes());
-                let host_hash = hasher.finalize();
-                if plain.len() > 32 && plain[..32] == host_hash[..] {
-                    plain.drain(..32);
-                }
-                return Some(String::from_utf8_lossy(&plain).into_owned());
+        let plain_result = match key.len() {
+            16 => Aes128Gcm::new_from_slice(key)
+                .ok()
+                .and_then(|cipher| cipher.decrypt(nonce, ciphertext).ok()),
+            32 => Aes256Gcm::new_from_slice(key)
+                .ok()
+                .and_then(|cipher| cipher.decrypt(nonce, ciphertext).ok()),
+            _ => None,
+        };
+        if let Some(mut plain) = plain_result {
+            let mut hasher = Sha256::new();
+            hasher.update(host_key.as_bytes());
+            let host_hash = hasher.finalize();
+            if plain.len() > 32 && plain[..32] == host_hash[..] {
+                plain.drain(..32);
             }
+            return Some(String::from_utf8_lossy(&plain).into_owned());
         }
     }
     None
 }
 
-fn load_chromium_profile(profile: &Path, keys: &[[u8; 16]]) -> Result<Vec<LoadedCookie>> {
+fn load_chromium_profile(profile: &Path, keys: &[Vec<u8>]) -> Result<Vec<LoadedCookie>> {
     let db_src = profile.join("Cookies");
     let db = temp_copy(&db_src, ".sqlite")?;
     let result = (|| -> Result<Vec<LoadedCookie>> {
@@ -562,8 +660,11 @@ fn load_chromium(user_data: &Path, selector: Option<&str>) -> Result<Vec<LoadedC
             user_data.display()
         );
     }
-    let passwords = secret_tool_passwords();
-    let keys: Vec<[u8; 16]> = passwords.iter().map(|p| derive_key(p)).collect();
+    let passwords = keychain_passwords();
+    let mut keys: Vec<Vec<u8>> = passwords.iter().map(|p| derive_key(p).to_vec()).collect();
+    if let Some(windows_key) = windows_chromium_key(user_data) {
+        keys.insert(0, windows_key);
+    }
     let mut groups = Vec::new();
     for profile in &profiles {
         groups.push(load_chromium_profile(profile, &keys)?);
@@ -820,11 +921,11 @@ mod tests {
         let mut stored = b"v10".to_vec();
         stored.extend_from_slice(&nonce_bytes);
         stored.extend_from_slice(&ciphertext);
-        let value = decrypt_chromium_value(&stored, ".example.com", &[key]).unwrap();
+        let value = decrypt_chromium_value(&stored, ".example.com", &[key.to_vec()]).unwrap();
         assert_eq!(value, "session=abc123");
         let wrong = derive_key("wrong");
-        assert!(decrypt_chromium_value(&stored, ".example.com", &[wrong]).is_none());
-        assert!(decrypt_chromium_value(b"plain", ".example.com", &[key]).is_none());
+        assert!(decrypt_chromium_value(&stored, ".example.com", &[wrong.to_vec()]).is_none());
+        assert!(decrypt_chromium_value(b"plain", ".example.com", &[key.to_vec()]).is_none());
     }
 
     #[test]
@@ -847,7 +948,7 @@ mod tests {
         let mut stored = b"v10".to_vec();
         stored.extend_from_slice(&nonce_bytes);
         stored.extend_from_slice(&ciphertext);
-        let value = decrypt_chromium_value(&stored, host, &[key]).unwrap();
+        let value = decrypt_chromium_value(&stored, host, &[key.to_vec()]).unwrap();
         assert_eq!(value, "tok123");
     }
 

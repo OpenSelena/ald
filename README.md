@@ -13,7 +13,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | HTTP | reqwest + rustls, cookies.txt loading, retries |
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
-| Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `classify`, `directory` |
+| Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
 | Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, XenForo forums, image hosts, Chevereto, Sankaku/IdolComplex, Pixiv, Misskey, Mastodon, Twitter/X (single tweets), Instagram (single posts), TikTok (single posts), DeviantArt, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
@@ -42,9 +42,12 @@ Supported sites so far:
 - `misskey`: user notes and single notes (Misskey instances)
 - `mastodon`: user statuses, tags, single statuses (Mastodon instances)
 - `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters
-- `twitter`: single tweets via the syndication API (original media / best video variant); user/search first-page media scrape
-- `instagram`: single posts/reels via embed pages; profiles queue embedded post shortcodes
-- `tiktok`: single video/photo posts and user pages from page data
+- `twitter`: single tweets via the syndication API (original media / best video variant); user/search timelines paginated via GraphQL (falls back to first-page scrape)
+- `instagram`: single posts/reels via embed pages; profiles paginated via `web_profile_info` (shortcode scrape fallback)
+- `tiktok`: single video/photo posts; user pages paginated via the item_list API (page-data fallback)
+- `patreon`: single posts via OpenGraph; creator pages queue post links
+- `facebook`: single posts/photos/videos/reels via OpenGraph
+- Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
 - `ytdl`: YouTube/Vimeo/Twitch/Dailymotion videos downloaded through `yt-dlp`
 - `directlink`: direct image/video/archive links

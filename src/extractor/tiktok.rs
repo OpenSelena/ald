@@ -62,6 +62,127 @@ fn unescape_json(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
+fn parse_item_list(data: &serde_json::Value, user: &str) -> Vec<MediaItem> {
+    use serde_json::Value;
+    let mut items = Vec::new();
+    let Some(list) = data.get("items").and_then(Value::as_array) else {
+        return items;
+    };
+    for item in list {
+        let id = item
+            .get("id")
+            .map(|v| v.to_string())
+            .unwrap_or_default();
+        if id.is_empty() {
+            continue;
+        }
+        let author = item
+            .pointer("/author/uniqueId")
+            .and_then(Value::as_str)
+            .unwrap_or(user)
+            .to_string();
+        let created = item
+            .get("createTime")
+            .and_then(Value::as_str)
+            .or_else(|| item.get("createTime").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string();
+        let mut urls: Vec<String> = Vec::new();
+        if let Some(play) = item.pointer("/video/playAddr").and_then(Value::as_str) {
+            if !play.is_empty() {
+                urls.push(play.to_string());
+            }
+        }
+        if urls.is_empty() {
+            if let Some(images) = item.pointer("/imagePost/images").and_then(Value::as_array) {
+                for image in images {
+                    if let Some(url) = image
+                        .pointer("/imageURL/urlList")
+                        .and_then(Value::as_array)
+                        .and_then(|list| list.first())
+                        .and_then(Value::as_str)
+                    {
+                        urls.push(url.to_string());
+                    }
+                }
+            }
+        }
+        for (index, media_url) in urls.iter().enumerate() {
+            let stem = media_url
+                .split('?')
+                .next()
+                .unwrap_or(media_url)
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| id.clone());
+            let mut fields = BTreeMap::new();
+            fields.insert("category".into(), "tiktok".into());
+            fields.insert("id".into(), id.clone());
+            fields.insert("user".into(), author.clone());
+            fields.insert("username".into(), author.clone());
+            fields.insert("date".into(), created.clone());
+            fields.insert("num".into(), (index + 1).to_string());
+            fields.insert("filename".into(), stem);
+            fields.insert(
+                "extension".into(),
+                extension_from_url(media_url).unwrap_or_else(|| "mp4".into()),
+            );
+            items.push(MediaItem {
+                url: media_url.clone(),
+                fields,
+                referer: Some(format!("https://www.tiktok.com/@{author}/video/{id}")),
+            });
+        }
+    }
+    items
+}
+
+async fn fetch_user_api(ctx: &Ctx<'_>, user: &str) -> Result<Vec<MediaItem>> {
+    let html = ctx
+        .client
+        .get_text(&format!("https://www.tiktok.com/@{user}"), &[])
+        .await?;
+    static SEC_UID_RE: OnceLock<Regex> = OnceLock::new();
+    let re = SEC_UID_RE
+        .get_or_init(|| Regex::new(r#""secUid":"([^"]+)""#).unwrap());
+    let sec_uid = re
+        .captures(&html)
+        .map(|cap| cap[1].to_string())
+        .ok_or_else(|| anyhow::anyhow!("secUid not found for @{user}"))?;
+    let mut items = Vec::new();
+    let mut cursor = 0u64;
+    for _page in 0..100 {
+        let endpoint = format!(
+            "https://www.tiktok.com/api/post/item_list/?aid=1988&secUid={}&count=35&cursor={cursor}&publish_video_strategy_type=2",
+            url::form_urlencoded::byte_serialize(sec_uid.as_bytes()).collect::<String>()
+        );
+        let data = ctx
+            .client
+            .get_json(&endpoint, &[("Accept", "application/json")])
+            .await?;
+        let mut page_items = parse_item_list(&data, user);
+        if page_items.is_empty() {
+            break;
+        }
+        items.append(&mut page_items);
+        let next_cursor = data.get("cursor").and_then(serde_json::Value::as_u64);
+        let has_more = data
+            .get("hasMore")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        match next_cursor {
+            Some(next) if has_more && next != cursor => cursor = next,
+            _ => break,
+        }
+        if items.len() >= 10_000 {
+            break;
+        }
+    }
+    Ok(items)
+}
+
 fn extract_media(html: &str) -> Vec<String> {
     let mut urls = Vec::new();
     let mut seen_play = std::collections::HashSet::new();
@@ -107,6 +228,13 @@ impl Extractor for TiktokExtractor {
             Mode::User { user } => (user.clone(), String::new()),
             Mode::Post { user, id } => (user.clone(), id.clone()),
         };
+        if let Mode::User { user } = &mode {
+            if let Ok(items) = fetch_user_api(ctx, user).await {
+                if !items.is_empty() {
+                    return Ok(Extraction { items, queue: Vec::new() });
+                }
+            }
+        }
         let page_url = if matches!(mode, Mode::User { .. }) {
             format!("https://www.tiktok.com/@{user}")
         } else {
@@ -192,5 +320,23 @@ mod tests {
         let urls = extract_media(photo_html);
         assert_eq!(urls.len(), 2);
         assert!(urls[0].starts_with("https://p16.example.com/a.jpeg"));
+    }
+
+    #[test]
+    fn parses_item_list_pages() {
+        let data = serde_json::json!({
+            "items": [
+                {"id": "111", "createTime": "1700000000", "author": {"uniqueId": "alice"},
+                 "video": {"playAddr": "https://v16.example.com/v.mp4"}},
+                {"id": "222", "createTime": "1700000001", "author": {"uniqueId": "alice"},
+                 "imagePost": {"images": [{"imageURL": {"urlList": ["https://p16.example.com/i.webp"]}}]}}
+            ],
+            "hasMore": true, "cursor": 35
+        });
+        let items = parse_item_list(&data, "alice");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("mp4"));
+        assert_eq!(items[1].fields.get("extension").map(String::as_str), Some("webp"));
+        assert_eq!(items[1].fields.get("user").map(String::as_str), Some("alice"));
     }
 }

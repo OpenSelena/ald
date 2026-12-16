@@ -1,0 +1,29 @@
+name: Smoke (live sites)
+
+# Live-network smoke tests. Manual or weekly only, so flaky/blocked sites
+# never break the required CI on pushes.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  smoke:
+    name: Live simulate checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release
+      - name: List extractors
+        run: ./target/release/ald --list-extractors
+      - name: Direct link (no network extractor)
+        run: ./target/release/ald -s "https://en.wikipedia.org/static/images/project-logos/enwiki.png"
+      - name: Safebooru single post
+        run: ./target/release/ald -s "https://safebooru.org/index.php?page=post&s=view&id=7420525"
+      - name: e621 single post
+        run: ./target/release/ald -s "https://e621.net/posts/6933322"
+      - name: Bluesky profile (simulate)
+        run: ./target/release/ald -s "https://bsky.app/profile/bsky.app/media"

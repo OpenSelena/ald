@@ -13,6 +13,7 @@ pub enum PostOp {
     Metadata { filename: String },
     Mtime { field: String },
     Zip { extension: String },
+    Ugoira { extension: String },
     Classify { mapping: BTreeMap<String, String> },
     Directory { directory: String },
 }
@@ -65,6 +66,9 @@ fn parse_op(entry: &Value) -> Option<PostOp> {
         },
         "zip" => PostOp::Zip {
             extension: get("extension").unwrap_or_else(|| "zip".into()),
+        },
+        "ugoira" => PostOp::Ugoira {
+            extension: get("extension").unwrap_or_else(|| "webm".into()),
         },
         "classify" => {
             let mut mapping = BTreeMap::new();
@@ -165,6 +169,62 @@ fn apply_one(
             let _ = std::fs::remove_file(dest);
             Ok(archive_path)
         }
+        PostOp::Ugoira { extension } => {
+            let spec = fields.get("ugoira_frames").cloned().unwrap_or_default();
+            if spec.is_empty() {
+                anyhow::bail!("ugoira postprocessor requires ugoira_frames metadata");
+            }
+            let frames = parse_frames_spec(&spec);
+            if frames.is_empty() {
+                anyhow::bail!("ugoira postprocessor found no frames in metadata");
+            }
+            let tmpdir = dest.with_extension("ugoira-tmp");
+            if tmpdir.exists() {
+                let _ = std::fs::remove_dir_all(&tmpdir);
+            }
+            std::fs::create_dir_all(&tmpdir)?;
+            let archive_file = std::fs::File::open(dest)
+                .with_context(|| format!("failed to open {}", dest.display()))?;
+            let mut archive = zip::ZipArchive::new(archive_file)?;
+            for index in 0..archive.len() {
+                let mut entry = archive.by_index(index)?;
+                let Some(name) = entry.name().rsplit('/').next().map(str::to_string) else {
+                    continue;
+                };
+                if name.is_empty() {
+                    continue;
+                }
+                let mut out = std::fs::File::create(tmpdir.join(&name))?;
+                std::io::copy(&mut entry, &mut out)?;
+            }
+            drop(archive);
+            let list_path = tmpdir.join("concat.txt");
+            std::fs::write(&list_path, build_concat_list(&frames))?;
+            let output = dest.with_extension(extension);
+            let status = std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    &list_path.to_string_lossy(),
+                    "-vsync",
+                    "vfr",
+                    "-pix_fmt",
+                    "yuv420p",
+                    &output.to_string_lossy(),
+                ])
+                .status()
+                .context("failed to run ffmpeg (is it installed?)")?;
+            let _ = std::fs::remove_dir_all(&tmpdir);
+            if !status.success() {
+                anyhow::bail!("ffmpeg ugoira conversion failed ({status})");
+            }
+            let _ = std::fs::remove_file(dest);
+            Ok(output)
+        }
         PostOp::Classify { mapping } => {
             let ext = dest
                 .extension()
@@ -216,6 +276,37 @@ fn fill_path_fields(fields: &mut BTreeMap<String, String>, dest: &Path) {
     fields
         .entry("filepath".to_string())
         .or_insert_with(|| dest.to_string_lossy().into_owned());
+}
+
+/// Parse a `file1:delay1,file2:delay2` ugoira frame specification
+/// (delays in milliseconds, as reported by the Pixiv ugoira metadata API).
+fn parse_frames_spec(spec: &str) -> Vec<(String, u64)> {
+    spec.split(',')
+        .filter_map(|part| {
+            let (file, delay) = part.rsplit_once(':')?;
+            let delay: u64 = delay.trim().parse().ok()?;
+            let file = file.trim();
+            if file.is_empty() {
+                None
+            } else {
+                Some((file.to_string(), delay))
+            }
+        })
+        .collect()
+}
+
+/// Build an ffmpeg concat-demuxer list from ugoira frames. The last frame
+/// is repeated without a duration, as required by the demuxer.
+fn build_concat_list(frames: &[(String, u64)]) -> String {
+    let mut out = String::new();
+    for (file, delay_ms) in frames {
+        out.push_str(&format!("file '{file}'\n"));
+        out.push_str(&format!("duration {:.3}\n", *delay_ms as f64 / 1000.0));
+    }
+    if let Some((last, _)) = frames.last() {
+        out.push_str(&format!("file '{last}'\n"));
+    }
+    out
 }
 
 fn shell_quote(value: &str) -> String {
@@ -304,5 +395,17 @@ mod tests {
         // one hour after UTC midnight
         assert_eq!(parse_iso_epoch("1970-01-01T01:00:00Z"), Some(3600));
         assert_eq!(parse_iso_epoch("1970-01-01T02:00:00+01:00"), Some(3600));
+    }
+
+    #[test]
+    fn builds_ugoira_concat_list() {
+        let frames = parse_frames_spec("000001.jpg:100,000002.jpg:250");
+        assert_eq!(frames, vec![("000001.jpg".to_string(), 100), ("000002.jpg".to_string(), 250)]);
+        let list = build_concat_list(&frames);
+        assert!(list.contains("file '000001.jpg'\nduration 0.100\n"));
+        assert!(list.contains("file '000002.jpg'\nduration 0.250\n"));
+        assert!(list.ends_with("file '000002.jpg'\n"));
+        assert!(parse_frames_spec("").is_empty());
+        assert!(parse_frames_spec("garbage").is_empty());
     }
 }
