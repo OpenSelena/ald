@@ -23,7 +23,6 @@ const INSTANCES: &[Instance] = &[
     Instance { category: "allgirlbooru", root: "https://allgirl.booru.org", host: "allgirl.booru.org", base: "/index.php" },
     Instance { category: "drawfriends", root: "https://drawfriends.booru.org", host: "drawfriends.booru.org", base: "/index.php" },
     Instance { category: "vidyart2", root: "https://vidyart2.booru.org", host: "vidyart2.booru.org", base: "/index.php" },
-    Instance { category: "scatbooru", root: "https://scatbooru.co.uk", host: "scatbooru.co.uk", base: "/" },
 ];
 
 enum Mode {

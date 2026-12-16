@@ -16,6 +16,21 @@ pub struct Client {
     pub retries: u32,
 }
 
+#[derive(Debug, Clone)]
+pub struct HeadResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+}
+
+impl HeadResponse {
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+}
+
 impl Client {
     pub fn new(
         user_agent: Option<String>,
@@ -71,6 +86,53 @@ impl Client {
             }
         }
         None
+    }
+
+    /// HEAD request returning status and headers without failing on 4xx
+    /// (some gallery endpoints, e.g. Aryion `data.php`, signal folders and
+    /// missing posts through HEAD responses).
+    pub async fn head(&self, url: &str, headers: &[(&str, &str)]) -> Result<HeadResponse> {
+        let mut last_err = None;
+        for attempt in 0..=self.retries {
+            let mut req = self.http.head(url);
+            for (name, value) in headers {
+                req = req.header(*name, *value);
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    let headers: Vec<(String, String)> = resp
+                        .headers()
+                        .iter()
+                        .map(|(key, value)| {
+                            (
+                                key.as_str().to_string(),
+                                value.to_str().unwrap_or("").to_string(),
+                            )
+                        })
+                        .collect();
+                    let head = HeadResponse {
+                        status: status.as_u16(),
+                        headers,
+                    };
+                    let retryable = status.is_server_error()
+                        || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                    if retryable && attempt < self.retries {
+                        last_err = Some(anyhow!("HEAD {url} returned {status}"));
+                    } else {
+                        return Ok(head);
+                    }
+                }
+                Err(err) => {
+                    last_err = Some(anyhow!(err).context(format!("HEAD {url}")));
+                }
+            }
+            if attempt < self.retries {
+                let wait = 1000 * (attempt as u64 + 1);
+                tokio::time::sleep(Duration::from_millis(wait)).await;
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("HEAD {url} failed")))
     }
 
     pub async fn get_bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {

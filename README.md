@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, SmugMug, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Paheal, Rule34.us, Reddit, Tumblr, MangaDex, Comick, Dynastyscans, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, SenManga, Komikcast, WeebCentral, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Fanbox, Skeb, Fantia, Boosty, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -25,7 +25,9 @@ Supported sites so far:
 - Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
 - `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
 - `bcbnsfw`, `snootbooru`, `visuabusters`: searches and single posts
-- `3dbooru`, `scatbooru`, `realbooru`: additional booru-family sites
+- `realbooru`: additional booru-family site
+- `3dbooru`: tag searches, single posts, pools, and popular pages on `behoimi.org` via `/post/index.json`
+- `scatbooru`: tag searches, favorites, and single posts on `scatbooru.co.uk`
 - `reddit`: subreddit/user/search listings, single submissions, galleries
 - `tumblr`: blogs, tags, single posts (legacy read API)
 - `mangadex`: manga chapter queues, chapters, covers, authors
@@ -111,6 +113,10 @@ Supported sites so far:
 - `myhentaigallery`: original gallery images (`/original/`) and category/artist/group/parody tag listings on `myhentaigallery.com`
 - `pixnet`: photos (`api.pixnet.cc/oembed`), sets, folders, and user album lists on `*.pixnet.net`
 - `smugmug`: images, albums, folders, and user galleries via SmugMug API v2 (`_expand` + `smugmug:album:` queues)
+- `aryion`: galleries, favorites (recursive folders), watched submissions, tag/search pages, and single posts on `aryion.com` via HEAD `data.php` metadata (optional `extractor.aryion.username`/`password` phpBB login, `recursive` folder descent)
+- `simplyhentai`: series/manga/tag/language listings (queued galleries) and gallery pages via `api-v3.simply-hentai.com`
+- `thehentaiworld`: tag listings and single image/video posts (incl. multi-page doujin galleries) on `thehentaiworld.com`
+- `mangataro`: manga chapter queues via signed `/auth/manga-chapters` (MD5 token) and chapters via `/auth/chapter-content` on `mangataro.org`
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
