@@ -17,7 +17,6 @@ enum Mode {
         thread: String,
     },
     Board {
-        site: &'static str,
         root: &'static str,
         board: String,
         page: Option<u32>,
@@ -25,7 +24,6 @@ enum Mode {
     Search {
         site: &'static str,
         root: &'static str,
-        board: String,
         params: Vec<(String, String)>,
     },
     Gallery {
@@ -103,22 +101,15 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             if *board != "_" {
                 params.push(("boards".into(), (*board).to_string()));
             }
-            Some(Mode::Search {
-                site,
-                root,
-                board: (*board).to_string(),
-                params,
-            })
+            Some(Mode::Search { site, root, params })
         }
         [board] if !board.is_empty() && *board != "_" => Some(Mode::Board {
-            site,
             root,
             board: (*board).to_string(),
             page: None,
         }),
         [board, page] if !board.is_empty() && page.chars().all(|c| c.is_ascii_digit()) => {
             Some(Mode::Board {
-                site,
                 root,
                 board: (*board).to_string(),
                 page: page.parse().ok(),
@@ -126,7 +117,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }
         [board, "page", page] if !board.is_empty() && page.chars().all(|c| c.is_ascii_digit()) => {
             Some(Mode::Board {
-                site,
                 root,
                 board: (*board).to_string(),
                 page: page.parse().ok(),
@@ -338,12 +328,7 @@ impl Extractor for FoolfuukaExtractor {
                     queue: Vec::new(),
                 })
             }
-            Mode::Board {
-                root,
-                board,
-                page,
-                ..
-            } => {
+            Mode::Board { root, board, page } => {
                 let start = page.unwrap_or(1);
                 let mut queue = Vec::new();
                 for pnum in (start..).take(200) {
@@ -369,12 +354,7 @@ impl Extractor for FoolfuukaExtractor {
                     queue,
                 })
             }
-            Mode::Search {
-                site,
-                root,
-                board: _,
-                params,
-            } => {
+            Mode::Search { site, root, params } => {
                 let start_page = params
                     .iter()
                     .find(|(k, _)| k == "page")

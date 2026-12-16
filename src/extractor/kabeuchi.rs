@@ -80,7 +80,7 @@ fn post_to_items(post: &Value, uid: &str) -> Vec<MediaItem> {
             fields.insert("twitter_user_id".into(), twitter_user_id.clone());
         }
         fields.insert("filename".into(), format!("{post_id}_{num:02}"));
-        if let Some(ext) = extension_from_url(name) {
+        if let Some(ext) = extension_from_url(&url) {
             fields.insert("extension".into(), ext);
         }
         items.push(MediaItem {
