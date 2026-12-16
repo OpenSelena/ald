@@ -1,13 +1,17 @@
+pub mod arcalive;
 pub mod artstation;
 pub mod aryion;
 pub mod behance;
+pub mod bilibili;
 pub mod bluesky;
 pub mod boosty;
 pub mod booth;
 pub mod bunkr;
 pub mod catbox;
 pub mod chan4;
+pub mod chan8;
 pub mod chevereto;
+pub mod cien;
 pub mod civitai;
 pub mod comick;
 pub mod cyberdrop;
@@ -23,6 +27,7 @@ pub mod fanbox;
 pub mod fansly;
 pub mod fantia;
 pub mod flickr;
+pub mod foolfuuka;
 pub mod foriio;
 pub mod furaffinity;
 pub mod furry34;
@@ -30,6 +35,7 @@ pub mod gelbooru;
 pub mod gelbooru_v01;
 pub mod generic;
 pub mod gofile;
+pub mod hatenablog;
 pub mod hentai2read;
 pub mod hentaicosplays;
 pub mod hentaihere;
@@ -50,6 +56,8 @@ pub mod instagram;
 pub mod itaku;
 pub mod itchio;
 pub mod iwara;
+pub mod joyreactor;
+pub mod kabeuchi;
 pub mod kaliscan;
 pub mod kemono;
 pub mod khinsider;
@@ -77,6 +85,7 @@ pub mod nozomi;
 pub mod paheal;
 pub mod patreon;
 pub mod pexels;
+pub mod photo35;
 pub mod pillowfort;
 pub mod pinterest;
 pub mod pixeldrain;
@@ -304,6 +313,15 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(rawkuma::RawkumaExtractor),
             Box::new(kaliscan::KaliscanExtractor),
             Box::new(hiperdex::HiperdexExtractor),
+            Box::new(bilibili::BilibiliExtractor),
+            Box::new(cien::CienExtractor),
+            Box::new(joyreactor::JoyreactorExtractor),
+            Box::new(kabeuchi::KabeuchiExtractor),
+            Box::new(arcalive::ArcaliveExtractor),
+            Box::new(foolfuuka::FoolfuukaExtractor),
+            Box::new(chan8::Chan8Extractor),
+            Box::new(photo35::Photo35Extractor),
+            Box::new(hatenablog::HatenablogExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),

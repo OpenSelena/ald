@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Archive | SQLite (`archive` table with `key TEXT PRIMARY KEY`) |
 | Downloader | streaming, `.part` files, skip existing, simulate, concurrency, queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory` |
-| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Nozomi, Paheal, Rule34.us, Furry34, Reddit, Scrolller, Tumblr, MangaDex, Comick, Dynastyscans, Kaliscan, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, Rawkuma, SenManga, Komikcast, Hiperdex, TCBScans, WeebCentral, WeebDex, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, 8muses, Luscious, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, ImgBB, Imgbox, Imgpile, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Poipiku, Seiga, Xfolio, Fanbox, Skeb, Fantia, Boosty, Booth, Foriio, SubscribeStar, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, Itaku, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, KHInsider, SteamGridDB, itch.io, Lexica, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
+| Extractors | Bluesky, e621/e926/e6ai, Danbooru family, Gelbooru (0.1 + 0.2), Moebooru, Szurubooru, Nozomi, Paheal, Rule34.us, Furry34, Reddit, Scrolller, JoyReactor, Tumblr, HatenaBlog, MangaDex, Comick, Dynastyscans, Kaliscan, Manganelo, MangaFire, MangaFox, MangaFreak, MangaHere, MangaPark, MangaRead, MangaReader, MangaTown, Rawkuma, SenManga, Komikcast, Hiperdex, TCBScans, WeebCentral, WeebDex, Webtoons, Tapas, Hentai2Read, HentaiHere, HentaiCosplays, MyHentaiGallery, IMHentai/Hentaiera/Hentairox/Hentaifox, TMOHentai, 8muses, Luscious, Lolisafe, Cyberdrop, XenForo forums, image hosts, ImageBam, ImageChest, ImageFap, ImagePond, ImageShack, ImgBB, Imgbox, Imgpile, SxyPix, Chevereto, Sankaku/IdolComplex, Pixiv, Pixnet, Poipiku, Seiga, Xfolio, Ci-en, Fanbox, Skeb, Fantia, Boosty, Booth, Foriio, Kabeuchi, SubscribeStar, Bilibili, Arca.live, Zerochan, Newgrounds, Pinterest, ArtStation, Behance, Flickr, 35photo, Itaku, SmugMug, Aryion, SimplyHentai, TheHentaiWorld, MangaTaro, KHInsider, SteamGridDB, itch.io, Lexica, Wikimedia/Fandom, Civitai, Wallhaven, Unsplash, Pexels, 500px, VSCO, Pillowfort, Weasyl, Iwara, Imgur, RedGIFs, Pixeldrain, Gofile, 4chan, 8chan, FoolFuuka archives, Erome, FurAffinity, Inkbunny, Toyhouse, Rule34Vault, Rule34.xyz, Misskey, Mastodon, Twitter/X, Instagram, TikTok, DeviantArt, Patreon, Fansly, Kemono/Coomer, Facebook, Bunkr, Catbox, Sizebooru, Twibooru, Realbooru, yt-dlp videos, generic HTML, direct links |
 
 Supported sites so far:
 
@@ -140,6 +140,15 @@ Supported sites so far:
 - `rawkuma`: manga chapters and HTMX chapter lists on `rawkuma.net` / `rawkuma.com`
 - `kaliscan`: manga chapters (`chapImages`) and chapter lists on `kaliscan.me`
 - `hiperdex`: manga chapters, AJAX chapter lists, and artist pages across `hiperdex`/`hipertoon` domains
+- `bilibili`: `opus` / `t.bilibili.com` articles (with livephoto toggle), user feeds (`space.bilibili.com`), and favorites (`SESSDATA`)
+- `cien`: `ci-en.net` / `ci-en.dlsite.com` article images/videos/downloads/galleries, creator listings, recent feeds, and subscriptions
+- `joyreactor`: posts, tag searches, users, and search pages on `joyreactor.com` / `joyreactor.cc` (`videos`/`format`/`embeds` options)
+- `kabeuchi`: user uploads and `get_posts.php` pagination on `kabe-uchiroom.com`
+- `arcalive`: posts (original images + video/GIF upgrades), board listings, and user posts on `arca.live`
+- `foolfuuka`: threads, boards, searches, and galleries across FoolFuuka archives (`4plebs`, `archived.moe`, `archiveofsins`, `b4k`, `desuarchive`, `fireden`, `palanq`, `rbt`, `thebarchive`)
+- `8chan`: threads and paginated boards on `8chan.moe` / `8chan.se` / `8chan.cc`
+- `35photo`: single photos/series, user galleries, genres, and tag listings on `35photo.pro`
+- `hatenablog`: blog entries, archive pages, and search results across `hatenablog.com`/`jp`, `hatenadiary.com`, `hateblo.jp`, and `hatenablog:` URLs
 - `facebook`: single posts/photos/videos/reels via OpenGraph
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries via RSS, single deviations via OpenGraph
