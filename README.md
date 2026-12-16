@@ -99,12 +99,19 @@ ald --cookies-from-browser chrome https://x.com/<user>
 ald --cookies-from-browser firefox:<profile-dir> <url>
 ```
 
-Supported on Linux: Chrome, Chromium, Brave, Edge, Vivaldi, Opera
-(AES-128-GCM `v10` decryption; key derived from the OS keyring password via
-`secret-tool` when available, otherwise Chrome's `peanuts` fallback) and
-Firefox-family browsers (Firefox, Zen, LibreWolf) via a locked-database-safe
-copy of `cookies.sqlite`. Omit the value (`--cookies-from-browser`) to
-auto-detect the first installed browser.
+Universal support: Chrome, Chromium, Brave, Edge, Vivaldi, Opera, Helium and
+Arc (AES-128-GCM `v10` decryption; key derived from the OS keyring password
+via `secret-tool` when available, otherwise Chrome's `peanuts` fallback),
+Firefox-family browsers (Firefox, Zen, LibreWolf, Waterfox, Floorp, Mullvad
+Browser, Tor Browser) via a locked-database-safe copy of `cookies.sqlite`,
+and Safari on macOS (`Cookies.binarycookies`). Native, Flatpak, and Snap
+installs are all detected on Linux; macOS and Windows profile locations are
+covered too. All profiles of the chosen browser are merged, and omitting the
+value (`--cookies-from-browser`) auto-detects and merges cookies from *every*
+installed browser. These cookies load into the shared cookie jar, so they
+apply to all extractors/sites — not just social platforms. A profile can be
+selected with `browser:<profile-dir>`, `browser:<profile-name>`
+(e.g. `chrome:Profile 2`, `firefox:default-release`).
 
 ## Development
 
