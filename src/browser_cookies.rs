@@ -346,16 +346,18 @@ fn decrypt_chromium_value(
     host_key: &str,
     keys: &[[u8; 16]],
 ) -> Option<String> {
-    use aes_gcm::aead::{Aead, KeyInit, Nonce};
+    use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::Aes128Gcm;
     if encrypted.len() < 15 || &encrypted[..3] != b"v10" {
         return None;
     }
-    let nonce = Nonce::from_slice(&encrypted[3..15]);
+    use aes_gcm::aead::generic_array::GenericArray;
     let ciphertext = &encrypted[15..];
     for key in keys {
         if let Ok(cipher) = Aes128Gcm::new_from_slice(key) {
-            if let Ok(mut plain) = cipher.decrypt(nonce, ciphertext) {
+            if let Ok(mut plain) =
+                cipher.decrypt(GenericArray::from_slice(&encrypted[3..15]), ciphertext)
+            {
                 // Newer Chrome builds prefix the plaintext with
                 // SHA-256(host_key); strip it when present.
                 let mut hasher = Sha256::new();
@@ -506,7 +508,7 @@ pub fn load(browser: &str) -> Result<Vec<LoadedCookie>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes_gcm::aead::{Aead, KeyInit, Nonce};
+    use aes_gcm::aead::{Aead, KeyInit};
     use aes_gcm::Aes128Gcm;
 
     #[test]
@@ -535,10 +537,15 @@ mod tests {
     fn decrypts_v10_cookie_values() {
         let key = derive_key("peanuts");
         let cipher = Aes128Gcm::new_from_slice(&key).unwrap();
-        let nonce = Nonce::from_slice(b"123456789012");
-        let ciphertext = cipher.encrypt(nonce, b"session=abc123".as_slice()).unwrap();
+        let nonce_bytes: [u8; 12] = *b"123456789012";
+        let ciphertext = cipher
+            .encrypt(
+                aes_gcm::aead::generic_array::GenericArray::from_slice(&nonce_bytes),
+                b"session=abc123".as_slice(),
+            )
+            .unwrap();
         let mut stored = b"v10".to_vec();
-        stored.extend_from_slice(nonce.as_slice());
+        stored.extend_from_slice(&nonce_bytes);
         stored.extend_from_slice(&ciphertext);
         let value = decrypt_chromium_value(&stored, ".example.com", &[key]).unwrap();
         assert_eq!(value, "session=abc123");
@@ -557,12 +564,17 @@ mod tests {
         let hash = hasher.finalize();
         let key = derive_key("peanuts");
         let cipher = Aes128Gcm::new_from_slice(&key).unwrap();
-        let nonce = Nonce::from_slice(b"nonce-nonce!");
+        let nonce_bytes: [u8; 12] = *b"nonce-nonce!";
         let mut plain = hash.to_vec();
         plain.extend_from_slice(b"tok123");
-        let ciphertext = cipher.encrypt(nonce, plain.as_slice()).unwrap();
+        let ciphertext = cipher
+            .encrypt(
+                aes_gcm::aead::generic_array::GenericArray::from_slice(&nonce_bytes),
+                plain.as_slice(),
+            )
+            .unwrap();
         let mut stored = b"v10".to_vec();
-        stored.extend_from_slice(nonce.as_slice());
+        stored.extend_from_slice(&nonce_bytes);
         stored.extend_from_slice(&ciphertext);
         let value = decrypt_chromium_value(&stored, host, &[key]).unwrap();
         assert_eq!(value, "tok123");
