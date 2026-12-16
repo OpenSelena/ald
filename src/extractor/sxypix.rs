@@ -14,7 +14,7 @@ pub struct SxypixExtractor;
 
 fn entry_src_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"data-src='//\.([^']+)'"#).unwrap())
+    RE.get_or_init(|| Regex::new(r#"data-src=['"]//\.?([^'"]+)['"]"#).unwrap())
 }
 
 fn is_host(url: &Url) -> bool {
@@ -130,8 +130,8 @@ mod tests {
 
         let data = json!({
             "r": [
-                "<img data-src='//cdn.sxypix.com/img1.jpg'>",
-                "<img data-src='//cdn.sxypix.com/img2.png'>"
+                "<img data-src='//.cdn.sxypix.com/img1.jpg'>",
+                "<img data-src='//.cdn.sxypix.com/img2.png'>"
             ]
         });
         let items = parse_gallery_json("g1", "Demo", &data);

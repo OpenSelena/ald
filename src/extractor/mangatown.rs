@@ -47,18 +47,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["manga", slug] => Some(Mode::Manga {
             slug: (*slug).to_string(),
         }),
+        ["manga", slug, vol_seg, ch_seg, ..]
+            if vol_seg.starts_with('v') && ch_seg.starts_with('c') =>
+        {
+            ch_seg
+                .strip_prefix('c')
+                .filter(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
+                .map(|c| Mode::Chapter {
+                    base_path: format!("/manga/{slug}/{vol_seg}/{ch_seg}/"),
+                    chapter: c.to_string(),
+                })
+        }
         ["manga", slug, ch_seg, ..] => ch_seg
             .strip_prefix('c')
             .filter(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
             .map(|c| Mode::Chapter {
                 base_path: format!("/manga/{slug}/{ch_seg}/"),
-                chapter: c.to_string(),
-            }),
-        ["manga", slug, vol_seg, ch_seg, ..] if vol_seg.starts_with('v') => ch_seg
-            .strip_prefix('c')
-            .filter(|c| c.chars().next().is_some_and(|ch| ch.is_ascii_digit()))
-            .map(|c| Mode::Chapter {
-                base_path: format!("/manga/{slug}/{vol_seg}/{ch_seg}/"),
                 chapter: c.to_string(),
             }),
         _ => None,
