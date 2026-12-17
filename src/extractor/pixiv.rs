@@ -1,10 +1,12 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use md5::{Digest, Md5};
+use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
+use url::form_urlencoded::Serializer;
 use url::Url;
 
 use crate::extractor::oauth::{PIXIV_DEFAULT_CLIENT_ID, PIXIV_DEFAULT_CLIENT_SECRET};
@@ -18,17 +20,50 @@ const PIXIV_IOS_UA: &str = "PixivIOSApp/7.19.1 (iOS 16.7.2; iPhone12,8)";
 const ROOT: &str = "https://www.pixiv.net";
 
 enum Mode {
-    Artwork { id: String },
-    Unlisted { id: String },
-    User { id: String },
-    Avatar { id: String },
-    Background { id: String },
-    Series { id: String },
-    Search { word: String },
+    Artwork {
+        id: String,
+    },
+    Unlisted {
+        id: String,
+    },
+    User {
+        id: String,
+    },
+    Bookmark {
+        user_id: Option<String>,
+        tag: Option<String>,
+        restrict: String,
+    },
+    Following {
+        user_id: Option<String>,
+        restrict: String,
+    },
+    Followed {
+        restrict: String,
+    },
+    Me,
+    Avatar {
+        id: String,
+    },
+    Background {
+        id: String,
+    },
+    Series {
+        id: String,
+    },
+    Search {
+        word: String,
+    },
     Ranking,
-    ShortLink { code: String },
-    Pixivision { id: String },
-    Sketch { user: String },
+    ShortLink {
+        code: String,
+    },
+    Pixivision {
+        id: String,
+    },
+    Sketch {
+        user: String,
+    },
 }
 
 pub struct PixivExtractor;
@@ -82,6 +117,17 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }
         _ => segments,
     };
+    let query_val = |key: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+            .filter(|s| !s.is_empty())
+    };
+    let restrict = if query_val("rest").as_deref() == Some("hide") {
+        "private".to_string()
+    } else {
+        "public".to_string()
+    };
     match segments.as_slice() {
         ["artworks", "unlisted", id] => Some(Mode::Unlisted {
             id: (*id).to_string(),
@@ -90,15 +136,54 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["users", id] | ["users", id, "artworks"] | ["users", id, "illustrations"] => {
             Some(Mode::User { id: (*id).to_string() })
         }
+        ["users", id, "bookmarks", "artworks"] => Some(Mode::Bookmark {
+            user_id: Some((*id).to_string()),
+            tag: query_val("tag"),
+            restrict,
+        }),
+        ["users", id, "bookmarks", "artworks", tag] => Some(Mode::Bookmark {
+            user_id: Some((*id).to_string()),
+            tag: Some(percent_decode_str(tag).decode_utf8_lossy().into_owned()),
+            restrict,
+        }),
+        ["users", id, "following"] => Some(Mode::Following {
+            user_id: Some((*id).to_string()),
+            restrict,
+        }),
+        ["bookmark.php"] => {
+            let user_id = query_val("id");
+            if query_val("type").as_deref() == Some("user") {
+                Some(Mode::Following { user_id, restrict })
+            } else {
+                Some(Mode::Bookmark {
+                    user_id,
+                    tag: query_val("tag"),
+                    restrict,
+                })
+            }
+        }
+        ["bookmark_new_illust.php"] | ["bookmark_new_illust_r18.php"] => {
+            let follow_restrict = match query_val("rest").as_deref() {
+                Some("hide") => "private",
+                Some("show") => "public",
+                _ => "all",
+            }
+            .to_string();
+            Some(Mode::Followed {
+                restrict: follow_restrict,
+            })
+        }
+        ["dashboard", "works", ..] => Some(Mode::Me),
         ["users", id, "avatar"] => Some(Mode::Avatar { id: (*id).to_string() }),
         ["users", id, "background"] => Some(Mode::Background { id: (*id).to_string() }),
         ["user" | "users", _uid, "series", sid] => Some(Mode::Series {
             id: (*sid).to_string(),
         }),
-        ["search.php"] => url
-            .query_pairs()
-            .find(|(k, _)| k == "word")
-            .map(|(_, v)| Mode::Search { word: v.into_owned() }),
+        ["tags", tag]
+        | ["tags", tag, "artworks" | "illustrations" | "manga" | "top"] => Some(Mode::Search {
+            word: percent_decode_str(tag).decode_utf8_lossy().into_owned(),
+        }),
+        ["search.php"] => query_val("word").map(|word| Mode::Search { word }),
         ["ranking.php"] | ["ranking"] => Some(Mode::Ranking),
         _ => None,
     }
@@ -394,14 +479,10 @@ fn resolve_refresh_token(ctx: &Ctx<'_>) -> Option<String> {
     resolve_token_value(ctx.config, "pixiv", "refresh-token", "pixiv:refresh-token")
 }
 
-async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
-    let token_key = format!(
-        "pixiv:bearer:{:x}",
-        Md5::digest(refresh_token.as_bytes())
-    );
-    if let Some(cached) = ctx.cache_get(&token_key) {
-        return Ok(cached);
-    }
+async fn refresh_app_token(ctx: &Ctx<'_>, refresh_token: &str) -> Result<(String, Option<String>)> {
+    let token_hash = format!("{:x}", Md5::digest(refresh_token.as_bytes()));
+    let token_key = format!("pixiv:bearer:{token_hash}");
+    let self_key = format!("pixiv:self_id:{token_hash}");
     let client_id = ctx
         .config
         .extractor_value("pixiv", "client-id")
@@ -447,9 +528,43 @@ async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow!("pixiv OAuth response missing access_token: {data}"))?;
+    let self_id = value_to_id(
+        data.pointer("/user/id")
+            .or_else(|| data.pointer("/response/user/id")),
+    );
+    let self_id_opt = if self_id.is_empty() {
+        None
+    } else {
+        ctx.cache_set(&self_key, &self_id, Some(3500));
+        Some(self_id)
+    };
     let bearer = format!("Bearer {access}");
     ctx.cache_set(&token_key, &bearer, Some(3500));
+    Ok((bearer, self_id_opt))
+}
+
+async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
+    let token_key = format!(
+        "pixiv:bearer:{:x}",
+        Md5::digest(refresh_token.as_bytes())
+    );
+    if let Some(cached) = ctx.cache_get(&token_key) {
+        return Ok(cached);
+    }
+    let (bearer, _) = refresh_app_token(ctx, refresh_token).await?;
     Ok(bearer)
+}
+
+async fn resolve_self_id(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
+    let self_key = format!(
+        "pixiv:self_id:{:x}",
+        Md5::digest(refresh_token.as_bytes())
+    );
+    if let Some(cached) = ctx.cache_get(&self_key).filter(|s| !s.is_empty()) {
+        return Ok(cached);
+    }
+    let (_, self_id) = refresh_app_token(ctx, refresh_token).await?;
+    self_id.ok_or_else(|| anyhow!("pixiv OAuth response did not include authenticated user ID"))
 }
 
 async fn app_api_get(ctx: &Ctx<'_>, bearer: &str, url: &str) -> Result<Value> {
@@ -616,6 +731,81 @@ impl Extractor for PixivExtractor {
                         ctx,
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/user/illusts?user_id={id}"),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::Me => {
+                    let self_id = resolve_self_id(ctx, &rt).await?;
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v1/user/illusts?user_id={self_id}"),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::Bookmark {
+                    user_id,
+                    tag,
+                    restrict,
+                } => {
+                    let uid = match user_id {
+                        Some(id) => id,
+                        None => resolve_self_id(ctx, &rt).await?,
+                    };
+                    let query = {
+                        let mut ser = Serializer::new(String::new());
+                        ser.append_pair("user_id", &uid)
+                            .append_pair("restrict", &restrict);
+                        if let Some(ref t) = tag {
+                            ser.append_pair("tag", t);
+                        }
+                        ser.finish()
+                    };
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v1/user/bookmarks/illust?{query}"),
+                        &mut items,
+                    )
+                    .await?;
+                }
+                Mode::Following { user_id, restrict } => {
+                    let uid = match user_id {
+                        Some(id) => id,
+                        None => resolve_self_id(ctx, &rt).await?,
+                    };
+                    let mut next_url = Some(format!(
+                        "https://app-api.pixiv.net/v1/user/following?user_id={uid}&restrict={restrict}"
+                    ));
+                    let mut seen = HashSet::new();
+                    for _ in 0..50 {
+                        let Some(endpoint) = next_url.take() else {
+                            break;
+                        };
+                        let data = app_api_get(ctx, &bearer, &endpoint).await?;
+                        let Some(previews) = data.get("user_previews").and_then(Value::as_array) else {
+                            break;
+                        };
+                        for prev in previews {
+                            let target_id = value_to_id(prev.pointer("/user/id"));
+                            if !target_id.is_empty() && seen.insert(target_id.clone()) {
+                                queue.push(format!("{ROOT}/users/{target_id}"));
+                            }
+                        }
+                        next_url = data
+                            .get("next_url")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                    }
+                }
+                Mode::Followed { restrict } => {
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v2/illust/follow?restrict={restrict}"),
                         &mut items,
                     )
                     .await?;
@@ -825,6 +1015,105 @@ impl Extractor for PixivExtractor {
                                 }
                             }
                         }
+                    }
+                }
+            }
+            Mode::Bookmark {
+                user_id,
+                tag,
+                restrict,
+            } => {
+                let uid = user_id.ok_or_else(|| {
+                    anyhow!("pixiv /bookmark.php without ?id requires OAuth ('ald oauth:pixiv')")
+                })?;
+                let rest = if restrict == "private" { "hide" } else { "show" };
+                let mut seen = HashSet::new();
+                for page in 0..50usize {
+                    let offset = page * 48;
+                    let query = {
+                        let mut ser = Serializer::new(String::new());
+                        ser.append_pair("tag", tag.as_deref().unwrap_or(""))
+                            .append_pair("offset", &offset.to_string())
+                            .append_pair("limit", "48")
+                            .append_pair("rest", rest);
+                        ser.finish()
+                    };
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{ROOT}/ajax/user/{uid}/illusts/bookmarks?{query}"), &[])
+                        .await?;
+                    let Some(works) = data.pointer("/body/works").and_then(Value::as_array) else {
+                        break;
+                    };
+                    if works.is_empty() {
+                        break;
+                    }
+                    for work in works {
+                        let wid = value_to_id(work.get("id"));
+                        if !wid.is_empty() && seen.insert(wid.clone()) {
+                            queue.push(format!("{ROOT}/artworks/{wid}"));
+                        }
+                    }
+                    if works.len() < 48 {
+                        break;
+                    }
+                }
+            }
+            Mode::Following { user_id, restrict } => {
+                let uid = user_id.ok_or_else(|| {
+                    anyhow!("pixiv /bookmark.php?type=user requires OAuth ('ald oauth:pixiv')")
+                })?;
+                let rest = if restrict == "private" { "hide" } else { "show" };
+                let mut seen = HashSet::new();
+                for page in 0..50usize {
+                    let offset = page * 24;
+                    let data = ctx
+                        .client
+                        .get_json(
+                            &format!("{ROOT}/ajax/user/{uid}/following?offset={offset}&limit=24&rest={rest}"),
+                            &[],
+                        )
+                        .await?;
+                    let Some(users) = data.pointer("/body/users").and_then(Value::as_array) else {
+                        break;
+                    };
+                    if users.is_empty() {
+                        break;
+                    }
+                    for entry in users {
+                        let target_id = value_to_id(entry.get("userId"));
+                        if !target_id.is_empty() && seen.insert(target_id.clone()) {
+                            queue.push(format!("{ROOT}/users/{target_id}"));
+                        }
+                    }
+                    if users.len() < 24 {
+                        break;
+                    }
+                }
+            }
+            Mode::Followed { .. } => {
+                let html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/bookmark_new_illust.php"), &[])
+                    .await?;
+                let mut seen = HashSet::new();
+                for cap in artwork_id_re().captures_iter(&html) {
+                    let art_id = cap[1].to_string();
+                    if seen.insert(art_id.clone()) {
+                        queue.push(format!("{ROOT}/artworks/{art_id}"));
+                    }
+                }
+            }
+            Mode::Me => {
+                let html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/dashboard/works"), &[])
+                    .await?;
+                let mut seen = HashSet::new();
+                for cap in artwork_id_re().captures_iter(&html) {
+                    let art_id = cap[1].to_string();
+                    if seen.insert(art_id.clone()) {
+                        queue.push(format!("{ROOT}/artworks/{art_id}"));
                     }
                 }
             }
@@ -1381,6 +1670,26 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.pixiv.net/user/55/series/99").unwrap()),
             Some(Mode::Series { id }) if id == "99"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/en/users/55/bookmarks/artworks").unwrap()),
+            Some(Mode::Bookmark { user_id: Some(id), .. }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/users/55/following").unwrap()),
+            Some(Mode::Following { user_id: Some(id), .. }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/bookmark_new_illust.php").unwrap()),
+            Some(Mode::Followed { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/dashboard/works").unwrap()),
+            Some(Mode::Me)
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/en/tags/cat%20ears/artworks").unwrap()),
+            Some(Mode::Search { word }) if word == "cat ears"
         ));
         assert_eq!(
             clean_background_url("https://i.pximg.net/c/1200x600/img-master/bg_master1200.jpg"),

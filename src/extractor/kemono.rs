@@ -42,6 +42,19 @@ enum Mode {
         root: String,
         server_id: String,
     },
+    Favorites {
+        root: String,
+        fav_type: String,
+        sort: Option<String>,
+        descending: bool,
+    },
+    Artists {
+        root: String,
+        service: Option<String>,
+        query: Option<String>,
+        sort_by: String,
+        descending: bool,
+    },
 }
 
 pub struct KemonoExtractor;
@@ -127,6 +140,37 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             Some(Mode::DiscordServer {
                 root,
                 server_id: (*server_id).to_string(),
+            })
+        }
+        ["favorites"] | ["account", "favorites"] | ["account", "favorites", _] => {
+            let sub_default = segments
+                .get(2)
+                .and_then(|s| match *s {
+                    "posts" => Some("post"),
+                    "artists" => Some("artist"),
+                    _ => None,
+                })
+                .unwrap_or("artist");
+            let fav_type = query_param(url, "type").unwrap_or_else(|| sub_default.to_string());
+            let sort = query_param(url, "sort");
+            let descending = query_param(url, "order").as_deref() != Some("asc");
+            Some(Mode::Favorites {
+                root,
+                fav_type,
+                sort,
+                descending,
+            })
+        }
+        ["artists"] => {
+            let service = query_param(url, "service").map(|s| s.to_ascii_lowercase());
+            let sort_by = query_param(url, "sort_by").unwrap_or_else(|| "favorited".to_string());
+            let descending = query_param(url, "order").as_deref() != Some("asc");
+            Some(Mode::Artists {
+                root,
+                service,
+                query,
+                sort_by,
+                descending,
             })
         }
         _ => None,
@@ -279,6 +323,17 @@ fn collect_post_files(category: &str, root: &str, post: &Value, items_out: &mut 
 
 async fn api_get(ctx: &Ctx<'_>, url: &str) -> Result<Value> {
     ctx.client.get_json(url, &[("Accept", "text/css")]).await
+}
+
+fn compare_json_field(a: Option<&Value>, b: Option<&Value>) -> std::cmp::Ordering {
+    let key = |v: Option<&Value>| -> (i64, String) {
+        match v {
+            Some(Value::Number(n)) => (n.as_i64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0) as i64), String::new()),
+            Some(Value::String(s)) => (0, s.clone()),
+            _ => (0, String::new()),
+        }
+    };
+    key(a).cmp(&key(b))
 }
 
 #[async_trait]
@@ -481,6 +536,94 @@ impl Extractor for KemonoExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::Favorites {
+                root,
+                fav_type,
+                sort,
+                descending,
+            } => {
+                let kind = if fav_type == "post" { "post" } else { "artist" };
+                let api_url = format!("{root}/api/v1/account/favorites?type={kind}");
+                let data = api_get(ctx, &api_url).await?;
+                let mut entries = data.as_array().cloned().unwrap_or_default();
+                let sort_key = sort.as_deref().unwrap_or(if kind == "post" {
+                    "faved_seq"
+                } else {
+                    "updated"
+                });
+                entries.sort_by(|a, b| {
+                    let ord = compare_json_field(a.get(sort_key), b.get(sort_key));
+                    if descending { ord.reverse() } else { ord }
+                });
+                let mut queue = Vec::new();
+                for entry in entries {
+                    let service = str_val(entry.get("service"));
+                    let id = str_val(entry.get("id"));
+                    if service.is_empty() || id.is_empty() {
+                        continue;
+                    }
+                    if kind == "post" {
+                        let user = str_val(entry.get("user"));
+                        if !user.is_empty() {
+                            queue.push(format!("{root}/{service}/user/{user}/post/{id}"));
+                        }
+                    } else if service == "discord" {
+                        queue.push(format!("{root}/discord/server/{id}"));
+                    } else {
+                        queue.push(format!("{root}/{service}/user/{id}"));
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::Artists {
+                root,
+                service,
+                query,
+                sort_by,
+                descending,
+            } => {
+                let data = api_get(ctx, &format!("{root}/api/v1/creators")).await?;
+                let mut entries: Vec<Value> = data
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|u| {
+                        let svc_mismatch = service.as_ref().is_some_and(|svc| {
+                            str_val(u.get("service")).to_ascii_lowercase() != *svc
+                        });
+                        let name_mismatch = query.as_ref().is_some_and(|q| {
+                            let ql = q.to_ascii_lowercase();
+                            !str_val(u.get("name")).to_ascii_lowercase().contains(&ql)
+                        });
+                        !svc_mismatch && !name_mismatch
+                    })
+                    .collect();
+                entries.sort_by(|a, b| {
+                    let ord = compare_json_field(a.get(&sort_by), b.get(&sort_by));
+                    if descending { ord.reverse() } else { ord }
+                });
+                let mut queue = Vec::new();
+                for entry in entries {
+                    let svc = str_val(entry.get("service"));
+                    let id = str_val(entry.get("id"));
+                    if svc.is_empty() || id.is_empty() {
+                        continue;
+                    }
+                    if svc == "discord" {
+                        queue.push(format!("{root}/discord/server/{id}"));
+                    } else {
+                        queue.push(format!("{root}/{svc}/user/{id}"));
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
         }
     }
 
@@ -516,6 +659,18 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://kemono.su/discord/server/111/222").unwrap()),
             Some(Mode::DiscordChannel { server_id, channel_id, .. }) if server_id == "111" && channel_id == "222"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://kemono.cr/account/favorites/artists?type=post").unwrap()),
+            Some(Mode::Favorites { fav_type, .. }) if fav_type == "post"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://kemono.cr/favorites").unwrap()),
+            Some(Mode::Favorites { fav_type, .. }) if fav_type == "artist"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://kemono.cr/artists?service=patreon&q=alice").unwrap()),
+            Some(Mode::Artists { service: Some(svc), query: Some(q), .. }) if svc == "patreon" && q == "alice"
         ));
     }
 

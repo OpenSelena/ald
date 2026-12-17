@@ -19,6 +19,7 @@ enum Mode {
     User { user: String, sort: String },
     Search { query: String },
     Submission { id: String },
+    Redirect { url: String },
 }
 
 pub struct RedditExtractor;
@@ -30,7 +31,11 @@ fn user_agent() -> String {
 fn is_reddit_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("reddit.com") | Some("www.reddit.com") | Some("old.reddit.com") | Some("np.reddit.com")
+        Some("reddit.com")
+            | Some("www.reddit.com")
+            | Some("old.reddit.com")
+            | Some("np.reddit.com")
+            | Some("redd.it")
     )
 }
 
@@ -44,13 +49,30 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     if !is_reddit_host(url) {
         return None;
     }
+    let host = url.host_str()?.to_ascii_lowercase();
     let segments: Vec<String> = url
         .path_segments()?
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .collect();
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    if host == "redd.it" {
+        return match refs.as_slice() {
+            [id] if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) => {
+                Some(Mode::Submission { id: (*id).to_string() })
+            }
+            _ => None,
+        };
+    }
     match refs.as_slice() {
+        [kind @ ("r" | "u" | "user"), target, "s", share_id]
+            if !target.is_empty() && !share_id.is_empty() =>
+        {
+            let prefix = if *kind == "u" { "user" } else { *kind };
+            Some(Mode::Redirect {
+                url: format!("https://www.reddit.com/{prefix}/{target}/s/{share_id}"),
+            })
+        }
         ["r", sub] if !sub.is_empty() => Some(Mode::Subreddit {
             subreddit: sub.to_string(),
             sort: "hot".into(),
@@ -79,6 +101,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }),
         ["search"] => Some(Mode::Search {
             query: query_param(url, "q").unwrap_or_default(),
+        }),
+        [sort] if SORTS.contains(sort) => Some(Mode::Subreddit {
+            subreddit: String::new(),
+            sort: (*sort).to_string(),
         }),
         [] => Some(Mode::Subreddit {
             subreddit: String::new(),
@@ -375,6 +401,23 @@ impl Extractor for RedditExtractor {
                 let base = format!("{host_base}/search.json?{query_string}");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
             }
+            Mode::Redirect { url: share_url } => {
+                let loc = match ctx
+                    .client
+                    .redirect_location(&share_url, &[("User-Agent", ua.as_str())])
+                    .await
+                {
+                    Ok((_, Some(location))) if !location.is_empty() => location,
+                    _ => {
+                        let (_, final_url) = ctx
+                            .client
+                            .get_text_final(&share_url, &[("User-Agent", ua.as_str())])
+                            .await?;
+                        final_url.to_string()
+                    }
+                };
+                queue.push(loc.split('?').next().unwrap_or(&loc).to_string());
+            }
         }
         Ok(Extraction { items, queue })
     }
@@ -446,6 +489,22 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://old.reddit.com/r/pics/comments/abc123/title/").unwrap()),
             Some(Mode::Submission { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://redd.it/abc123").unwrap()),
+            Some(Mode::Submission { id }) if id == "abc123"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.reddit.com/r/pics/s/abc456GHIJ").unwrap()),
+            Some(Mode::Redirect { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.reddit.com/").unwrap()),
+            Some(Mode::Subreddit { subreddit, sort }) if subreddit.is_empty() && sort == "hot"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.reddit.com/top").unwrap()),
+            Some(Mode::Subreddit { subreddit, sort }) if subreddit.is_empty() && sort == "top"
         ));
         assert!(parse_mode(&Url::parse("https://i.redd.it/xyz.jpg").unwrap()).is_none());
     }

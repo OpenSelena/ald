@@ -79,6 +79,7 @@ fn is_host(url: &Url) -> bool {
         || host == "fxdeviantart.com"
         || host.ends_with(".fxdeviantart.com")
         || host == "sta.sh"
+        || host == "fav.me"
 }
 
 fn has_query_key(query_raw: &str, key: &str) -> bool {
@@ -179,6 +180,20 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     let fragment = url.fragment().unwrap_or("");
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
 
+    if host == "fav.me" {
+        return match refs.as_slice() {
+            [code, ..] => code
+                .strip_prefix('d')
+                .or_else(|| code.strip_prefix('D'))
+                .and_then(|rest| u64::from_str_radix(rest, 36).ok())
+                .map(|id| Mode::Deviation {
+                    user: String::new(),
+                    slug: id.to_string(),
+                }),
+            _ => None,
+        };
+    }
+
     if let Some(user) = host_user {
         return parse_user_subpath(user, &refs, query_raw, fragment, true);
     }
@@ -190,6 +205,20 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 legacy: false,
             })
         }
+        ["view", id, ..] | ["deviation", id, ..]
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            Some(Mode::Deviation {
+                user: String::new(),
+                slug: (*id).to_string(),
+            })
+        }
+        ["view.php"] | ["view-full.php"] => query_value(query_raw, "id")
+            .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+            .map(|id| Mode::Deviation {
+                user: String::new(),
+                slug: id,
+            }),
         ["tag", tag, ..] => Some(Mode::Tag {
             tag: (*tag).to_string(),
         }),
@@ -1389,8 +1418,20 @@ impl Extractor for DeviantartExtractor {
                 })
             }
             Mode::Deviation { user, slug } => {
-                let page_url = format!("{ROOT}/{user}/{slug}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let (html, page_url, resolved_user) = if user.is_empty() {
+                    let bare_url = format!("{ROOT}/view/{slug}/");
+                    let (body, fin) = ctx.client.get_text_final(&bare_url, &[]).await?;
+                    let found_user = fin
+                        .path_segments()
+                        .and_then(|mut s| s.next().map(str::to_string))
+                        .filter(|u| !u.is_empty() && u != "view")
+                        .unwrap_or_default();
+                    (body, fin.to_string(), found_user)
+                } else {
+                    let page_url = format!("{ROOT}/{user}/{slug}");
+                    let body = ctx.client.get_text(&page_url, &[]).await?;
+                    (body, page_url, user.clone())
+                };
                 let Some(media_url) = og_value(&html, "og:image") else {
                     return Ok(Extraction::default());
                 };
@@ -1406,8 +1447,8 @@ impl Extractor for DeviantartExtractor {
                     .unwrap_or_else(|| slug.clone());
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "deviantart".into());
-                fields.insert("user".into(), user.clone());
-                fields.insert("username".into(), user.clone());
+                fields.insert("user".into(), resolved_user.clone());
+                fields.insert("username".into(), resolved_user);
                 fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
                 fields.insert("id".into(), slug.clone());
                 fields.insert("filename".into(), stem);
@@ -1613,6 +1654,22 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.deviantart.com/alice/about#watching").unwrap()),
             Some(Mode::Following { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://fav.me/d12345").unwrap()),
+            Some(Mode::Deviation { slug, .. }) if slug == "1776965"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.deviantart.com/view/987654").unwrap()),
+            Some(Mode::Deviation { slug, .. }) if slug == "987654"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.deviantart.com/deviation/987654").unwrap()),
+            Some(Mode::Deviation { slug, .. }) if slug == "987654"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.deviantart.com/view.php?id=987654").unwrap()),
+            Some(Mode::Deviation { slug, .. }) if slug == "987654"
         ));
     }
 

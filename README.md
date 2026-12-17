@@ -20,7 +20,7 @@ Supported sites so far:
 
 - `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, feeds, lists, follows, avatars, banners, bookmarks (`/saved`), search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
 - `e621`, `e926`, `e6ai`: tag searches, pools, popular, favorites, artist lookup/search, and single posts (`e621.net`, `e621.cc`, `e621.anthro.fr`)
-- `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, media assets, popular, pools, random, artist lookup/search
+- `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, media assets, popular, pools, favorite groups, random, artist lookup/search
 - `gelbooru` (`gelbooru.com`), `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2.5 / 0.2 listings, pools, favorites, redirects, and single posts
 - Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
 - `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
@@ -28,14 +28,14 @@ Supported sites so far:
 - `realbooru`: additional booru-family site
 - `3dbooru`: tag searches, single posts, pools, and popular pages on `behoimi.org` via `/post/index.json`
 - `scatbooru`: tag searches, favorites, and single posts on `scatbooru.co.uk`
-- `reddit`: subreddit/user/search listings, single submissions, galleries
+- `reddit`: home feed, subreddit/user/search listings, single submissions (`redd.it`), share redirects (`/s/`), galleries
 - `tumblr`: blogs, day archives, likes, following/followers, tags, search, single posts (legacy read + v2 API)
 - `mangadex`: manga chapter queues, chapters, covers, authors, lists/list feeds, updates feed, following
 - XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, TitsInTops, …): threads, forums (queued), media albums/categories/items/users, members
 - Image hosts: Postimg, Pixhost, Imagetwist, TurboImageHost, Imx.to, and more
 - Chevereto hosts (`jpgfish`, `imglike`, `putmega`): files, albums, categories, users
 - `sankaku`, `sankakucomplex`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2, `sankaku.app`) and `news.sankakucomplex.com` articles
-- `pixiv`, `pixiv-novel`: artworks (incl. multi-page & unlisted), users, avatars, backgrounds, series, search, ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
+- `pixiv`, `pixiv-novel`: artworks (incl. multi-page & unlisted), users, bookmarks, following, followed feed (`/bookmark_new_illust.php`), dashboard, avatars, backgrounds, series, search (`/search.php` & `/tags/`), ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
 - `dynastyscans`: series → chapters, chapters, images, search
 - `comick`: manga → chapters, chapters
 - `bunkr`: albums (queued files), file pages
@@ -56,7 +56,7 @@ Supported sites so far:
 - `lolisafe`: generic Lolisafe albums (`/a/<id>`) via `/api/album/get`
 - `patreon`: API v2 paginated creator/collection/home posts + single-post bootstrap (with OpenGraph fallback)
 - `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
-- `kemono` / `coomer`: posts, creator archives, search, Discord channels via `/api/v1`
+- `kemono` / `coomer`: posts, creator archives, favorites, artists directory, search, Discord channels/servers via `/api/v1`
 - `fanbox`: Pixiv Fanbox posts, creators, tags, home/supporting feeds, and `pixiv.net/fanbox/creator` redirects
 - `artstation`: artworks (`4k`), user portfolios/albums/likes/collections/following, challenges, search, `artstn.co` links
 - `wallhaven`: wallpapers, searches, user uploads, favorites/collections (`extractor.wallhaven.api-key`)
@@ -185,7 +185,7 @@ Supported sites so far:
 - `turbo`: albums and media files on `turbo.cr`, `turbovid.cr`, and `saint*` hosts
 - `facebook`: photos, paginated sets/posts, HD videos/audio, user photos, albums, avatars, and profile info
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
-- `deviantart`: galleries/folders via RSS or DeviantArt OAuth2 (`mature_content=true`), favorites/collections, scraps, journals, statuses, tags, search/gallery-search, watched deviations/posts, avatars, backgrounds/banners, following (`watching`), `sta.sh` links, single deviations via OpenGraph
+- `deviantart`: galleries/folders via RSS or DeviantArt OAuth2 (`mature_content=true`), favorites/collections, scraps, journals, statuses, tags, search/gallery-search, watched deviations/posts, avatars, backgrounds/banners, following (`watching`), `sta.sh` & `fav.me` links, `/view/<id>` and single deviations via OpenGraph
 - `oauth`: interactive OAuth setup (`oauth:pixiv`, `oauth:reddit`, `oauth:deviantart`, `oauth:flickr`, `oauth:tumblr`, `oauth:smugmug`, `oauth:mastodon:<instance>`); caches tokens under `~/.cache/ald/tokens.json` (`extractor.<site>.refresh-token` / `access-token` / `access-token-secret` also accept explicit values or `"cache"`)
 - `urlshortener`: shortlink expansion (`bit.ly`, `t.co`) into the URL queue
 - `recursive`: link extraction crawler for `recursive:<url>` / `r:<url>` and local `r:file:///path` lists

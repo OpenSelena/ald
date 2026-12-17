@@ -17,6 +17,7 @@ enum Mode {
     Post(String),
     MediaAsset(String),
     Pool(String),
+    Favgroup(String),
     Random(String),
     Popular { params: Vec<(String, String)> },
     Artist(String),
@@ -70,6 +71,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }
         ["pools", id] | ["pool", "show", id] if is_digits(id) => {
             Some(Mode::Pool((*id).to_string()))
+        }
+        ["favorite_groups", id]
+        | ["favorite_group", "show", id]
+        | ["favorite_groups", "show", id]
+            if is_digits(id) =>
+        {
+            Some(Mode::Favgroup((*id).to_string()))
         }
         ["media_assets", id] if is_digits(id) => Some(Mode::MediaAsset((*id).to_string())),
         ["popular"] | ["explore", "posts", "popular"] => Some(Mode::Popular {
@@ -220,6 +228,25 @@ fn posts_array(value: &Value) -> Vec<Value> {
     }
 }
 
+fn apply_collection_order(items: &mut [MediaItem], post_ids: &[String]) {
+    if !post_ids.is_empty() {
+        let index: BTreeMap<String, usize> = post_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.clone(), i + 1))
+            .collect();
+        for item in items.iter_mut() {
+            if let Some(num) = item.fields.get("id").and_then(|id| index.get(id)) {
+                item.fields.insert("num".into(), num.to_string());
+            }
+        }
+    } else {
+        for (offset, item) in items.iter_mut().enumerate() {
+            item.fields.insert("num".into(), (offset + 1).to_string());
+        }
+    }
+}
+
 #[async_trait]
 impl Extractor for DanbooruExtractor {
     fn name(&self) -> &'static str {
@@ -314,24 +341,36 @@ impl Extractor for DanbooruExtractor {
                 let before = items.len();
                 collect_tag_posts(ctx, &root, category, &tags, &extra, &mut items, &mut queue)
                     .await?;
-                if !post_ids.is_empty() {
-                    let index: BTreeMap<String, usize> = post_ids
-                        .iter()
-                        .enumerate()
-                        .map(|(i, id)| (id.clone(), i + 1))
-                        .collect();
-                    for item in items.iter_mut().skip(before) {
-                        if let Some(id) = item.fields.get("id").cloned() {
-                            if let Some(num) = index.get(&id) {
-                                item.fields.insert("num".into(), num.to_string());
-                            }
-                        }
-                    }
-                } else {
-                    for (offset, item) in items.iter_mut().skip(before).enumerate() {
-                        item.fields.insert("num".into(), (offset + 1).to_string());
-                    }
-                }
+                apply_collection_order(&mut items[before..], &post_ids);
+            }
+            Mode::Favgroup(fav_id) => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{root}/favorite_groups/{fav_id}.json"), &headers)
+                    .await?;
+                let fav = data.get("favorite_group").unwrap_or(&data);
+                let fav_name = fav
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .replace('_', " ");
+                let post_ids: Vec<String> = fav
+                    .get("post_ids")
+                    .and_then(Value::as_array)
+                    .map(|list| list.iter().map(|v| v.to_string()).collect())
+                    .unwrap_or_default();
+                let mut extra = BTreeMap::new();
+                extra.insert("favgroup_id".into(), fav_id.clone());
+                extra.insert("favgroup_name".into(), fav_name.clone());
+                extra.insert(
+                    "search_tags".into(),
+                    format!("favgroup/{fav_id} {fav_name}"),
+                );
+                let tags = format!("ordfavgroup:{fav_id}");
+                let before = items.len();
+                collect_tag_posts(ctx, &root, category, &tags, &extra, &mut items, &mut queue)
+                    .await?;
+                apply_collection_order(&mut items[before..], &post_ids);
             }
             Mode::MediaAsset(id) => {
                 let data = ctx
@@ -565,6 +604,14 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://booru.allthefallen.moe/pools/42").unwrap()),
             Some(Mode::Pool(_))
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/favorite_groups/77").unwrap()),
+            Some(Mode::Favgroup(id)) if id == "77"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/favorite_group/show/88").unwrap()),
+            Some(Mode::Favgroup(id)) if id == "88"
         ));
         assert!(parse_mode(&Url::parse("https://danbooru.donmai.us/users").unwrap()).is_none());
         assert!(matches!(
