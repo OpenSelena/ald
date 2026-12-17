@@ -98,9 +98,11 @@ fn build_dest_path(
     dest_dir.join(filename)
 }
 
-fn collect_input_urls(args: &Cli) -> Result<(Vec<String>, Vec<(PathBuf, InputAction, Vec<String>)>)> {
+type TrackedInputFile = (PathBuf, InputAction, Vec<String>);
+
+fn collect_input_urls(args: &Cli) -> Result<(Vec<String>, Vec<TrackedInputFile>)> {
     let mut raw_urls: Vec<String> = args.urls.clone();
-    let mut tracked_files: Vec<(PathBuf, InputAction, Vec<String>)> = Vec::new();
+    let mut tracked_files: Vec<TrackedInputFile> = Vec::new();
 
     let mut load_file = |file: &Path, action: InputAction| -> Result<()> {
         let text = std::fs::read_to_string(file)
@@ -131,10 +133,7 @@ fn collect_input_urls(args: &Cli) -> Result<(Vec<String>, Vec<(PathBuf, InputAct
     Ok((raw_urls, tracked_files))
 }
 
-fn update_input_files(
-    tracked: &[(PathBuf, InputAction, Vec<String>)],
-    failed_inputs: &HashSet<String>,
-) {
+fn update_input_files(tracked: &[TrackedInputFile], failed_inputs: &HashSet<String>) {
     for (path, action, urls) in tracked {
         let Ok(content) = std::fs::read_to_string(path) else {
             continue;

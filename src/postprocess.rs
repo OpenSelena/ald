@@ -113,12 +113,14 @@ pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<
     for raw in cli.print_specs.iter().chain(cli.print_and_download.iter()) {
         ops.push(parse_print_spec(raw, None));
     }
-    for pair in cli
+    for [fmt, file] in cli
         .print_to_file
-        .chunks_exact(2)
-        .chain(cli.print_to_file_and_download.chunks_exact(2))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .chain(cli.print_to_file_and_download.as_chunks::<2>().0.iter())
     {
-        ops.push(parse_print_spec(&pair[0], Some(PathBuf::from(&pair[1]))));
+        ops.push(parse_print_spec(fmt, Some(PathBuf::from(file))));
     }
 
     if cli.no_postprocessors {
