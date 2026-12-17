@@ -388,6 +388,15 @@ impl PathSanitizer {
     }
 
     pub fn clean_segment(&self, raw: &str) -> String {
+        let s = self.clean_chars(raw);
+        if let Some(ref conv) = self.path_convert {
+            crate::template::apply_conversions(conv, &s)
+        } else {
+            s
+        }
+    }
+
+    pub fn clean_chars(&self, raw: &str) -> String {
         let mut s = raw.to_string();
         if self.remove_controls {
             s.retain(|c| !c.is_control() && c != '\x7f');
@@ -463,9 +472,6 @@ impl PathSanitizer {
         if s == "." || s == ".." {
             s = format!("{s}{}", self.replace);
         }
-        if let Some(ref conv) = self.path_convert {
-            s = crate::template::apply_conversions(conv, &s);
-        }
         s
     }
 
@@ -481,11 +487,11 @@ impl PathSanitizer {
         let mut cleaned = BTreeMap::new();
         for (k, v) in fields {
             if k == "extension" {
-                cleaned.insert(k.clone(), self.clean_segment(&self.map_extension(v)));
+                cleaned.insert(k.clone(), self.clean_chars(&self.map_extension(v)));
             } else if k.starts_with('_') {
                 cleaned.insert(k.clone(), v.clone());
             } else {
-                cleaned.insert(k.clone(), self.clean_segment(v));
+                cleaned.insert(k.clone(), self.clean_chars(v));
             }
         }
         cleaned

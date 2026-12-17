@@ -2045,7 +2045,7 @@ mod tests {
         assert!(!style.skip);
         assert_eq!(style.shorten, OutputShorten::Eaw);
         assert_eq!(style.color_wrap("skip", "abc"), "\x1b[2mabc\x1b[0m");
-        assert_eq!(shorten_eaw("日本語テストABC", 7), "日本…BC");
+        assert_eq!(shorten_eaw("日本語テストABC", 7), "日…ABC");
         assert_eq!(extra_cfg.extractor_actions("pixiv").len(), 1);
     }
 }

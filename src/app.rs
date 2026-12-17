@@ -263,7 +263,7 @@ fn build_dest_path_with_default(
     kw_default: Option<&str>,
 ) -> PathBuf {
     let safe_fields = config.sanitizer.sanitize_fields(raw_fields);
-    let safe_default = kw_default.map(|d| config.sanitizer.clean_segment(d));
+    let safe_default = kw_default.map(|d| config.sanitizer.clean_chars(d));
     let mut dest_dir = base_dir.to_path_buf();
     for seg in template::render_with_default(dir_fmt, &safe_fields, safe_default.as_deref())
         .split(['/', '\\'])
@@ -1403,14 +1403,14 @@ mod tests {
     fn builds_paths_with_keywords_default_and_path_convert() {
         let mut cfg = RuntimeConfig::from_cli(&Cli::parse_from(["ald", "--ignore-config"])).unwrap();
         cfg.keywords_default = Some("None".into());
-        cfg.sanitizer = cfg.sanitizer.with_convert_and_extended(Some("lg"), false);
-        let fields = BTreeMap::from([("id".into(), "42".into())]);
+        cfg.sanitizer = cfg.sanitizer.with_convert_and_extended(Some("l"), false);
+        let fields = BTreeMap::from([("id".into(), "42".into()), ("extension".into(), "JPG".into())]);
         let dest = build_dest_path_for(
             &cfg,
             "pixiv",
             Path::new("/tmp/base"),
             "{category}/{artist}",
-            "{id}_{title}.jpg",
+            "{id}_{title}.{extension}",
             &fields,
         );
         assert_eq!(dest, PathBuf::from("/tmp/base/none/none/42_none.jpg"));
