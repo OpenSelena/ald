@@ -1,10 +1,10 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{between, unescape_html, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{unescape_html, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://issuu.com";
 
