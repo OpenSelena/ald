@@ -15,6 +15,8 @@ enum Mode {
     Album { key: String },
     Gallery { key: String },
     User { user: String, favorites: bool },
+    FavoriteFolder { user: String, folder_id: String },
+    UserMe { hidden: bool },
     Subreddit { sub: String },
     Tag { tag: String },
     Search { query: String },
@@ -94,6 +96,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             let _ = sub;
             extract_id_suffix(slug).map(|key| Mode::Image { key })
         }
+        ["user", "me"] | ["user", "me", "posts"] => Some(Mode::UserMe { hidden: false }),
+        ["user", "me", "hidden"] | ["user", "me", "posts", "hidden"] => {
+            Some(Mode::UserMe { hidden: true })
+        }
         ["user", user] | ["user", user, "posts" | "submitted"] if *user != "me" => {
             Some(Mode::User {
                 user: (*user).to_string(),
@@ -104,6 +110,14 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             user: (*user).to_string(),
             favorites: true,
         }),
+        ["user", user, "favorites", "folder", folder_id, ..]
+            if folder_id.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            Some(Mode::FavoriteFolder {
+                user: (*user).to_string(),
+                folder_id: (*folder_id).to_string(),
+            })
+        }
         ["search"] => url
             .query_pairs()
             .find(|(k, _)| k == "q")
@@ -232,6 +246,69 @@ async fn api_v3_paginate_queue(
     Ok(queue)
 }
 
+async fn api_v2_paginate_queue(
+    ctx: &Ctx<'_>,
+    endpoint: &str,
+    auth: &str,
+    client_id_val: &str,
+    start_page: usize,
+    extra_pairs: &[(&str, &str)],
+) -> Result<Vec<String>> {
+    let mut queue = Vec::new();
+    for offset in 0..50usize {
+        let page = start_page + offset;
+        let page_str = page.to_string();
+        let mut url = Url::parse(&format!("{API_ROOT}{endpoint}"))?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("client_id", client_id_val);
+            pairs.append_pair("page", &page_str);
+            for (k, v) in extra_pairs {
+                pairs.append_pair(k, v);
+            }
+        }
+        let resp = ctx
+            .client
+            .get_json(
+                url.as_str(),
+                &[("Authorization", auth), ("Origin", SITE_ROOT)],
+            )
+            .await?;
+        let arr = resp
+            .get("data")
+            .and_then(Value::as_array)
+            .or_else(|| resp.as_array())
+            .cloned()
+            .unwrap_or_default();
+        if arr.is_empty() {
+            break;
+        }
+        for entry in &arr {
+            let Some(id) = entry.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let is_album = entry
+                .get("is_album")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                || entry.get("is_album").is_none()
+                    && entry
+                        .get("cover_id")
+                        .or_else(|| entry.get("image_count"))
+                        .is_some();
+            let target = if is_album {
+                format!("{SITE_ROOT}/a/{id}")
+            } else {
+                format!("{SITE_ROOT}/{id}")
+            };
+            if !queue.contains(&target) {
+                queue.push(target);
+            }
+        }
+    }
+    Ok(queue)
+}
+
 #[async_trait]
 impl Extractor for ImgurExtractor {
     fn name(&self) -> &'static str {
@@ -345,6 +422,41 @@ impl Extractor for ImgurExtractor {
                     queue,
                 })
             }
+            Mode::FavoriteFolder { user, folder_id } => {
+                let queue = api_v2_paginate_queue(
+                    ctx,
+                    &format!("/3/account/{user}/folders/{folder_id}/favorites"),
+                    &auth,
+                    &cid,
+                    0,
+                    &[("sort", "newest")],
+                )
+                .await?;
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::UserMe { hidden } => {
+                let ep = if hidden {
+                    "/post/v1/accounts/me/hidden_albums"
+                } else {
+                    "/post/v1/accounts/me/all_posts"
+                };
+                let queue = api_v2_paginate_queue(
+                    ctx,
+                    ep,
+                    &auth,
+                    &cid,
+                    1,
+                    &[("include", "media,tags,account"), ("sort", "-created_at")],
+                )
+                .await?;
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
             Mode::Subreddit { sub } => {
                 let queue =
                     api_v3_paginate_queue(ctx, &format!("/3/gallery/r/{sub}"), &auth, None, None)
@@ -413,6 +525,14 @@ mod tests {
             Some(Mode::Image { key }) if key == "abc1234"
         ));
         assert!(parse_mode(&Url::parse("https://i.imgur.com/abc1234.png").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://imgur.com/user/alice/favorites/folder/9876/cool").unwrap()),
+            Some(Mode::FavoriteFolder { user, folder_id }) if user == "alice" && folder_id == "9876"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://imgur.com/user/me/hidden").unwrap()),
+            Some(Mode::UserMe { hidden: true })
+        ));
     }
 
     #[test]

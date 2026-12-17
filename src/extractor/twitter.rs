@@ -6,10 +6,34 @@ use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UserTimelineKind {
+    Media,
+    Tweets,
+    WithReplies,
+    Likes,
+    Highlights,
+}
+
 enum Mode {
     Status { username: String, id: String },
-    User { username: String },
+    Quotes { id: String },
+    User { username: String, kind: UserTimelineKind },
     Search { query: String },
+    Hashtag { tag: String },
+    Home { following: bool },
+    Notifications,
+    Bookmarks,
+    List { id: String },
+    ListMembers { id: String },
+    Community { id: String },
+    Communities,
+    Event { id: String },
+    Info { username: String },
+    Avatar { username: String },
+    Background { username: String },
+    Followers { username: String },
+    Following { username: String },
 }
 
 pub struct TwitterExtractor;
@@ -25,6 +49,18 @@ fn is_x_host(url: &Url) -> bool {
     )
 }
 
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+fn is_reserved_user(s: &str) -> bool {
+    matches!(
+        s,
+        "home" | "explore" | "notifications" | "messages" | "bookmarks" | "i"
+            | "search" | "settings" | "hashtag" | "intent"
+    )
+}
+
 fn parse_mode(url: &Url) -> Option<Mode> {
     if !is_x_host(url) {
         return None;
@@ -34,11 +70,59 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
-        [user, "status", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Status {
-            username: (*user).to_string(),
+        ["home"] | ["home", "for-you"] | ["home", "for_you"] => {
+            Some(Mode::Home { following: false })
+        }
+        ["home", "following"] => Some(Mode::Home { following: true }),
+        ["notifications", ..] | ["i", "timeline", ..] => Some(Mode::Notifications),
+        ["i", "bookmarks", ..] => Some(Mode::Bookmarks),
+        ["i", "lists", id] if is_digits(id) => Some(Mode::List {
             id: (*id).to_string(),
         }),
-        ["i", "status", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Status {
+        ["i", "lists", id, "members"] if is_digits(id) => Some(Mode::ListMembers {
+            id: (*id).to_string(),
+        }),
+        ["i", "communities", id, ..] if is_digits(id) => Some(Mode::Community {
+            id: (*id).to_string(),
+        }),
+        [user, "communities"] if *user == "i" || !is_reserved_user(user) => {
+            Some(Mode::Communities)
+        }
+        ["i", "events", id, ..] if is_digits(id) => Some(Mode::Event {
+            id: (*id).to_string(),
+        }),
+        ["i", "user", id] if is_digits(id) => Some(Mode::User {
+            username: format!("id:{id}"),
+            kind: UserTimelineKind::Media,
+        }),
+        ["i", "user", id, "info"] if is_digits(id) => Some(Mode::Info {
+            username: format!("id:{id}"),
+        }),
+        ["intent", "user"] => url
+            .query_pairs()
+            .find(|(k, _)| k == "user_id")
+            .map(|(_, id)| Mode::User {
+                username: format!("id:{id}"),
+                kind: UserTimelineKind::Media,
+            }),
+        ["hashtag", tag, ..] => Some(Mode::Hashtag {
+            tag: (*tag).to_string(),
+        }),
+        [_user, "status", id, "quotes", ..] if is_digits(id) => Some(Mode::Quotes {
+            id: (*id).to_string(),
+        }),
+        [user, "status", id, ..] if is_digits(id) => Some(Mode::Status {
+            username: if *user == "i" { String::new() } else { (*user).to_string() },
+            id: (*id).to_string(),
+        }),
+        ["i", "status", id, ..] if is_digits(id) => Some(Mode::Status {
+            username: String::new(),
+            id: (*id).to_string(),
+        }),
+        ["i", "web", "status", id, "quotes", ..] if is_digits(id) => Some(Mode::Quotes {
+            id: (*id).to_string(),
+        }),
+        ["i", "web", "status", id, ..] if is_digits(id) => Some(Mode::Status {
             username: String::new(),
             id: (*id).to_string(),
         }),
@@ -49,15 +133,47 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 .map(|(_, v)| v.into_owned())
                 .unwrap_or_default(),
         }),
-        [user]
-            if !matches!(
-                *user,
-                "home" | "explore" | "notifications" | "messages" | "bookmarks" | "i"
-                    | "search" | "settings"
-            ) =>
-        {
-            Some(Mode::User { username: (*user).to_string() })
+        [user, "tweets"] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::Tweets,
+        }),
+        [user, "with_replies"] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::WithReplies,
+        }),
+        [user, "media"] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::Media,
+        }),
+        [user, "likes"] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::Likes,
+        }),
+        [user, "highlights"] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::Highlights,
+        }),
+        [user, "info"] if !is_reserved_user(user) => Some(Mode::Info {
+            username: (*user).to_string(),
+        }),
+        [user, "photo"] if !is_reserved_user(user) => Some(Mode::Avatar {
+            username: (*user).to_string(),
+        }),
+        [user, "header_photo"] if !is_reserved_user(user) => Some(Mode::Background {
+            username: (*user).to_string(),
+        }),
+        [user, "followers"] | [user, "verified_followers"] if !is_reserved_user(user) => {
+            Some(Mode::Followers {
+                username: (*user).to_string(),
+            })
         }
+        [user, "following"] if !is_reserved_user(user) => Some(Mode::Following {
+            username: (*user).to_string(),
+        }),
+        [user] if !is_reserved_user(user) => Some(Mode::User {
+            username: (*user).to_string(),
+            kind: UserTimelineKind::Media,
+        }),
         _ => None,
     }
 }
@@ -196,7 +312,33 @@ async fn find_query_id(ctx: &Ctx<'_>, html: &str, operation: &str) -> Option<Str
             }
         }
     }
-    None
+    default_query_id(operation).map(str::to_string)
+}
+
+fn default_query_id(operation: &str) -> Option<&'static str> {
+    match operation {
+        "UserTweets" => Some("E8Wq-_jFSaU7hxVcuOPR9g"),
+        "UserTweetsAndReplies" => Some("-O3QOHrVn1aOm_cF5wyTCQ"),
+        "UserHighlightsTweets" => Some("gmHw9geMTncZ7jeLLUUNOw"),
+        "UserMedia" => Some("jCRhbOzdgOHp6u9H4g2tEg"),
+        "Likes" => Some("TGEKkJG_meudeaFcqaxM-Q"),
+        "Bookmarks" => Some("pLtjrO4ubNh996M_Cubwsg"),
+        "SearchTimeline" => Some("4fpceYZ6-YQCx_JSl_Cn_A"),
+        "CommunityTweetsTimeline" => Some("Nyt-88UX4-pPCImZNUl9RQ"),
+        "CommunityMediaTimeline" => Some("ZniZ7AAK_VVu1xtSx1V-gQ"),
+        "CommunitiesMainPageTimeline" => Some("p048a9n3hTPppQyK7FQTFw"),
+        "HomeTimeline" => Some("DXmgQYmIft1oLP6vMkJixw"),
+        "HomeLatestTimeline" => Some("SFxmNKWfN9ySJcXG_tjX8g"),
+        "ListLatestTweetsTimeline" => Some("06JtmwM8k_1cthpFZITVVA"),
+        "ListMembers" => Some("naea_MSad4pOb-D6_oVv_g"),
+        "Followers" => Some("i6PPdIMm1MO7CpAqjau7sw"),
+        "Following" => Some("SaWqzw0TFAWMx1nXWjXoaQ"),
+        "UserByRestId" => Some("8r5oa_2vD0WkhIAOkY4TTA"),
+        "UserByScreenName" => Some("ck5KkZ8t5cOmoLssopN99Q"),
+        "TweetResultByRestId" => Some("qxWQxcMLiTPcavz9Qy5hwQ"),
+        "TweetDetail" => Some("iFEr5AcP121Og4wx9Yqo3w"),
+        _ => None,
+    }
 }
 
 fn unwrap_tweet(result: &Value) -> &Value {
@@ -227,20 +369,131 @@ fn gql_media_urls(result: &Value) -> Vec<String> {
     urls
 }
 
+fn timeline_instructions(data: &Value) -> Option<&Vec<Value>> {
+    for ptr in [
+        "/data/user/result/timeline_v2/timeline/instructions",
+        "/data/user/result/timeline/timeline/instructions",
+        "/data/search_by_raw_query/search_timeline/timeline/instructions",
+        "/data/bookmark_timeline_v2/timeline/instructions",
+        "/data/list/tweets_timeline/timeline/instructions",
+        "/data/list/members_timeline/timeline/instructions",
+        "/data/home/home_timeline_urt/instructions",
+        "/data/communityResults/result/community_media_timeline/timeline/instructions",
+        "/data/communityResults/result/ranked_community_timeline/timeline/instructions",
+        "/data/viewer/communities_timeline/timeline/instructions",
+    ] {
+        if let Some(arr) = data.pointer(ptr).and_then(Value::as_array) {
+            return Some(arr);
+        }
+    }
+    None
+}
+
+fn push_tweet_result(result: &Value, user_label: &str, items: &mut Vec<MediaItem>) {
+    let result = unwrap_tweet(result);
+    let legacy = result.get("legacy");
+    let tweet_id = legacy
+        .and_then(|l| l.get("id_str"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if tweet_id.is_empty() {
+        return;
+    }
+    let screen_name = result
+        .pointer("/core/user_results/result/legacy/screen_name")
+        .or_else(|| result.pointer("/core/user_results/result/core/screen_name"))
+        .and_then(Value::as_str)
+        .unwrap_or(user_label)
+        .to_string();
+    let created = legacy
+        .and_then(|l| l.get("created_at"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let text = legacy
+        .and_then(|l| l.get("full_text"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    for (index, media_url) in gql_media_urls(result).iter().enumerate() {
+        let stem = media_url
+            .split('?')
+            .next()
+            .unwrap_or(media_url)
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| tweet_id.clone());
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "twitter".into());
+        fields.insert("id".into(), tweet_id.clone());
+        fields.insert("tweet_id".into(), tweet_id.clone());
+        fields.insert("user".into(), screen_name.clone());
+        fields.insert("username".into(), screen_name.clone());
+        fields.insert("date".into(), created.clone());
+        fields.insert("created_at".into(), created.clone());
+        fields.insert("text".into(), text.clone());
+        fields.insert("num".into(), (index + 1).to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(media_url).unwrap_or_else(|| "jpg".into()),
+        );
+        items.push(MediaItem {
+            url: media_url.clone(),
+            fields,
+            referer: Some(format!("https://x.com/{screen_name}/status/{tweet_id}")),
+        });
+    }
+}
+
 fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<String>) {
-    let instructions = data
-        .pointer("/data/user/result/timeline_v2/timeline/instructions")
-        .or_else(|| data.pointer("/data/search_by_raw_query/search_timeline/timeline/instructions"))
-        .and_then(Value::as_array);
-    let Some(instructions) = instructions else {
+    let Some(instructions) = timeline_instructions(data) else {
         return (Vec::new(), None);
     };
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
     for instruction in instructions {
-        if instruction.get("type").and_then(Value::as_str) != Some("TimelineAddEntries") {
-            continue;
+        if let Some(entries) = instruction.get("entries").and_then(Value::as_array) {
+            for entry in entries {
+                let entry_id = entry.get("entryId").and_then(Value::as_str).unwrap_or("");
+                if entry_id.starts_with("cursor-bottom") {
+                    if let Some(value) = entry.pointer("/content/value").and_then(Value::as_str) {
+                        cursor = Some(value.to_string());
+                    }
+                    continue;
+                }
+                if let Some(result) = entry.pointer("/content/itemContent/tweet_results/result") {
+                    push_tweet_result(result, user_label, &mut items);
+                } else if let Some(sub_items) = entry.pointer("/content/items").and_then(Value::as_array) {
+                    for sub in sub_items {
+                        if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
+                            push_tweet_result(result, user_label, &mut items);
+                        }
+                    }
+                }
+            }
         }
+        if let Some(module_items) = instruction.get("moduleItems").and_then(Value::as_array) {
+            for sub in module_items {
+                if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
+                    push_tweet_result(result, user_label, &mut items);
+                }
+            }
+        }
+    }
+    (items, cursor)
+}
+
+fn parse_user_entries(data: &Value) -> (Vec<String>, Option<String>) {
+    let Some(instructions) = timeline_instructions(data) else {
+        return (Vec::new(), None);
+    };
+    let mut users = Vec::new();
+    let mut cursor: Option<String> = None;
+    for instruction in instructions {
         let Some(entries) = instruction.get("entries").and_then(Value::as_array) else {
             continue;
         };
@@ -252,71 +505,19 @@ fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<Str
                 }
                 continue;
             }
-            if !entry_id.starts_with("tweet-") {
-                continue;
-            }
-            let Some(result) = entry.pointer("/content/itemContent/tweet_results/result") else {
-                continue;
-            };
-            let result = unwrap_tweet(result);
-            let legacy = result.get("legacy");
-            let tweet_id = legacy
-                .and_then(|l| l.get("id_str"))
+            if let Some(screen_name) = entry
+                .pointer("/content/itemContent/user_results/result/legacy/screen_name")
+                .or_else(|| entry.pointer("/content/itemContent/user_results/result/core/screen_name"))
                 .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            if tweet_id.is_empty() {
-                continue;
-            }
-            let screen_name = result
-                .pointer("/core/user_results/result/legacy/screen_name")
-                .and_then(Value::as_str)
-                .unwrap_or(user_label)
-                .to_string();
-            let created = legacy
-                .and_then(|l| l.get("created_at"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let text = legacy
-                .and_then(|l| l.get("full_text"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            for (index, media_url) in gql_media_urls(result).iter().enumerate() {
-                let stem = media_url
-                    .split('?')
-                    .next()
-                    .unwrap_or(media_url)
-                    .rsplit('/')
-                    .next()
-                    .and_then(|name| name.rsplit_once('.'))
-                    .map(|(stem, _)| stem.to_string())
-                    .unwrap_or_else(|| tweet_id.clone());
-                let mut fields = BTreeMap::new();
-                fields.insert("category".into(), "twitter".into());
-                fields.insert("id".into(), tweet_id.clone());
-                fields.insert("tweet_id".into(), tweet_id.clone());
-                fields.insert("user".into(), screen_name.clone());
-                fields.insert("username".into(), screen_name.clone());
-                fields.insert("date".into(), created.clone());
-                fields.insert("created_at".into(), created.clone());
-                fields.insert("text".into(), text.clone());
-                fields.insert("num".into(), (index + 1).to_string());
-                fields.insert("filename".into(), stem);
-                fields.insert(
-                    "extension".into(),
-                    extension_from_url(media_url).unwrap_or_else(|| "jpg".into()),
-                );
-                items.push(MediaItem {
-                    url: media_url.clone(),
-                    fields,
-                    referer: Some(format!("https://x.com/{screen_name}/status/{tweet_id}")),
-                });
+            {
+                let target = format!("https://x.com/{screen_name}");
+                if !users.contains(&target) {
+                    users.push(target);
+                }
             }
         }
     }
-    (items, cursor)
+    (users, cursor)
 }
 
 async fn graphql_paginate(
@@ -372,17 +573,123 @@ async fn graphql_paginate(
     Ok(items)
 }
 
-async fn graphql_user_timeline(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
-    let page_url = format!("https://x.com/{username}");
-    let html = ctx.client.get_text(&page_url, &[]).await?;
-    static REST_ID_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let re = REST_ID_RE.get_or_init(|| regex::Regex::new(r#""rest_id":"(\d+)""#).unwrap());
-    let user_id = re
-        .captures(&html)
-        .map(|cap| cap[1].to_string())
-        .ok_or_else(|| anyhow::anyhow!("user id not found for {username}"))?;
-    let variables = serde_json::json!({"userId": user_id, "count": 100});
-    graphql_paginate(ctx, "UserMedia", variables, username, &page_url, &html).await
+async fn graphql_user_timeline(
+    ctx: &Ctx<'_>,
+    username: &str,
+    kind: UserTimelineKind,
+) -> Result<Vec<MediaItem>> {
+    let page_url = if let Some(rest_id) = username.strip_prefix("id:") {
+        format!("https://x.com/i/user/{rest_id}")
+    } else {
+        format!("https://x.com/{username}")
+    };
+    let html = ctx.client.get_text(&page_url, &[]).await.unwrap_or_default();
+    let user_id = if let Some(rest_id) = username.strip_prefix("id:") {
+        rest_id.to_string()
+    } else {
+        static REST_ID_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = REST_ID_RE.get_or_init(|| regex::Regex::new(r#""rest_id":"(\d+)""#).unwrap());
+        if let Some(cap) = re.captures(&html) {
+            cap[1].to_string()
+        } else {
+            let user_obj = fetch_user_object(ctx, username).await?;
+            user_obj
+                .get("rest_id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| anyhow::anyhow!("user id not found for {username}"))?
+                .to_string()
+        }
+    };
+    let operation = match kind {
+        UserTimelineKind::Media => "UserMedia",
+        UserTimelineKind::Tweets => "UserTweets",
+        UserTimelineKind::WithReplies => "UserTweetsAndReplies",
+        UserTimelineKind::Likes => "Likes",
+        UserTimelineKind::Highlights => "UserHighlightsTweets",
+    };
+    let variables = serde_json::json!({
+        "userId": user_id,
+        "count": 50,
+        "includePromotedContent": false,
+        "withVoice": true,
+    });
+    graphql_paginate(ctx, operation, variables, username, &page_url, &html).await
+}
+
+fn graphql_headers<'a>(bearer: &'a str, referer: &'a str, csrf: &'a Option<String>) -> Vec<(&'a str, &'a str)> {
+    let mut headers = vec![
+        ("Authorization", bearer),
+        ("Referer", referer),
+        ("Accept", "application/json"),
+    ];
+    if let Some(ct0) = csrf {
+        headers.push(("X-CSRF-Token", ct0.as_str()));
+    }
+    headers
+}
+
+async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
+    let (operation, variables) = if let Some(rest_id) = username.strip_prefix("id:") {
+        ("UserByRestId", serde_json::json!({ "userId": rest_id }))
+    } else {
+        (
+            "UserByScreenName",
+            serde_json::json!({ "screen_name": username, "withGrokTranslatedBio": false }),
+        )
+    };
+    let query_id = default_query_id(operation).unwrap_or("ck5KkZ8t5cOmoLssopN99Q");
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("variables", &variables.to_string())
+        .append_pair("features", &graphql_features())
+        .finish();
+    let endpoint = format!("https://twitter.com/i/api/graphql/{query_id}/{operation}?{query}");
+    let bearer = format!("Bearer {WEB_BEARER}");
+    let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
+    let headers = graphql_headers(&bearer, "https://x.com/", &csrf);
+    let data = ctx.client.get_json(&endpoint, &headers).await?;
+    data.pointer("/data/user/result")
+        .cloned()
+        .ok_or_else(|| anyhow::anyhow!("twitter user {username} not found"))
+}
+
+async fn graphql_paginate_users(
+    ctx: &Ctx<'_>,
+    operation: &str,
+    base_variables: Value,
+    referer: &str,
+) -> Result<Vec<String>> {
+    let query_id = default_query_id(operation)
+        .ok_or_else(|| anyhow::anyhow!("{operation} queryId not found"))?;
+    let mut users = Vec::new();
+    let mut cursor: Option<String> = None;
+    let features = graphql_features();
+    let bearer = format!("Bearer {WEB_BEARER}");
+    let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
+    let headers = graphql_headers(&bearer, referer, &csrf);
+
+    for _ in 0..50 {
+        let mut variables = base_variables.clone();
+        if let Some(c) = &cursor {
+            variables["cursor"] = Value::String(c.clone());
+        }
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("variables", &variables.to_string())
+            .append_pair("features", &features)
+            .finish();
+        let endpoint = format!("https://twitter.com/i/api/graphql/{query_id}/{operation}?{query}");
+        let data = ctx.client.get_json(&endpoint, &headers).await?;
+        let (batch, next_cursor) = parse_user_entries(&data);
+        for u in batch {
+            if !users.contains(&u) {
+                users.push(u);
+            }
+        }
+        match next_cursor {
+            Some(next) if Some(&next) != cursor.as_ref() && !next.is_empty() => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(users)
 }
 
 async fn graphql_search_timeline(ctx: &Ctx<'_>, query: &str) -> Result<Vec<MediaItem>> {
@@ -458,12 +765,22 @@ impl Extractor for TwitterExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported twitter URL"))?;
         match &mode {
-            Mode::User { username } => {
-                let items = match graphql_user_timeline(ctx, username).await {
+            Mode::User { username, kind } => {
+                let items = match graphql_user_timeline(ctx, username, *kind).await {
                     Ok(items) if !items.is_empty() => items,
                     _ => {
-                        scrape_timeline(ctx, &format!("https://x.com/{username}"), username)
-                            .await
+                        let page_url = match kind {
+                            UserTimelineKind::Tweets => format!("https://x.com/{username}"),
+                            UserTimelineKind::WithReplies => {
+                                format!("https://x.com/{username}/with_replies")
+                            }
+                            UserTimelineKind::Likes => format!("https://x.com/{username}/likes"),
+                            UserTimelineKind::Highlights => {
+                                format!("https://x.com/{username}/highlights")
+                            }
+                            UserTimelineKind::Media => format!("https://x.com/{username}/media"),
+                        };
+                        scrape_timeline(ctx, &page_url, username).await
                     }
                 };
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -483,6 +800,224 @@ impl Extractor for TwitterExtractor {
                     }
                 };
                 return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Hashtag { tag } => {
+                let items = graphql_search_timeline(ctx, &format!("#{tag}")).await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Quotes { id } => {
+                let q = format!("quoted_tweet_id:{id}");
+                let items = graphql_search_timeline(ctx, &q).await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Home { following } => {
+                let op = if *following { "HomeTimeline" } else { "HomeLatestTimeline" };
+                let items = graphql_paginate(
+                    ctx,
+                    op,
+                    serde_json::json!({ "count": 50, "includePromotedContent": false }),
+                    "home",
+                    "https://x.com/home",
+                    "",
+                )
+                .await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Notifications => {
+                let bearer = format!("Bearer {WEB_BEARER}");
+                let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
+                let headers = graphql_headers(&bearer, "https://x.com/notifications", &csrf);
+                let data = ctx
+                    .client
+                    .get_json("https://twitter.com/i/api/2/notifications/device_follow.json?count=50", &headers)
+                    .await?;
+                let mut queue = Vec::new();
+                if let Some(tweets) = data.pointer("/globalObjects/tweets").and_then(Value::as_object) {
+                    for tid in tweets.keys() {
+                        queue.push(format!("https://x.com/i/status/{tid}"));
+                    }
+                }
+                return Ok(Extraction { items: Vec::new(), queue });
+            }
+            Mode::Bookmarks => {
+                let items = graphql_paginate(
+                    ctx,
+                    "Bookmarks",
+                    serde_json::json!({ "count": 50, "includePromotedContent": false }),
+                    "bookmarks",
+                    "https://x.com/i/bookmarks",
+                    "",
+                )
+                .await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::List { id } => {
+                let items = graphql_paginate(
+                    ctx,
+                    "ListLatestTweetsTimeline",
+                    serde_json::json!({ "listId": id, "count": 50 }),
+                    id,
+                    &format!("https://x.com/i/lists/{id}"),
+                    "",
+                )
+                .await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::ListMembers { id } => {
+                let queue = graphql_paginate_users(
+                    ctx,
+                    "ListMembers",
+                    serde_json::json!({ "listId": id, "count": 50 }),
+                    &format!("https://x.com/i/lists/{id}/members"),
+                )
+                .await?;
+                return Ok(Extraction { items: Vec::new(), queue });
+            }
+            Mode::Community { id } => {
+                let items = graphql_paginate(
+                    ctx,
+                    "CommunityMediaTimeline",
+                    serde_json::json!({ "communityId": id, "count": 50, "withCommunity": true }),
+                    id,
+                    &format!("https://x.com/i/communities/{id}"),
+                    "",
+                )
+                .await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Communities => {
+                let items = graphql_paginate(
+                    ctx,
+                    "CommunitiesMainPageTimeline",
+                    serde_json::json!({ "count": 50, "withCommunity": true }),
+                    "communities",
+                    "https://x.com/i/communities",
+                    "",
+                )
+                .await?;
+                return Ok(Extraction { items, queue: Vec::new() });
+            }
+            Mode::Event { id } => {
+                let bearer = format!("Bearer {WEB_BEARER}");
+                let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
+                let referer = format!("https://x.com/i/events/{id}");
+                let headers = graphql_headers(&bearer, &referer, &csrf);
+                let data = ctx
+                    .client
+                    .get_json(&format!("https://twitter.com/i/api/2/live_event/timeline/{id}.json?count=50"), &headers)
+                    .await?;
+                let mut queue = Vec::new();
+                if let Some(tweets) = data.pointer("/globalObjects/tweets").and_then(Value::as_object) {
+                    for tid in tweets.keys() {
+                        queue.push(format!("https://x.com/i/status/{tid}"));
+                    }
+                }
+                return Ok(Extraction { items: Vec::new(), queue });
+            }
+            Mode::Followers { username } => {
+                let user_obj = fetch_user_object(ctx, username).await?;
+                let user_id = user_obj
+                    .get("rest_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("user id not found for {username}"))?;
+                let queue = graphql_paginate_users(
+                    ctx,
+                    "Followers",
+                    serde_json::json!({ "userId": user_id, "count": 100, "includePromotedContent": false, "withGrokTranslatedBio": false }),
+                    &format!("https://x.com/{username}/followers"),
+                )
+                .await?;
+                return Ok(Extraction { items: Vec::new(), queue });
+            }
+            Mode::Following { username } => {
+                let user_obj = fetch_user_object(ctx, username).await?;
+                let user_id = user_obj
+                    .get("rest_id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow::anyhow!("user id not found for {username}"))?;
+                let queue = graphql_paginate_users(
+                    ctx,
+                    "Following",
+                    serde_json::json!({ "userId": user_id, "count": 100, "includePromotedContent": false, "withGrokTranslatedBio": false }),
+                    &format!("https://x.com/{username}/following"),
+                )
+                .await?;
+                return Ok(Extraction { items: Vec::new(), queue });
+            }
+            Mode::Info { username } => {
+                let _ = fetch_user_object(ctx, username).await?;
+                return Ok(Extraction::default());
+            }
+            Mode::Avatar { username } => {
+                let user_obj = fetch_user_object(ctx, username).await?;
+                let screen_name = user_obj
+                    .pointer("/legacy/screen_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(username)
+                    .to_string();
+                let raw_url = user_obj
+                    .pointer("/avatar/image_url")
+                    .or_else(|| user_obj.pointer("/legacy/profile_image_url_https"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if raw_url.is_empty() || raw_url.ends_with("/default_profile_normal.png") {
+                    return Ok(Extraction::default());
+                }
+                let media_url = raw_url.replace("_normal.", ".");
+                let id_part = media_url.rsplit('/').nth(1).unwrap_or("avatar").to_string();
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "twitter".into());
+                fields.insert("id".into(), id_part);
+                fields.insert("user".into(), screen_name.clone());
+                fields.insert("username".into(), screen_name);
+                fields.insert("num".into(), "1".into());
+                fields.insert("filename".into(), "avatar".into());
+                fields.insert(
+                    "extension".into(),
+                    extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+                );
+                return Ok(Extraction {
+                    items: vec![MediaItem {
+                        url: media_url,
+                        fields,
+                        referer: Some(url.to_string()),
+                    }],
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Background { username } => {
+                let user_obj = fetch_user_object(ctx, username).await?;
+                let screen_name = user_obj
+                    .pointer("/legacy/screen_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(username)
+                    .to_string();
+                let Some(banner_url) = user_obj
+                    .pointer("/legacy/profile_banner_url")
+                    .and_then(Value::as_str)
+                else {
+                    return Ok(Extraction::default());
+                };
+                let ts = banner_url.rsplit('/').next().unwrap_or("banner");
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "twitter".into());
+                fields.insert("id".into(), ts.to_string());
+                fields.insert("user".into(), screen_name.clone());
+                fields.insert("username".into(), screen_name);
+                fields.insert("num".into(), "1".into());
+                fields.insert("filename".into(), format!("background_{ts}"));
+                fields.insert(
+                    "extension".into(),
+                    extension_from_url(banner_url).unwrap_or_else(|| "jpg".into()),
+                );
+                return Ok(Extraction {
+                    items: vec![MediaItem {
+                        url: banner_url.to_string(),
+                        fields,
+                        referer: Some(url.to_string()),
+                    }],
+                    queue: Vec::new(),
+                });
             }
             Mode::Status { .. } => {}
         }
@@ -574,7 +1109,26 @@ mod tests {
             parse_mode(&Url::parse("https://x.com/search?q=wolf").unwrap()),
             Some(Mode::Search { .. })
         ));
-        assert!(parse_mode(&Url::parse("https://x.com/home").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/home").unwrap()),
+            Some(Mode::Home { following: false })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/alice/with_replies").unwrap()),
+            Some(Mode::User { username, kind: UserTimelineKind::WithReplies }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/i/lists/12345/members").unwrap()),
+            Some(Mode::ListMembers { id }) if id == "12345"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/i/bookmarks").unwrap()),
+            Some(Mode::Bookmarks)
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://x.com/alice/photo").unwrap()),
+            Some(Mode::Avatar { username }) if username == "alice"
+        ));
     }
 
     #[test]

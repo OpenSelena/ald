@@ -84,7 +84,9 @@ fn apply_http_mtime(path: &Path, mtime_epoch: Option<i64>) {
     if let Some(secs) = mtime_epoch.filter(|&s| s >= 0) {
         let modified = UNIX_EPOCH + Duration::from_secs(secs as u64);
         let times = std::fs::FileTimes::new().set_modified(modified);
-        let _ = std::fs::set_times(path, times);
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+            let _ = file.set_times(times);
+        }
     }
 }
 

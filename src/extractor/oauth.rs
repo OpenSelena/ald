@@ -152,6 +152,11 @@ async fn open_and_receive(
     match recv_localhost_callback(bind_host, port).await {
         Ok(params) => Ok(params),
         Err(err) => {
+            if ctx.config.no_input {
+                return Err(anyhow!(
+                    "OAuth callback unavailable ({err}) and --no-input prevents interactive prompts"
+                ));
+            }
             eprintln!("Local callback server unavailable ({err}).");
             let pasted = prompt_stdin(
                 "Paste the redirected URL (or verification code/token) and press Enter: ",
@@ -418,6 +423,12 @@ async fn run_pixiv(ctx: &Ctx<'_>) -> Result<()> {
          4) Copy its 'code' query parameter (or the full callback URL) and paste it below\n\
          (This code expires ~30 seconds after logging in.)\n"
     );
+
+    if ctx.config.no_input {
+        return Err(anyhow!(
+            "oauth:pixiv: cannot prompt for authorization code when --no-input is enabled"
+        ));
+    }
 
     let pasted = prompt_stdin("code: ").await?;
     let parsed = parse_pasted_params(&pasted, "code");

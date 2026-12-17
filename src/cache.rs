@@ -173,6 +173,15 @@ impl Cache {
         };
         Ok(changed)
     }
+
+    pub fn vacuum(&self) -> Result<(u64, u64)> {
+        let before = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
+        let conn = self.conn.lock().unwrap();
+        conn.execute_batch("VACUUM;")?;
+        drop(conn);
+        let after = std::fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
+        Ok((before, after))
+    }
 }
 
 #[cfg(test)]

@@ -11,43 +11,66 @@ use crate::extractor::{between, extension_from_url, join_url, unescape_html, Ctx
 
 #[derive(Debug, Clone)]
 enum Mode {
-    Post { root: String, id: String },
-    Tag { root: String, path: String, tag: String },
-    User { root: String, path: String },
-    Search { root: String, path: String, query: String },
+    Post { category: &'static str, root: String, id: String },
+    Tag { category: &'static str, root: String, path: String, tag: String },
+    User { category: &'static str, root: String, path: String },
+    Search { category: &'static str, root: String, path: String, query: String },
 }
 
 pub struct JoyreactorExtractor;
 
-fn site_root(url: &Url) -> Option<&'static str> {
-    match url.host_str()?.to_ascii_lowercase().as_str() {
-        "joyreactor.com" | "www.joyreactor.com" => Some("https://joyreactor.com"),
-        "joyreactor.cc" | "www.joyreactor.cc" => Some("https://joyreactor.cc"),
+fn site_info(url: &Url) -> Option<(&'static str, String)> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    match host.as_str() {
+        "joyreactor.com" | "www.joyreactor.com" => Some(("joyreactor", "https://joyreactor.com".into())),
+        "joyreactor.cc" | "www.joyreactor.cc" => Some(("joyreactor", "https://joyreactor.cc".into())),
+        "pornreactor.cc" | "www.pornreactor.cc" | "fapreactor.com" | "www.fapreactor.com" => {
+            Some(("pornreactor", "http://pornreactor.cc".into()))
+        }
+        "thatpervert.com" | "www.thatpervert.com" => {
+            Some(("thatpervert", "http://thatpervert.com".into()))
+        }
+        h if h == "reactor.cc" || h.ends_with(".reactor.cc") => {
+            Some(("reactor", format!("http://{h}")))
+        }
         _ => None,
     }
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
-    let root = site_root(url)?.to_string();
+    let (category, root) = site_info(url)?;
     let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     let full_path = url.path().to_string();
     match segments.as_slice() {
         ["post", id] if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => {
             Some(Mode::Post {
+                category,
                 root,
                 id: (*id).to_string(),
             })
         }
         ["tag", tag, ..] if !tag.is_empty() => Some(Mode::Tag {
+            category,
             root,
             path: full_path,
             tag: percent_decode_str(tag).decode_utf8_lossy().into_owned(),
         }),
         ["user", user, ..] if !user.is_empty() => Some(Mode::User {
+            category,
             root,
             path: full_path,
         }),
+        ["search"] => url
+            .query_pairs()
+            .find(|(k, _)| k == "q")
+            .map(|(_, q)| Mode::Search {
+                category,
+                root,
+                path: format!("/search?q={}", url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()),
+                query: q.into_owned(),
+            }),
         ["search", query, ..] if !query.is_empty() => Some(Mode::Search {
+            category,
             root,
             path: full_path,
             query: percent_decode_str(query).decode_utf8_lossy().into_owned(),
@@ -63,6 +86,7 @@ fn src_re() -> &'static Regex {
 
 fn parse_post_block(
     block: &str,
+    category: &str,
     root: &str,
     embeds: bool,
     videos: bool,
@@ -79,7 +103,8 @@ fn parse_post_block(
         if raw_src.contains("/avatar/") || !seen.insert(raw_src.clone()) {
             continue;
         }
-        if !raw_src.contains(".joyreactor.c") {
+        let is_reactor_host = raw_src.contains("reactor.c") || raw_src.contains("thatpervert.c");
+        if !is_reactor_host {
             if embeds {
                 file_urls.push(format!("ytdl:{raw_src}"));
             }
@@ -107,7 +132,7 @@ fn parse_post_block(
     for (idx, media_url) in file_urls.into_iter().enumerate() {
         let num = idx + 1;
         let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "joyreactor".into());
+        fields.insert("category".into(), category.to_string());
         if !post_id.is_empty() {
             fields.insert("post_id".into(), post_id.to_string());
         }
@@ -157,17 +182,19 @@ fn next_page_url(html: &str, root: &str) -> Option<String> {
     }
 }
 
-async fn collect_listing_items(
-    ctx: &Ctx<'_>,
-    root: &str,
-    path: &str,
-    search_tag: Option<&str>,
+struct ListingTarget<'a> {
+    category: &'a str,
+    root: &'a str,
+    path: &'a str,
+    search_tag: Option<&'a str>,
     embeds: bool,
     videos: bool,
-    formats: Option<&[String]>,
-) -> Result<Vec<MediaItem>> {
+    formats: Option<&'a [String]>,
+}
+
+async fn collect_listing_items(ctx: &Ctx<'_>, target: ListingTarget<'_>) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
-    let mut curr = Some(format!("{root}{path}"));
+    let mut curr = Some(format!("{}{}", target.root, target.path));
     let mut visited = HashSet::new();
     while let Some(page_url) = curr {
         if !visited.insert(page_url.clone()) || visited.len() > 200 {
@@ -183,14 +210,15 @@ async fn collect_listing_items(
             }
             items.extend(parse_post_block(
                 block,
-                root,
-                embeds,
-                videos,
-                formats,
-                search_tag,
+                target.category,
+                target.root,
+                target.embeds,
+                target.videos,
+                target.formats,
+                target.search_tag,
             ));
         }
-        curr = next_page_url(&html, root).filter(|n| n.ends_with("/1/rev"));
+        curr = next_page_url(&html, target.root).filter(|n| n.ends_with("/1/rev"));
     }
     Ok(items)
 }
@@ -238,40 +266,57 @@ impl Extractor for JoyreactorExtractor {
             });
 
         let items = match mode {
-            Mode::Post { root, id } => {
+            Mode::Post { category, root, id } => {
                 let page_url = format!("{root}/post/{id}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
                 let block = between(&html, r#"class="content""#, r#"class="comment""#);
                 let scope = if block.is_empty() { &html } else { block };
-                parse_post_block(scope, &root, embeds, videos, formats.as_deref(), None)
+                parse_post_block(scope, category, &root, embeds, videos, formats.as_deref(), None)
             }
-            Mode::Tag { root, path, tag } => {
+            Mode::Tag { category, root, path, tag } => {
                 collect_listing_items(
                     ctx,
-                    &root,
-                    &path,
-                    Some(&tag),
-                    embeds,
-                    videos,
-                    formats.as_deref(),
+                    ListingTarget {
+                        category,
+                        root: &root,
+                        path: &path,
+                        search_tag: Some(&tag),
+                        embeds,
+                        videos,
+                        formats: formats.as_deref(),
+                    },
                 )
                 .await?
             }
-            Mode::Search { root, path, query } => {
+            Mode::Search { category, root, path, query } => {
                 collect_listing_items(
                     ctx,
-                    &root,
-                    &path,
-                    Some(&query),
-                    embeds,
-                    videos,
-                    formats.as_deref(),
+                    ListingTarget {
+                        category,
+                        root: &root,
+                        path: &path,
+                        search_tag: Some(&query),
+                        embeds,
+                        videos,
+                        formats: formats.as_deref(),
+                    },
                 )
                 .await?
             }
-            Mode::User { root, path } => {
-                collect_listing_items(ctx, &root, &path, None, embeds, videos, formats.as_deref())
-                    .await?
+            Mode::User { category, root, path } => {
+                collect_listing_items(
+                    ctx,
+                    ListingTarget {
+                        category,
+                        root: &root,
+                        path: &path,
+                        search_tag: None,
+                        embeds,
+                        videos,
+                        formats: formats.as_deref(),
+                    },
+                )
+                .await?
             }
         };
 
@@ -293,6 +338,9 @@ mod tests {
             "https://joyreactor.cc/tag/art",
             "https://joyreactor.com/user/alice",
             "https://joyreactor.com/search/cyberpunk",
+            "https://pornreactor.cc/tag/art",
+            "https://thatpervert.com/post/777",
+            "https://anime.reactor.cc/tag/cat",
         ] {
             assert!(JoyreactorExtractor.matches(&Url::parse(raw).unwrap()), "failed {raw}");
         }
@@ -306,7 +354,7 @@ mod tests {
             <source src="https://img10.joyreactor.cc/pics/post/webm/clip-999.webm">
             <a href="/post/777">link</a>
         "#;
-        let items = parse_post_block(block, "https://joyreactor.cc", false, true, None, None);
+        let items = parse_post_block(block, "joyreactor", "https://joyreactor.cc", false, true, None, None);
         assert_eq!(items.len(), 2);
         assert_eq!(
             items[0].url,

@@ -711,12 +711,21 @@ fn apply_one(
             Ok(dest.to_path_buf())
         }
         PostOp::Mtime { field } => {
-            if let Some(stamp) = fields.get(field).and_then(|s| parse_iso_epoch(s)) {
+            let clean = field.trim_matches(|c| c == '{' || c == '}');
+            let stamp = clean
+                .split('|')
+                .find_map(|key| {
+                    let raw = fields.get(key.trim())?;
+                    raw.trim().parse::<i64>().ok().or_else(|| parse_iso_epoch(raw))
+                });
+            if let Some(stamp) = stamp {
                 if stamp >= 0 {
                     let modified = std::time::SystemTime::UNIX_EPOCH
                         + std::time::Duration::from_secs(stamp as u64);
                     let times = std::fs::FileTimes::new().set_modified(modified);
-                    let _ = std::fs::set_times(dest, times);
+                    if let Ok(file) = std::fs::OpenOptions::new().write(true).open(dest) {
+                        let _ = file.set_times(times);
+                    }
                 }
             }
             Ok(dest.to_path_buf())

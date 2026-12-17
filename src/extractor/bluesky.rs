@@ -21,12 +21,13 @@ enum FeedKind {
     Media,
     Posts,
     Replies,
+    Video,
 }
 
 impl FeedKind {
     fn filter(self) -> &'static str {
         match self {
-            FeedKind::Media => "posts_with_media",
+            FeedKind::Media | FeedKind::Video => "posts_with_media",
             FeedKind::Posts => "posts_and_author_threads",
             FeedKind::Replies => "posts_with_replies",
         }
@@ -36,21 +37,56 @@ impl FeedKind {
 enum Target {
     Profile { actor: String, kind: FeedKind },
     Post { actor: String, rkey: String },
+    Feed { actor: String, rkey: String },
+    List { actor: String, rkey: String },
+    Follows { actor: String },
+    Avatar { actor: String },
+    Banner { actor: String },
+    Search { query: String },
+    Hashtag { tag: String },
 }
 
 fn encode(value: &str) -> String {
     byte_serialize(value.as_bytes()).collect()
 }
 
+fn is_bsky_host(host: &str) -> bool {
+    let clean = host.trim_start_matches("www.");
+    matches!(
+        clean,
+        "bsky.app"
+            | "bsky.social"
+            | "fxbsky.app"
+            | "vxbsky.app"
+            | "cbsky.app"
+            | "bskyx.app"
+            | "main.bsky.dev"
+    )
+}
+
 fn parse_target(url: &Url) -> Option<Target> {
     let host = url.host_str()?.to_ascii_lowercase();
-    if host != "bsky.app" && host != "www.bsky.app" {
+    if !is_bsky_host(&host) {
         return None;
     }
     let segments: Vec<String> = url
         .path_segments()?
+        .filter(|s| !s.is_empty())
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
         .collect();
+    if segments.first().map(String::as_str) == Some("search") {
+        let q = url
+            .query_pairs()
+            .find(|(k, _)| k == "q")
+            .map(|(_, v)| v.into_owned())
+            .or_else(|| segments.get(1).cloned())?;
+        return Some(Target::Search { query: q });
+    }
+    if segments.len() >= 2 && segments[0] == "hashtag" && !segments[1].is_empty() {
+        return Some(Target::Hashtag {
+            tag: segments[1].clone(),
+        });
+    }
     if segments.len() < 2 || segments[0] != "profile" || segments[1].is_empty() {
         return None;
     }
@@ -64,9 +100,21 @@ fn parse_target(url: &Url) -> Option<Target> {
             "media" => Some(Target::Profile { actor, kind: FeedKind::Media }),
             "posts" => Some(Target::Profile { actor, kind: FeedKind::Posts }),
             "replies" => Some(Target::Profile { actor, kind: FeedKind::Replies }),
+            "video" => Some(Target::Profile { actor, kind: FeedKind::Video }),
+            "follows" => Some(Target::Follows { actor }),
+            "avatar" => Some(Target::Avatar { actor }),
+            "banner" | "background" => Some(Target::Banner { actor }),
             _ => None,
         },
         4 if segments[2] == "post" && !segments[3].is_empty() => Some(Target::Post {
+            actor,
+            rkey: segments[3].clone(),
+        }),
+        4 if segments[2] == "feed" && !segments[3].is_empty() => Some(Target::Feed {
+            actor,
+            rkey: segments[3].clone(),
+        }),
+        4 if segments[2] == "lists" && !segments[3].is_empty() => Some(Target::List {
             actor,
             rkey: segments[3].clone(),
         }),
@@ -172,55 +220,115 @@ impl BlueskyExtractor {
             .unwrap_or("");
         let created: String = created_full.chars().take(19).collect();
 
-        let Some(embed) = post.get("embed") else {
+        let Some(embed) = post.pointer("/record/embed").or_else(|| post.get("embed")) else {
             return Ok(Vec::new());
         };
         let media = match embed.get("media") {
             Some(media) if media.is_object() => media,
             _ => embed,
         };
-        let Some(images) = media.get("images").and_then(Value::as_array) else {
-            return Ok(Vec::new());
-        };
-        if images.is_empty() {
+        let include_videos = ctx
+            .config
+            .extractor_value("bluesky", "videos")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+
+        let mut raw_media: Vec<(String, String, String, String, String)> = Vec::new();
+        if let Some(images) = media.get("images").and_then(Value::as_array) {
+            for image in images {
+                let image_data = image.get("image");
+                let cid = image_data
+                    .and_then(|data| data.pointer("/ref/$link"))
+                    .or_else(|| image_data.and_then(|data| data.get("cid")))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let mime = image_data
+                    .and_then(|data| data.get("mimeType"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("image/jpeg");
+                let extension = mime.rsplit('/').next().unwrap_or("jpg").to_string();
+                let alt = image.get("alt").and_then(Value::as_str).unwrap_or("").to_string();
+                let width = image
+                    .pointer("/aspectRatio/width")
+                    .and_then(Value::as_u64)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                let height = image
+                    .pointer("/aspectRatio/height")
+                    .and_then(Value::as_u64)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                if !cid.is_empty() {
+                    raw_media.push((cid.to_string(), extension, alt, width, height));
+                } else if let Some(full) = image.get("fullsize").and_then(Value::as_str) {
+                    let ext = full.rsplit('@').next().filter(|s| !s.contains('/')).unwrap_or("jpg").to_string();
+                    raw_media.push((full.to_string(), ext, alt, width, height));
+                }
+            }
+        }
+        if include_videos {
+            let vid = media.get("video");
+            let vid_cid = vid
+                .and_then(|v| v.pointer("/ref/$link"))
+                .or_else(|| vid.and_then(|v| v.get("cid")))
+                .or_else(|| {
+                    if media.get("$type").and_then(Value::as_str) == Some("app.bsky.embed.video#view") {
+                        media.get("cid")
+                    } else {
+                        None
+                    }
+                })
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !vid_cid.is_empty() {
+                let mime = vid
+                    .and_then(|v| v.get("mimeType"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("video/mp4");
+                let extension = mime.rsplit('/').next().unwrap_or("mp4").to_string();
+                let alt = media.get("alt").and_then(Value::as_str).unwrap_or("").to_string();
+                let width = media
+                    .pointer("/aspectRatio/width")
+                    .and_then(Value::as_u64)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                let height = media
+                    .pointer("/aspectRatio/height")
+                    .and_then(Value::as_u64)
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                raw_media.push((vid_cid.to_string(), extension, alt, width, height));
+            }
+        }
+        if raw_media.is_empty() {
             return Ok(Vec::new());
         }
 
-        let pds = self.pds_endpoint(ctx, &author_did).await?;
+        let needs_pds = raw_media.iter().any(|(id_or_url, ..)| !id_or_url.starts_with("http"));
+        let pds = if needs_pds {
+            self.pds_endpoint(ctx, &author_did).await?
+        } else {
+            String::new()
+        };
         let mut items = Vec::new();
-        for (index, image) in images.iter().enumerate() {
+        for (index, (cid_or_url, extension, alt, width, height)) in raw_media.into_iter().enumerate() {
             let num = index + 1;
-            let image_data = image.get("image");
-            let cid = image_data
-                .and_then(|data| data.pointer("/ref/$link"))
-                .or_else(|| image_data.and_then(|data| data.get("cid")))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if cid.is_empty() {
-                continue;
-            }
-            let mime = image_data
-                .and_then(|data| data.get("mimeType"))
-                .and_then(Value::as_str)
-                .unwrap_or("image/jpeg");
-            let extension = mime.rsplit('/').next().unwrap_or("jpg").to_string();
-            let alt = image.get("alt").and_then(Value::as_str).unwrap_or("");
-            let width = image
-                .pointer("/aspectRatio/width")
-                .and_then(Value::as_u64)
-                .map(|v| v.to_string())
-                .unwrap_or_default();
-            let height = image
-                .pointer("/aspectRatio/height")
-                .and_then(Value::as_u64)
-                .map(|v| v.to_string())
-                .unwrap_or_default();
-
-            let url = format!(
-                "{pds}/xrpc/com.atproto.sync.getBlob?did={}&cid={}",
-                encode(&author_did),
-                encode(cid)
-            );
+            let (url, filename) = if cid_or_url.starts_with("http") {
+                let stem = cid_or_url
+                    .rsplit('/')
+                    .next()
+                    .and_then(|s| s.split('@').next())
+                    .unwrap_or("media")
+                    .to_string();
+                (cid_or_url, stem)
+            } else {
+                let u = format!(
+                    "{pds}/xrpc/com.atproto.sync.getBlob?did={}&cid={}",
+                    encode(&author_did),
+                    encode(&cid_or_url)
+                );
+                (u, cid_or_url)
+            };
 
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "bluesky".into());
@@ -232,9 +340,9 @@ impl BlueskyExtractor {
             fields.insert("created".into(), created.clone());
             fields.insert("created_at".into(), created_full.to_string());
             fields.insert("num".into(), num.to_string());
-            fields.insert("filename".into(), cid.to_string());
+            fields.insert("filename".into(), filename);
             fields.insert("extension".into(), extension);
-            fields.insert("description".into(), alt.to_string());
+            fields.insert("description".into(), alt);
             fields.insert("width".into(), width);
             fields.insert("height".into(), height);
 
@@ -264,72 +372,202 @@ impl Extractor for BlueskyExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let target = parse_target(&url).ok_or_else(|| anyhow!("unsupported Bluesky URL"))?;
-        let (actor, kind, single_rkey) = match target {
-            Target::Profile { actor, kind } => (actor, Some(kind), None),
-            Target::Post { actor, rkey } => (actor, None, Some(rkey)),
-        };
-        let profile = get_profile(ctx, &actor).await?;
         let mut items = Vec::new();
+        let mut queue = Vec::new();
 
-        if let Some(rkey) = single_rkey {
-            let uri = format!("at://{}/app.bsky.feed.post/{rkey}", profile.did);
-            let api_url = format!(
-                "{API}/app.bsky.feed.getPostThread?uri={}&depth=0&parentHeight=0",
-                encode(&uri)
-            );
-            let data = ctx
-                .client
-                .get_json(&api_url, &[("Accept", "application/json")])
-                .await?;
-            let thread = data.get("thread").ok_or_else(|| anyhow!("missing thread in response"))?;
-            let post = thread.get("post").unwrap_or(thread);
-            items.extend(
-                self.parse_post(ctx, post, &profile.handle, None)
-                    .await?,
-            );
-        } else if let Some(kind) = kind {
-            let mut cursor: Option<String> = None;
-            let mut seen_cursors: HashSet<String> = HashSet::new();
-            loop {
-                let mut api_url = format!(
-                    "{API}/app.bsky.feed.getAuthorFeed?actor={}&filter={}&limit=100",
-                    encode(&profile.did),
-                    kind.filter()
-                );
-                if let Some(cursor) = &cursor {
-                    api_url.push_str("&cursor=");
-                    api_url.push_str(&encode(cursor));
+        match target {
+            Target::Search { query } => {
+                let mut cursor: Option<String> = None;
+                let mut seen_cursors: HashSet<String> = HashSet::new();
+                for _ in 0..50 {
+                    let mut api_url = format!(
+                        "{API}/app.bsky.feed.searchPosts?q={}&limit=100",
+                        encode(&query)
+                    );
+                    if let Some(c) = &cursor {
+                        api_url.push_str("&cursor=");
+                        api_url.push_str(&encode(c));
+                    }
+                    let data = ctx
+                        .client
+                        .get_json(&api_url, &[("Accept", "application/json")])
+                        .await?;
+                    let posts = data.get("posts").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if posts.is_empty() {
+                        break;
+                    }
+                    for post in &posts {
+                        items.extend(self.parse_post(ctx, post, "search", None).await?);
+                    }
+                    match data.get("cursor").and_then(Value::as_str) {
+                        Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                            cursor = Some(next.to_string());
+                        }
+                        _ => break,
+                    }
                 }
+            }
+            Target::Hashtag { tag } => {
+                let q = format!("#{tag}");
+                let data = ctx
+                    .client
+                    .get_json(
+                        &format!("{API}/app.bsky.feed.searchPosts?q={}&limit=100", encode(&q)),
+                        &[("Accept", "application/json")],
+                    )
+                    .await?;
+                if let Some(posts) = data.get("posts").and_then(Value::as_array) {
+                    for post in posts {
+                        items.extend(self.parse_post(ctx, post, &tag, None).await?);
+                    }
+                }
+            }
+            Target::Follows { actor } => {
+                let profile = get_profile(ctx, &actor).await?;
+                let data = ctx
+                    .client
+                    .get_json(
+                        &format!("{API}/app.bsky.graph.getFollows?actor={}&limit=100", encode(&profile.did)),
+                        &[("Accept", "application/json")],
+                    )
+                    .await?;
+                if let Some(follows) = data.get("follows").and_then(Value::as_array) {
+                    for f in follows {
+                        if let Some(handle) = f.get("handle").and_then(Value::as_str) {
+                            queue.push(format!("https://bsky.app/profile/{handle}"));
+                        }
+                    }
+                }
+            }
+            Target::Avatar { ref actor } | Target::Banner { ref actor } => {
+                let is_avatar = matches!(target, Target::Avatar { .. });
+                let prof_json = ctx
+                    .client
+                    .get_json(
+                        &format!("{API}/app.bsky.actor.getProfile?actor={}", encode(actor)),
+                        &[("Accept", "application/json")],
+                    )
+                    .await?;
+                let handle = prof_json
+                    .get("handle")
+                    .and_then(Value::as_str)
+                    .unwrap_or(actor.as_str())
+                    .to_string();
+                let key = if is_avatar { "avatar" } else { "banner" };
+                if let Some(img_url) = prof_json.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    let stem = img_url.rsplit('/').next().unwrap_or(key).split('@').next().unwrap_or(key).to_string();
+                    let ext = img_url.rsplit('@').next().filter(|e| !e.contains('/')).unwrap_or("jpg").to_string();
+                    let mut fields = BTreeMap::new();
+                    fields.insert("category".into(), "bluesky".into());
+                    fields.insert("author_handle".into(), handle.clone());
+                    fields.insert("author".into(), handle);
+                    fields.insert("id".into(), stem.clone());
+                    fields.insert("post_id".into(), stem.clone());
+                    fields.insert("num".into(), "1".into());
+                    fields.insert("filename".into(), format!("{key}_{stem}"));
+                    fields.insert("extension".into(), ext);
+                    items.push(MediaItem {
+                        url: img_url.to_string(),
+                        fields,
+                        referer: None,
+                    });
+                }
+            }
+            Target::Feed { ref actor, ref rkey } | Target::List { ref actor, ref rkey } => {
+                let is_feed = matches!(target, Target::Feed { .. });
+                let profile = get_profile(ctx, actor).await?;
+                let (endpoint, uri_kind, param_key) = if is_feed {
+                    ("app.bsky.feed.getFeed", "app.bsky.feed.generator", "feed")
+                } else {
+                    ("app.bsky.feed.getListFeed", "app.bsky.graph.list", "list")
+                };
+                let uri = format!("at://{}/{uri_kind}/{rkey}", profile.did);
+                let mut cursor: Option<String> = None;
+                let mut seen_cursors: HashSet<String> = HashSet::new();
+                for _ in 0..50 {
+                    let mut api_url = format!("{API}/{endpoint}?{param_key}={}&limit=100", encode(&uri));
+                    if let Some(c) = &cursor {
+                        api_url.push_str("&cursor=");
+                        api_url.push_str(&encode(c));
+                    }
+                    let data = ctx.client.get_json(&api_url, &[("Accept", "application/json")]).await?;
+                    let feed = data.get("feed").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if feed.is_empty() {
+                        break;
+                    }
+                    for entry in &feed {
+                        if let Some(post) = entry.get("post") {
+                            items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                        }
+                    }
+                    match data.get("cursor").and_then(Value::as_str) {
+                        Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                            cursor = Some(next.to_string());
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            Target::Post { actor, rkey } => {
+                let profile = get_profile(ctx, &actor).await?;
+                let uri = format!("at://{}/app.bsky.feed.post/{rkey}", profile.did);
+                let api_url = format!(
+                    "{API}/app.bsky.feed.getPostThread?uri={}&depth=0&parentHeight=0",
+                    encode(&uri)
+                );
                 let data = ctx
                     .client
                     .get_json(&api_url, &[("Accept", "application/json")])
                     .await?;
-                let feed = data
-                    .get("feed")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                if feed.is_empty() {
-                    break;
-                }
-                for entry in &feed {
-                    if let Some(post) = entry.get("post") {
-                        items.extend(
-                            self.parse_post(ctx, post, &profile.handle, Some(&profile.did))
-                                .await?,
-                        );
+                let thread = data.get("thread").ok_or_else(|| anyhow!("missing thread in response"))?;
+                let post = thread.get("post").unwrap_or(thread);
+                items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+            }
+            Target::Profile { actor, kind } => {
+                let profile = get_profile(ctx, &actor).await?;
+                let mut cursor: Option<String> = None;
+                let mut seen_cursors: HashSet<String> = HashSet::new();
+                loop {
+                    let mut api_url = format!(
+                        "{API}/app.bsky.feed.getAuthorFeed?actor={}&filter={}&limit=100",
+                        encode(&profile.did),
+                        kind.filter()
+                    );
+                    if let Some(cursor) = &cursor {
+                        api_url.push_str("&cursor=");
+                        api_url.push_str(&encode(cursor));
                     }
-                }
-                match data.get("cursor").and_then(Value::as_str) {
-                    Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
-                        cursor = Some(next.to_string());
+                    let data = ctx
+                        .client
+                        .get_json(&api_url, &[("Accept", "application/json")])
+                        .await?;
+                    let feed = data
+                        .get("feed")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if feed.is_empty() {
+                        break;
                     }
-                    _ => break,
+                    for entry in &feed {
+                        if let Some(post) = entry.get("post") {
+                            items.extend(
+                                self.parse_post(ctx, post, &profile.handle, Some(&profile.did))
+                                    .await?,
+                            );
+                        }
+                    }
+                    match data.get("cursor").and_then(Value::as_str) {
+                        Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                            cursor = Some(next.to_string());
+                        }
+                        _ => break,
+                    }
                 }
             }
         }
 
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(Extraction { items, queue })
     }
 
     fn directory_format(&self) -> &'static str {
@@ -354,7 +592,48 @@ mod tests {
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app/media").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app/post/abc123").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://bsky.social/profile/alice.bsky.social/media").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://fxbsky.app/profile/alice/post/xyz").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://bsky.app/search?q=art").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://bsky.app/hashtag/illustration").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app/unknown").unwrap()).is_none());
         assert!(parse_target(&Url::parse("https://example.com/profile/bsky.app").unwrap()).is_none());
+    }
+
+    #[tokio::test]
+    async fn parses_record_embed_video_post() {
+        use clap::Parser as _;
+        let ext = BlueskyExtractor::default();
+        ext.pds_cache
+            .lock()
+            .unwrap()
+            .insert("did:plc:abc".into(), "https://bsky.social".into());
+        let client = crate::http::Client::with_options(Default::default()).unwrap();
+        let cli = crate::cli::Cli::parse_from(["ald", "--ignore-config"]);
+        let cfg = crate::config::RuntimeConfig::from_cli(&cli).unwrap();
+        let ctx = Ctx {
+            client: &client,
+            config: &cfg,
+        };
+        let post = serde_json::json!({
+            "uri": "at://did:plc:abc/app.bsky.feed.post/3xyz",
+            "author": { "did": "did:plc:abc", "handle": "alice.bsky.social" },
+            "record": {
+                "createdAt": "2026-12-17T00:00:00Z",
+                "embed": {
+                    "$type": "app.bsky.embed.video",
+                    "alt": "demo",
+                    "aspectRatio": { "width": 1080, "height": 1920 },
+                    "video": { "ref": { "$link": "bafkreivid" }, "mimeType": "video/mp4" }
+                }
+            }
+        });
+        let items = ext.parse_post(&ctx, &post, "alice.bsky.social", Some("did:plc:abc")).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].url,
+            "https://bsky.social/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aabc&cid=bafkreivid"
+        );
+        assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("mp4"));
     }
 }

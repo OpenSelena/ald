@@ -15,9 +15,13 @@ pub struct Cli {
     #[arg(short = 'I', long = "input-file-comment", value_name = "FILE")]
     pub input_files_comment: Vec<PathBuf>,
 
-    /// Delete processed URLs from input files (or pass FILE cleanly)
-    #[arg(long = "input-file-delete", value_name = "FILE")]
+    /// Delete processed URLs from input files
+    #[arg(short = 'x', long = "input-file-delete", value_name = "FILE")]
     pub input_files_delete: Vec<PathBuf>,
+
+    /// Do not prompt for passwords/tokens interactively
+    #[arg(long = "no-input")]
+    pub no_input: bool,
 
     /// Write a JSON metadata sidecar next to each downloaded file
     #[arg(long = "write-metadata")]
@@ -55,13 +59,53 @@ pub struct Cli {
     #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: Vec<PathBuf>,
 
+    /// Load JSON configuration from FILE (repeatable)
+    #[arg(long = "config-json", value_name = "FILE")]
+    pub config_json: Vec<PathBuf>,
+
     /// Load YAML configuration from FILE (repeatable)
     #[arg(long = "config-yaml", value_name = "FILE")]
     pub config_yaml: Vec<PathBuf>,
 
+    /// Load TOML configuration from FILE (repeatable)
+    #[arg(long = "config-toml", value_name = "FILE")]
+    pub config_toml: Vec<PathBuf>,
+
+    /// Default configuration file type (`json`, `yaml`, `toml`)
+    #[arg(long = "config-type", value_name = "TYPE")]
+    pub config_type: Option<String>,
+
+    /// Create a basic configuration file and exit
+    #[arg(long = "config-create")]
+    pub config_create: bool,
+
+    /// Show configuration file status and exit
+    #[arg(long = "config-status")]
+    pub config_status: bool,
+
+    /// Open configuration file in an external editor/viewer and exit
+    #[arg(long = "config-open")]
+    pub config_open: bool,
+
     /// Do not load default configuration files
-    #[arg(long = "ignore-config")]
+    #[arg(long = "ignore-config", visible_alias = "config-ignore")]
     pub ignore_config: bool,
+
+    /// Restore legacy category names (`category-map = "compat"`)
+    #[arg(long = "compat")]
+    pub compat: bool,
+
+    /// Update ald to the latest GitHub release
+    #[arg(short = 'U', long = "update")]
+    pub update: bool,
+
+    /// Check if a newer release of ald is available
+    #[arg(long = "update-check")]
+    pub update_check: bool,
+
+    /// Switch to or install a specific release tag (e.g. `v0.1.0`)
+    #[arg(long = "update-to", value_name = "TAG")]
+    pub update_to: Option<String>,
 
     /// Set a config option KEY=VALUE (repeatable).
     /// A dotted KEY sets that config path; a bare KEY sets `extractor.base.KEY`.
@@ -92,13 +136,17 @@ pub struct Cli {
     #[arg(short = 'g', long = "get-urls")]
     pub get_urls: bool,
 
-    /// Resolve queued child extractors in -g/--dump-json modes
+    /// Print URLs instead of downloading; resolve intermediary URLs
     #[arg(short = 'G', long = "resolve-urls")]
     pub resolve_urls: bool,
 
     /// Dump extracted metadata and URLs as JSON
     #[arg(long = "dump-json")]
     pub dump_json: bool,
+
+    /// Dump JSON metadata; resolve intermediary URLs
+    #[arg(short = 'J', long = "resolve-json")]
+    pub resolve_json: bool,
 
     /// Output newline-delimited JSON objects in --dump-json mode
     #[arg(long = "jsonl")]
@@ -144,8 +192,8 @@ pub struct Cli {
     #[arg(long = "no-part")]
     pub no_part: bool,
 
-    /// Download files even if they already exist
-    #[arg(long = "force")]
+    /// Download files even if they already exist (overwrite)
+    #[arg(long = "force", visible_alias = "no-skip")]
     pub force: bool,
 
     /// Do not preserve HTTP Last-Modified timestamp on downloaded files
@@ -181,19 +229,27 @@ pub struct Cli {
     pub filesize_max: Option<String>,
 
     /// Index range of files to download (e.g. 1-10, -5, 1:20:2)
-    #[arg(long = "range", value_name = "RANGE")]
+    #[arg(long = "range", visible_alias = "file-range", alias = "image-range", value_name = "RANGE")]
     pub range: Option<String>,
 
-    /// Index range of posts / queued child galleries to download
-    #[arg(long = "chapter-range", value_name = "RANGE")]
+    /// Index range of posts to download
+    #[arg(long = "post-range", value_name = "RANGE")]
+    pub post_range: Option<String>,
+
+    /// Index range of queued child galleries / chapters to download
+    #[arg(long = "chapter-range", visible_alias = "child-range", value_name = "RANGE")]
     pub chapter_range: Option<String>,
 
     /// Python-style metadata filter expression for files (e.g. "width >= 1000 and extension == 'png'")
-    #[arg(long = "filter", value_name = "EXPR")]
+    #[arg(long = "filter", visible_alias = "file-filter", alias = "image-filter", value_name = "EXPR")]
     pub filter: Option<String>,
 
-    /// Metadata filter expression for posts / queued child URLs
-    #[arg(long = "chapter-filter", value_name = "EXPR")]
+    /// Metadata filter expression for posts
+    #[arg(long = "post-filter", value_name = "EXPR")]
+    pub post_filter: Option<String>,
+
+    /// Metadata filter expression for queued child URLs / chapters
+    #[arg(long = "chapter-filter", visible_alias = "child-filter", value_name = "EXPR")]
     pub chapter_filter: Option<String>,
 
     /// Keep only items with date strictly before DATE (ISO-8601)
@@ -221,16 +277,20 @@ pub struct Cli {
     pub tags_whitelist: Option<String>,
 
     /// Abort current extractor after N consecutive skipped downloads
-    #[arg(long = "abort", value_name = "N")]
+    #[arg(short = 'A', long = "abort", value_name = "N")]
     pub abort: Option<usize>,
 
     /// Terminate run after N consecutive skipped downloads
-    #[arg(long = "terminate", value_name = "N")]
+    #[arg(short = 'T', long = "terminate", value_name = "N")]
     pub terminate: Option<usize>,
 
     /// Path sanitization preset (`auto`, `unix`, `windows`, `windows+`, `ascii`, `ascii+`)
-    #[arg(long = "path-restrict", value_name = "MODE")]
+    #[arg(long = "path-restrict", visible_alias = "restrict-filenames", value_name = "MODE")]
     pub path_restrict: Option<String>,
+
+    /// Force filenames to be Windows-compatible
+    #[arg(long = "windows-filenames")]
+    pub windows_filenames: bool,
 
     /// Sleep duration between downloads (seconds or `min-max`)
     #[arg(long = "sleep", value_name = "SECONDS")]
@@ -276,9 +336,25 @@ pub struct Cli {
     #[arg(long = "mtime", value_name = "FIELD")]
     pub mtime_field: Option<String>,
 
+    /// Set file modification time from post/upload date metadata
+    #[arg(long = "mtime-from-date")]
+    pub mtime_from_date: bool,
+
     /// Convert Pixiv ugoira archives to FMT via ffmpeg (`webm`, `mp4`, `gif`, `vp8`, `vp9`, `vp9-lossless`, `copy`, `zip`)
-    #[arg(long = "ugoira", visible_alias = "ugoira-conv", value_name = "FMT")]
+    #[arg(long = "ugoira", value_name = "FMT")]
     pub ugoira: Option<String>,
+
+    /// Convert Pixiv ugoira archives via ffmpeg (defaults to `vp8` if FMT is omitted)
+    #[arg(long = "ugoira-conv", num_args = 0..=1, default_missing_value = "vp8", value_name = "FMT")]
+    pub ugoira_conv: Option<String>,
+
+    /// Convert Pixiv ugoira archives using lossless VP9
+    #[arg(long = "ugoira-conv-lossless")]
+    pub ugoira_conv_lossless: bool,
+
+    /// Remux Pixiv ugoira frames losslessly via `-c:v copy` (MKV)
+    #[arg(long = "ugoira-conv-copy")]
+    pub ugoira_conv_copy: bool,
 
     /// Username for extractor login
     #[arg(short = 'u', long = "username", value_name = "USER")]
@@ -307,23 +383,31 @@ pub struct Cli {
     pub cookies_from_browser: Option<Option<String>>,
 
     /// User-Agent header
-    #[arg(long = "user-agent", value_name = "STRING")]
+    #[arg(short = 'a', long = "user-agent", value_name = "STRING")]
     pub user_agent: Option<String>,
 
     /// HTTP/HTTPS/SOCKS proxy URL
     #[arg(long = "proxy", value_name = "URL")]
     pub proxy: Option<String>,
 
+    /// Fake 'X-Forwarded-For' IP block or ISO 3166-1 alpha-2 country code (e.g. `JP`, `US`, `12.0.0.0/8`)
+    #[arg(long = "xff", value_name = "VALUE")]
+    pub xff: Option<String>,
+
+    /// Client-side IP address to bind to (e.g. `0.0.0.0`, `::`, or local IP)
+    #[arg(long = "source-address", value_name = "IP")]
+    pub source_address: Option<String>,
+
     /// HTTP connection/request timeout in seconds
-    #[arg(long = "timeout", value_name = "SECONDS")]
+    #[arg(long = "timeout", visible_alias = "http-timeout", value_name = "SECONDS")]
     pub timeout: Option<f64>,
 
     /// Force IPv4 socket binding
-    #[arg(short = '4', long = "ipv4")]
+    #[arg(short = '4', long = "ipv4", alias = "force-ipv4")]
     pub ipv4: bool,
 
     /// Force IPv6 socket binding
-    #[arg(short = '6', long = "ipv6")]
+    #[arg(short = '6', long = "ipv6", alias = "force-ipv6")]
     pub ipv6: bool,
 
     /// Skip TLS certificate verification
@@ -331,12 +415,16 @@ pub struct Cli {
     pub no_check_certificate: bool,
 
     /// HTTP retry count
-    #[arg(long = "retries", value_name = "N")]
+    #[arg(short = 'R', long = "retries", value_name = "N")]
     pub retries: Option<u32>,
 
     /// Quiet mode (suppress non-essential output)
     #[arg(short = 'q', long = "quiet")]
     pub quiet: bool,
+
+    /// Print only warnings and errors
+    #[arg(short = 'w', long = "warning")]
+    pub warning: bool,
 
     /// Write status/log messages to FILE
     #[arg(long = "write-log", visible_alias = "logfile", value_name = "FILE")]
@@ -363,14 +451,76 @@ pub struct Cli {
     pub cache_show: Option<String>,
 
     /// Clear SQLite cache entries for MODULE (or ALL, EXP) and exit
-    #[arg(long = "clear-cache", value_name = "MODULE")]
+    #[arg(long = "clear-cache", visible_alias = "cache-clear", value_name = "MODULE")]
     pub clear_cache: Option<String>,
+
+    /// Compact SQLite cache database via VACUUM and exit
+    #[arg(long = "cache-vacuum")]
+    pub cache_vacuum: bool,
 
     /// Verbose output
     #[arg(short = 'v', long = "verbose")]
     pub verbose: bool,
 
     /// List supported extractors and exit
-    #[arg(long = "list-extractors")]
+    #[arg(long = "list-extractors", alias = "extractors")]
     pub list_extractors: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn clap_definition_has_no_conflicts_and_parses_aliases() {
+        Cli::command().debug_assert();
+        let parsed = Cli::parse_from([
+            "ald",
+            "--config-ignore",
+            "--force-ipv4",
+            "--http-timeout",
+            "12",
+            "--no-skip",
+            "--windows-filenames",
+            "--ugoira-conv-lossless",
+            "--mtime-from-date",
+            "--xff",
+            "JP",
+            "--source-address",
+            "0.0.0.0",
+            "--compat",
+            "--no-input",
+            "-w",
+            "-J",
+            "--post-filter",
+            "id > 0",
+            "--post-range",
+            "1-3",
+            "--child-filter",
+            "url =~ 'foo'",
+            "--child-range",
+            "1-2",
+            "--file-filter",
+            "width >= 100",
+            "--file-range",
+            "1-5",
+            "https://example.com/1",
+        ]);
+        assert!(parsed.ignore_config);
+        assert!(parsed.ipv4);
+        assert_eq!(parsed.timeout, Some(12.0));
+        assert!(parsed.force);
+        assert!(parsed.windows_filenames);
+        assert!(parsed.ugoira_conv_lossless);
+        assert!(parsed.mtime_from_date);
+        assert_eq!(parsed.xff.as_deref(), Some("JP"));
+        assert_eq!(parsed.source_address.as_deref(), Some("0.0.0.0"));
+        assert!(parsed.compat);
+        assert!(parsed.no_input);
+        assert!(parsed.warning);
+        assert!(parsed.resolve_json);
+        assert_eq!(parsed.post_filter.as_deref(), Some("id > 0"));
+        assert_eq!(parsed.post_range.as_deref(), Some("1-3"));
+    }
 }

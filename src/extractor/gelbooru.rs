@@ -1,11 +1,18 @@
 use anyhow::{bail, Result};
 use async_trait::async_trait;
-use std::collections::{BTreeMap, HashMap};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use regex::Regex;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{extension_from_url, join_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{
+    between, extension_from_url, join_url, unescape_html, Ctx, Extractor, Extraction, MediaItem,
+};
 
 const PER_PAGE: usize = 100;
 
@@ -266,5 +273,432 @@ mod tests {
         assert!(parse_target(&view).is_some());
         assert!(parse_target(&other).is_none());
         assert!(resolve(&Url::parse("https://example.org/index.php?page=post&s=list").unwrap()).is_none());
+    }
+
+    #[test]
+    fn parses_gelbooru_com_routes_and_json() {
+        assert!(matches!(
+            parse_com_target(&Url::parse("https://gelbooru.com/index.php?page=post&s=list&tags=wolf").unwrap()),
+            Some(ComTarget::List { .. })
+        ));
+        assert!(matches!(
+            parse_com_target(&Url::parse("https://www.gelbooru.com/index.php?page=post&s=view&id=12345").unwrap()),
+            Some(ComTarget::Post { id }) if id == "12345"
+        ));
+        assert!(matches!(
+            parse_com_target(&Url::parse("https://gelbooru.com/index.php?page=pool&s=show&id=99").unwrap()),
+            Some(ComTarget::Pool { id }) if id == "99"
+        ));
+        assert!(matches!(
+            parse_com_target(&Url::parse("https://gelbooru.com/index.php?page=favorites&s=view&id=7").unwrap()),
+            Some(ComTarget::Favorites { id }) if id == "7"
+        ));
+        assert!(matches!(
+            parse_com_target(&Url::parse("https://gelbooru.com/redirect.php?s=aHR0cHM6Ly9nZWxib29ydS5jb20vaW5kZXgucGhwP3BhZ2U9cG9zdCZzPXZpZXcmaWQ9MQ==").unwrap()),
+            Some(ComTarget::Redirect { .. })
+        ));
+
+        let payload = serde_json::json!({
+            "post": [{
+                "id": 987,
+                "md5": "0123456789abcdef0123456789abcdef",
+                "file_url": "https://img3.gelbooru.com/images/01/23/0123456789abcdef0123456789abcdef.png",
+                "tags": "wolf solo",
+                "rating": "general",
+                "width": 1200,
+                "height": 800,
+                "created_at": "Wed Dec 16 10:00:00 -0600 2026"
+            }]
+        });
+        let items = parse_com_json_posts(&payload, &BTreeMap::new());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].fields["category"], "gelbooru");
+        assert_eq!(items[0].fields["extension"], "png");
+    }
+}
+
+const COM_ROOT: &str = "https://gelbooru.com";
+
+#[derive(Debug, Clone)]
+enum ComTarget {
+    List { tags: String },
+    Post { id: String },
+    Pool { id: String },
+    Favorites { id: String },
+    Redirect { b64: String },
+}
+
+pub struct GelbooruComExtractor;
+
+fn is_gelbooru_com(url: &Url) -> bool {
+    matches!(
+        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
+        Some("gelbooru.com") | Some("www.gelbooru.com")
+    )
+}
+
+fn parse_com_target(url: &Url) -> Option<ComTarget> {
+    if !is_gelbooru_com(url) {
+        return None;
+    }
+    let params = query_map(url);
+    if url.path().ends_with("/redirect.php") {
+        let s = params.get("s").filter(|v| !v.is_empty())?.clone();
+        return Some(ComTarget::Redirect { b64: s });
+    }
+    let page = params.get("page").map(String::as_str).unwrap_or("");
+    let s = params.get("s").map(String::as_str).unwrap_or("");
+    match (page, s) {
+        ("post", "list") => Some(ComTarget::List {
+            tags: params.get("tags").cloned().unwrap_or_default(),
+        }),
+        ("post", "view") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| ComTarget::Post { id: id.clone() }),
+        ("pool", "show") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| ComTarget::Pool { id: id.clone() }),
+        ("favorites", "view") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| ComTarget::Favorites { id: id.clone() }),
+        ("dapi", "post") if params.get("q").map(String::as_str) == Some("index") => {
+            Some(ComTarget::List {
+                tags: params.get("tags").cloned().unwrap_or_default(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn str_field(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn parse_com_json_posts(data: &Value, extra: &BTreeMap<String, String>) -> Vec<MediaItem> {
+    let posts: Vec<&Value> = match data.get("post") {
+        Some(Value::Array(list)) => list.iter().collect(),
+        Some(obj @ Value::Object(_)) => vec![obj],
+        _ => return Vec::new(),
+    };
+    let mut items = Vec::new();
+    for post in posts {
+        let raw_url = post.get("file_url").and_then(Value::as_str).unwrap_or("");
+        if raw_url.is_empty() {
+            continue;
+        }
+        let url = join_url(COM_ROOT, raw_url);
+        let id = str_field(post.get("id"));
+        let md5 = str_field(post.get("md5"));
+        let ext = extension_from_url(&url).unwrap_or_else(|| "jpg".to_string());
+        let filename = if md5.is_empty() { id.clone() } else { md5.clone() };
+        let created = str_field(post.get("created_at"));
+
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "gelbooru".into());
+        fields.insert("id".into(), id.clone());
+        fields.insert("md5".into(), md5);
+        fields.insert("filename".into(), filename);
+        fields.insert("extension".into(), ext);
+        fields.insert("tags".into(), unescape_html(str_field(post.get("tags")).trim()));
+        fields.insert("rating".into(), str_field(post.get("rating")));
+        fields.insert("width".into(), str_field(post.get("width")));
+        fields.insert("height".into(), str_field(post.get("height")));
+        fields.insert("created_at".into(), created.clone());
+        fields.insert("date".into(), created);
+        fields.insert("source".into(), str_field(post.get("source")));
+        for (k, v) in extra {
+            fields.insert(k.clone(), v.clone());
+        }
+        items.push(MediaItem {
+            url,
+            fields,
+            referer: Some(format!("{COM_ROOT}/index.php?page=post&s=view&id={id}")),
+        });
+    }
+    items
+}
+
+fn com_thumb_post_ids(html: &str) -> Vec<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"" id="p(\d+)""#).unwrap());
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for cap in re.captures_iter(html) {
+        let id = cap[1].to_string();
+        if seen.insert(id.clone()) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+fn scrape_com_single_html(html: &str, id: &str, extra: &BTreeMap<String, String>) -> Option<MediaItem> {
+    static IMAGE_RE: OnceLock<Regex> = OnceLock::new();
+    let media_url = IMAGE_RE
+        .get_or_init(|| {
+            Regex::new(r#"<a[^>]+href="(https?://[^"]+)"[^>]*>\s*Original image\s*</a>"#).unwrap()
+        })
+        .captures(html)
+        .map(|c| unescape_html(&c[1]))
+        .or_else(|| {
+            let img = between(html, r#"id="image""#, ">");
+            let src = between(img, r#"src=""#, "\"");
+            (!src.is_empty()).then(|| unescape_html(src))
+        })
+        .or_else(|| {
+            let src = between(html, r#"<source src=""#, "\"");
+            (!src.is_empty()).then(|| unescape_html(src))
+        })?;
+    let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+    let stem = media_url
+        .rsplit('/')
+        .next()
+        .and_then(|s| s.rsplit_once('.'))
+        .map(|(s, _)| s.to_string())
+        .unwrap_or_else(|| id.to_string());
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "gelbooru".into());
+    fields.insert("id".into(), id.to_string());
+    fields.insert("md5".into(), stem.clone());
+    fields.insert("filename".into(), stem);
+    fields.insert("extension".into(), ext);
+    for (k, v) in extra {
+        fields.insert(k.clone(), v.clone());
+    }
+    Some(MediaItem {
+        url: join_url(COM_ROOT, &media_url),
+        fields,
+        referer: Some(format!("{COM_ROOT}/index.php?page=post&s=view&id={id}")),
+    })
+}
+
+async fn fetch_com_dapi(
+    ctx: &Ctx<'_>,
+    pairs: &[(&str, &str)],
+) -> Result<Value> {
+    let q = {
+        let mut ser = Serializer::new(String::new());
+        ser.append_pair("page", "dapi");
+        ser.append_pair("q", "index");
+        ser.append_pair("json", "1");
+        for (k, v) in pairs {
+            ser.append_pair(k, v);
+        }
+        if let Some(api_key) = ctx.config.extractor_value("gelbooru", "api-key").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            ser.append_pair("api_key", api_key);
+        }
+        if let Some(user_id) = ctx.config.extractor_value("gelbooru", "user-id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            ser.append_pair("user_id", user_id);
+        }
+        ser.finish()
+    };
+    let endpoint = format!("{COM_ROOT}/index.php?{q}");
+    ctx.client.get_json(&endpoint, &[("Accept", "application/json")]).await
+}
+
+#[async_trait]
+impl Extractor for GelbooruComExtractor {
+    fn name(&self) -> &'static str {
+        "Gelbooru (gelbooru.com)"
+    }
+
+    fn category(&self) -> &'static str {
+        "gelbooru"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_com_target(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let target = parse_com_target(&url)
+            .ok_or_else(|| anyhow::anyhow!("unsupported gelbooru.com URL"))?;
+        match target {
+            ComTarget::Redirect { b64 } => {
+                let decoded = STANDARD.decode(b64.trim())?;
+                let raw = String::from_utf8(decoded)?;
+                let target_url = if raw.starts_with("http://") || raw.starts_with("https://") {
+                    raw
+                } else {
+                    format!("https://{}", raw.trim_start_matches('/'))
+                };
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue: vec![target_url],
+                })
+            }
+            ComTarget::Post { id } => {
+                let extra = BTreeMap::new();
+                if let Ok(data) = fetch_com_dapi(ctx, &[("s", "post"), ("id", &id)]).await {
+                    let items = parse_com_json_posts(&data, &extra);
+                    if !items.is_empty() {
+                        return Ok(Extraction { items, queue: Vec::new() });
+                    }
+                }
+                let html = ctx
+                    .client
+                    .get_text(&format!("{COM_ROOT}/index.php?page=post&s=view&id={id}"), &[])
+                    .await?;
+                let items = scrape_com_single_html(&html, &id, &extra).into_iter().collect();
+                Ok(Extraction { items, queue: Vec::new() })
+            }
+            ComTarget::List { tags } => {
+                let clean_tags = tags.replace('+', " ");
+                let effective = if clean_tags.trim() == "all" {
+                    String::new()
+                } else {
+                    clean_tags.clone()
+                };
+                let mut extra = BTreeMap::new();
+                extra.insert("search_tags".into(), effective.clone());
+                let mut items = Vec::new();
+                let mut pid = 0usize;
+                let mut api_failed = false;
+                for _ in 0..200 {
+                    let pid_str = pid.to_string();
+                    let limit_str = PER_PAGE.to_string();
+                    match fetch_com_dapi(
+                        ctx,
+                        &[
+                            ("s", "post"),
+                            ("tags", &effective),
+                            ("pid", &pid_str),
+                            ("limit", &limit_str),
+                        ],
+                    )
+                    .await
+                    {
+                        Ok(data) => {
+                            let batch = parse_com_json_posts(&data, &extra);
+                            let len = batch.len();
+                            items.extend(batch);
+                            if len < PER_PAGE / 2 {
+                                break;
+                            }
+                            pid += 1;
+                            tokio::time::sleep(Duration::from_millis(250)).await;
+                        }
+                        Err(_) => {
+                            api_failed = items.is_empty();
+                            break;
+                        }
+                    }
+                }
+                let mut queue = Vec::new();
+                if api_failed {
+                    let mut offset = 0usize;
+                    for _ in 0..100 {
+                        let query = Serializer::new(String::new())
+                            .append_pair("page", "post")
+                            .append_pair("s", "list")
+                            .append_pair("tags", &effective)
+                            .append_pair("pid", &offset.to_string())
+                            .finish();
+                        let html = ctx.client.get_text(&format!("{COM_ROOT}/index.php?{query}"), &[]).await?;
+                        let ids = com_thumb_post_ids(&html);
+                        let count = ids.len();
+                        for id in ids {
+                            queue.push(format!("{COM_ROOT}/index.php?page=post&s=view&id={id}"));
+                        }
+                        if count < 42 {
+                            break;
+                        }
+                        offset += count;
+                    }
+                }
+                Ok(Extraction { items, queue })
+            }
+            ComTarget::Pool { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("pool".into(), id.clone());
+                let mut items = Vec::new();
+                let mut queue = Vec::new();
+                let mut offset = 0usize;
+                for _ in 0..100 {
+                    let html = ctx
+                        .client
+                        .get_text(
+                            &format!("{COM_ROOT}/index.php?page=pool&s=show&id={id}&pid={offset}"),
+                            &[],
+                        )
+                        .await?;
+                    if offset == 0 {
+                        let name = unescape_html(between(&html, "<h3>Now Viewing: ", "</h3>").trim());
+                        if !name.is_empty() {
+                            extra.insert("pool_name".into(), name);
+                        }
+                    }
+                    let ids = com_thumb_post_ids(&html);
+                    let count = ids.len();
+                    if count == 0 {
+                        break;
+                    }
+                    for pid in ids {
+                        if let Ok(data) = fetch_com_dapi(ctx, &[("s", "post"), ("id", &pid)]).await {
+                            let parsed = parse_com_json_posts(&data, &extra);
+                            if !parsed.is_empty() {
+                                items.extend(parsed);
+                                continue;
+                            }
+                        }
+                        queue.push(format!("{COM_ROOT}/index.php?page=post&s=view&id={pid}"));
+                    }
+                    if count < 45 {
+                        break;
+                    }
+                    offset += 45;
+                }
+                Ok(Extraction { items, queue })
+            }
+            ComTarget::Favorites { id } => {
+                let extra = BTreeMap::new();
+                let mut items = Vec::new();
+                let mut pid = 0usize;
+                for _ in 0..100 {
+                    let pid_str = pid.to_string();
+                    let Ok(data) = fetch_com_dapi(
+                        ctx,
+                        &[("s", "favorite"), ("id", &id), ("pid", &pid_str), ("limit", "100")],
+                    )
+                    .await
+                    else {
+                        break;
+                    };
+                    let Some(favs) = data.get("favorite").and_then(Value::as_array) else {
+                        break;
+                    };
+                    if favs.is_empty() {
+                        break;
+                    }
+                    for fav in favs {
+                        let post_id = str_field(fav.get("favorite"));
+                        if post_id.is_empty() {
+                            continue;
+                        }
+                        if let Ok(post_data) =
+                            fetch_com_dapi(ctx, &[("s", "post"), ("id", &post_id)]).await
+                        {
+                            items.extend(parse_com_json_posts(&post_data, &extra));
+                        }
+                    }
+                    if favs.len() < 100 {
+                        break;
+                    }
+                    pid += 1;
+                }
+                Ok(Extraction { items, queue: Vec::new() })
+            }
+        }
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
     }
 }

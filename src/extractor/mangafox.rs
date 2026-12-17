@@ -4,7 +4,9 @@ use percent_encoding::percent_decode_str;
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{extension_from_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
+
+const MOBILE_ROOT: &str = "https://m.fanfox.net";
 
 #[derive(Clone, Copy)]
 struct Instance {
@@ -25,9 +27,11 @@ enum Mode {
 pub struct MangafoxExtractor;
 
 fn resolve(url: &Url) -> Option<Instance> {
-    let host = url.host_str()?
-        .trim_start_matches("www.")
-        .to_ascii_lowercase();
+    let host = url.host_str()?.to_ascii_lowercase();
+    let host = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("m."))
+        .unwrap_or(&host);
     INSTANCES.iter().find(|inst| {
         Url::parse(inst.root)
             .ok()
@@ -49,6 +53,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             manga_slug: (*slug).into(),
             chapter_slug: (*chapter).into(),
         }),
+        ["manga", slug, vol, chapter] | ["manga", slug, vol, chapter, _]
+            if vol.starts_with('v') && chapter.starts_with('c') =>
+        {
+            Some(Mode::Chapter {
+                manga_slug: (*slug).into(),
+                chapter_slug: format!("{vol}/{chapter}"),
+            })
+        }
+        ["manga", slug, chapter, page_html]
+            if chapter.starts_with('c') && page_html.ends_with(".html") =>
+        {
+            Some(Mode::Chapter {
+                manga_slug: (*slug).into(),
+                chapter_slug: (*chapter).into(),
+            })
+        }
         _ => None,
     }
 }
@@ -69,7 +89,7 @@ fn split_chapter_slug(slug: &str) -> (String, String, String) {
     let mut volume = String::new();
     let mut chapter = String::new();
     let mut minor = String::new();
-    for part in slug.split('_') {
+    for part in slug.split(['_', '/']) {
         if let Some(digits) = part.strip_prefix('v') {
             volume = digits.to_string();
         } else if let Some(rest) = part.strip_prefix('c') {
@@ -83,6 +103,18 @@ fn split_chapter_slug(slug: &str) -> (String, String, String) {
         }
     }
     (volume.trim_start_matches('0').to_string(), chapter.trim_start_matches('0').to_string(), minor)
+}
+
+fn parse_reader_page_count(html: &str) -> Option<usize> {
+    let end = html.find("</select>")?;
+    let start = end.saturating_sub(80);
+    let snippet = &html[start..end];
+    snippet
+        .rsplit('<')
+        .find_map(|part| {
+            let text = part.split('>').nth(1)?.trim();
+            text.parse::<usize>().ok()
+        })
 }
 
 fn parse_chapter_pages(html: &str, root: &str) -> Vec<String> {
@@ -134,28 +166,57 @@ impl Extractor for MangafoxExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangafox URL"))?;
         match mode {
             Mode::Manga { slug } => {
-                let page_url = format!("{}/manga/{slug}", inst.root);
+                let mobile = if url.host_str().is_some_and(|h| h.contains("mangafox.me")) {
+                    inst.root
+                } else {
+                    MOBILE_ROOT
+                };
+                let page_url = format!("{mobile}/manga/{slug}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
                 let mut queue = Vec::new();
                 let mut seen = std::collections::HashSet::new();
+                let needle_rel = format!("href=\"/manga/{slug}/");
                 let mut rest = html.as_str();
-                while let Some(pos) = rest.find(&format!("href=\"/manga/{slug}/")) {
-                    let after = &rest[pos + format!("href=\"/manga/{slug}/").len()..];
+                while let Some(pos) = rest.find(&needle_rel) {
+                    let after = &rest[pos + needle_rel.len()..];
                     let Some(end) = after.find('"') else { break };
                     let chapter = &after[..end];
                     if !chapter.is_empty() {
-                        let absolute = format!("{}/manga/{slug}/{chapter}", inst.root);
+                        let absolute = format!("{mobile}/manga/{slug}/{chapter}");
                         if seen.insert(absolute.clone()) {
                             queue.push(absolute);
                         }
                     }
                     rest = &after[end..];
                 }
+                let needle_proto = format!("/manga/{slug}/");
+                let mut rest2 = html.as_str();
+                while let Some(pos) = rest2.find("href=\"//") {
+                    let after = &rest2[pos + "href=\"//".len()..];
+                    let Some(end) = after.find('"') else { break };
+                    let href = &after[..end];
+                    if let Some((_, ch)) = href.split_once(&needle_proto) {
+                        if !ch.is_empty() {
+                            let absolute = format!("https://{href}");
+                            if seen.insert(absolute.clone()) {
+                                queue.push(absolute);
+                            }
+                        }
+                    }
+                    rest2 = &after[end..];
+                }
                 Ok(Extraction { items: Vec::new(), queue })
             }
             Mode::Chapter { manga_slug, chapter_slug } => {
-                let page_url = format!("{}/manga/{manga_slug}/{chapter_slug}", inst.root);
+                let mobile = if url.host_str().is_some_and(|h| h.contains("mangafox.me")) {
+                    inst.root
+                } else {
+                    MOBILE_ROOT
+                };
+                let base_chapter_url = format!("{mobile}/manga/{manga_slug}/{chapter_slug}");
+                let page_url = format!("{base_chapter_url}/1.html");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
+                let total_pages = parse_reader_page_count(&html);
                 let (volume, chapter, minor) = split_chapter_slug(&chapter_slug);
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), inst.category.to_string());
@@ -179,8 +240,38 @@ impl Extractor for MangafoxExtractor {
                     .into_owned(),
                 );
 
+                let mut raw_urls = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for img_url in parse_chapter_pages(&html, mobile) {
+                    let clean = unescape_html(&img_url);
+                    if seen.insert(clean.clone()) {
+                        raw_urls.push(clean);
+                    }
+                }
+                if let Some(limit) = total_pages {
+                    let mut pnum = 3usize;
+                    while raw_urls.len() < limit && pnum <= limit + 2 {
+                        let next_url = format!("{base_chapter_url}/{pnum}.html");
+                        let Ok(next_html) = ctx.client.get_text(&next_url, &[]).await else {
+                            break;
+                        };
+                        let mut added = 0usize;
+                        for img_url in parse_chapter_pages(&next_html, mobile) {
+                            let clean = unescape_html(&img_url);
+                            if seen.insert(clean.clone()) {
+                                raw_urls.push(clean);
+                                added += 1;
+                            }
+                        }
+                        if added == 0 {
+                            break;
+                        }
+                        pnum += 2;
+                    }
+                }
+
                 let mut items = Vec::new();
-                for (index, image_url) in parse_chapter_pages(&html, inst.root).into_iter().enumerate() {
+                for (index, image_url) in raw_urls.into_iter().enumerate() {
                     let mut item_fields = fields.clone();
                     item_fields.insert("num".into(), (index + 1).to_string());
                     item_fields.insert("page".into(), (index + 1).to_string());
@@ -233,6 +324,10 @@ mod tests {
             parse_mode(&Url::parse("https://mangafox.me/manga/one-piece/c001").unwrap()),
             Some(Mode::Chapter { .. })
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://m.fanfox.net/manga/one-piece/v01/c001/1.html").unwrap()),
+            Some(Mode::Chapter { .. })
+        ));
         assert!(parse_mode(&Url::parse("https://example.org/manga/x/c001").unwrap()).is_none());
     }
 
@@ -250,5 +345,7 @@ mod tests {
         assert_eq!(urls.len(), 4);
         assert_eq!(urls[0], "https://img.example/1.jpg");
         assert_eq!(urls[1], "https://fanfox.net//2.png");
+        let sel = r#"<select class="mangaread-page"><option value="1">1</option><option value="24">24</option></select>"#;
+        assert_eq!(parse_reader_page_count(sel), Some(24));
     }
 }

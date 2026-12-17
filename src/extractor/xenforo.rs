@@ -22,6 +22,8 @@ const INSTANCES: &[Instance] = &[
     Instance { category: "nudostarforum", root: "https://nudostar.com/forum", host: "nudostar.com", prefix: "/forum" },
     Instance { category: "atfforum", root: "https://allthefallen.moe/forum", host: "allthefallen.moe", prefix: "/forum" },
     Instance { category: "celebforum", root: "https://celebforum.to", host: "celebforum.to", prefix: "" },
+    Instance { category: "titsintops", root: "https://titsintops.com/phpBB2", host: "titsintops.com", prefix: "/phpBB2" },
+    Instance { category: "titsintops", root: "https://titsintops.com/phpBB2", host: "www.titsintops.com", prefix: "/phpBB2" },
     Instance { category: "socialmediagirlsforum", root: "https://forums.socialmediagirls.com", host: "forums.socialmediagirls.com", prefix: "" },
     Instance { category: "blacktowhite", root: "https://www.blacktowhite.net", host: "blacktowhite.net", prefix: "" },
     Instance { category: "blacktowhite", root: "https://www.blacktowhite.net", host: "www.blacktowhite.net", prefix: "" },
@@ -35,6 +37,8 @@ enum Mode {
     Thread { path: String, slug: String },
     Forum { path: String },
     Single { path: String, slug: String },
+    MediaItem { path: String, slug: String },
+    MediaCollection { path: String, slug: String },
     Scrape { path: String, slug: String },
 }
 
@@ -78,6 +82,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["posts", id] => Some(Mode::Single {
             path: format!("{}/posts/{id}", inst.root),
             slug: id.to_string(),
+        }),
+        ["media", "users", user, ..] => Some(Mode::MediaCollection {
+            path: format!("{}/media/users/{user}", inst.root),
+            slug: (*user).to_string(),
+        }),
+        ["media", "albums", album, ..] => Some(Mode::MediaCollection {
+            path: format!("{}/media/albums/{album}", inst.root),
+            slug: (*album).to_string(),
+        }),
+        ["media", "categories", cat, ..] => Some(Mode::MediaCollection {
+            path: format!("{}/media/categories/{cat}", inst.root),
+            slug: (*cat).to_string(),
+        }),
+        ["media", item] if item.contains('.') => Some(Mode::MediaItem {
+            path: format!("{}/media/{item}", inst.root),
+            slug: (*item).to_string(),
         }),
         ["media", ..] | ["members", ..] => Some(Mode::Scrape {
             path: format!("{}{}", inst.root, url.path().strip_prefix(inst.prefix).unwrap_or(url.path())),
@@ -256,6 +276,65 @@ impl Extractor for XenforoExtractor {
                 let items = scrape_pages(ctx, &inst, &path, &slug, false).await?;
                 Ok(Extraction { items, queue: Vec::new() })
             }
+            Mode::MediaItem { path, slug } => {
+                let full_url = format!("{}/full", path.trim_end_matches('/'));
+                let mut fields = fields_for(&inst, &slug, &full_url, 1);
+                if let Some((name, _)) = slug.rsplit_once('.') {
+                    if let Some((fname, fext)) = name.rsplit_once('-') {
+                        fields.insert("filename".into(), fname.to_string());
+                        fields.insert("extension".into(), fext.to_string());
+                    }
+                }
+                Ok(Extraction {
+                    items: vec![MediaItem {
+                        url: full_url,
+                        fields,
+                        referer: Some(format!("{}/", path.trim_end_matches('/'))),
+                    }],
+                    queue: Vec::new(),
+                })
+            }
+            Mode::MediaCollection { path, slug } => {
+                let mut queue = Vec::new();
+                let mut seen: HashSet<String> = HashSet::new();
+                let mut page = 1usize;
+                let base = host_root(&inst);
+                loop {
+                    let page_url = if page > 1 {
+                        format!("{path}/page-{page}")
+                    } else {
+                        format!("{path}/")
+                    };
+                    let html = match ctx.client.get_text(&page_url, &[]).await {
+                        Ok(h) => h,
+                        Err(_) => break,
+                    };
+                    let mut fresh = 0usize;
+                    for cap in attr_value_re().captures_iter(&html) {
+                        let raw = cap[1].split(['?', '#']).next().unwrap_or(&cap[1]);
+                        if raw.contains("/media/")
+                            && !raw.contains("/media/albums/")
+                            && !raw.contains("/media/categories/")
+                            && !raw.contains("/media/users/")
+                        {
+                            let abs = join_url(&base, raw);
+                            if seen.insert(abs.clone()) {
+                                queue.push(abs);
+                                fresh += 1;
+                            }
+                        }
+                    }
+                    if fresh == 0 || page > 500 {
+                        break;
+                    }
+                    page += 1;
+                }
+                if queue.is_empty() {
+                    let items = scrape_pages(ctx, &inst, &path, &slug, true).await?;
+                    return Ok(Extraction { items, queue: Vec::new() });
+                }
+                Ok(Extraction { items: Vec::new(), queue })
+            }
             Mode::Scrape { path, slug } => {
                 let items = scrape_pages(ctx, &inst, &path, &slug, true).await?;
                 Ok(Extraction { items, queue: Vec::new() })
@@ -329,6 +408,18 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://nudostar.com/forum/threads/topic.99/").unwrap()),
             Some(Mode::Thread { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://titsintops.com/phpBB2/threads/topic.99/").unwrap()),
+            Some(Mode::Thread { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://simpcity.cr/media/albums/demo.42/").unwrap()),
+            Some(Mode::MediaCollection { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://simpcity.cr/media/pic-jpg.123/").unwrap()),
+            Some(Mode::MediaItem { .. })
         ));
         assert!(parse_mode(&Url::parse("https://example.org/threads/x.1").unwrap()).is_none());
         assert!(parse_mode(&Url::parse("https://nudostar.com/other/threads/x.1").unwrap()).is_none());

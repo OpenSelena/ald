@@ -10,7 +10,9 @@ const DEFAULT_ROOT: &str = "https://www.pinterest.com";
 
 enum Mode {
     Pin { root: String, id: String },
+    RelatedPin { root: String, id: String },
     Board { root: String, user: String, board: String },
+    RelatedBoard { root: String, user: String, board: String },
     Section { root: String, user: String, board: String, section: String },
     UserBoards { root: String, user: String },
     UserPins { root: String, user: String, created_only: bool },
@@ -49,11 +51,21 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         return None;
     }
     let root = root_of(url);
+    let is_related = url.fragment() == Some("related");
     match segments.as_slice() {
-        ["pin", id, ..] => Some(Mode::Pin {
-            root,
-            id: (*id).to_string(),
-        }),
+        ["pin", id, ..] => {
+            if is_related {
+                Some(Mode::RelatedPin {
+                    root,
+                    id: (*id).to_string(),
+                })
+            } else {
+                Some(Mode::Pin {
+                    root,
+                    id: (*id).to_string(),
+                })
+            }
+        }
         ["search", "pins"] => url
             .query_pairs()
             .find(|(k, _)| k == "q")
@@ -77,11 +89,21 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             user: (*user).to_string(),
             created_only: true,
         }),
-        [user, board] if *user != "pin" => Some(Mode::Board {
-            root,
-            user: (*user).to_string(),
-            board: (*board).to_string(),
-        }),
+        [user, board] if *user != "pin" => {
+            if is_related {
+                Some(Mode::RelatedBoard {
+                    root,
+                    user: (*user).to_string(),
+                    board: (*board).to_string(),
+                })
+            } else {
+                Some(Mode::Board {
+                    root,
+                    user: (*user).to_string(),
+                    board: (*board).to_string(),
+                })
+            }
+        }
         [user, board, section] if *user != "pin" => Some(Mode::Section {
             root,
             user: (*user).to_string(),
@@ -321,6 +343,56 @@ impl Extractor for PinterestExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::RelatedPin { root, id } => {
+                let pins = paginate_resource(
+                    ctx,
+                    &root,
+                    "RelatedPinFeed",
+                    json!({ "pin": id, "add_vase": true, "pins_only": true }),
+                )
+                .await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &format!("related_{id}"), &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::RelatedBoard { root, user, board } => {
+                let binfo = call_resource(
+                    ctx,
+                    &root,
+                    "Board",
+                    &json!({ "slug": board, "username": user, "field_set_key": "detailed" }),
+                )
+                .await?;
+                let board_data = binfo
+                    .pointer("/resource_response/data")
+                    .ok_or_else(|| anyhow!("pinterest board {user}/{board} not found"))?;
+                let board_id = str_val(board_data.get("id"));
+                let board_name = board_data
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&board)
+                    .to_string();
+                let pins = paginate_resource(
+                    ctx,
+                    &root,
+                    "BoardContentRecommendation",
+                    json!({ "id": board_id, "type": "board", "add_vase": true }),
+                )
+                .await?;
+                let mut items = Vec::new();
+                for pin in &pins {
+                    extract_pin_items(pin, &format!("{board_name}/related"), &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
             Mode::UserBoards { root, user } => {
                 let boards = paginate_resource(
                     ctx,
@@ -531,6 +603,14 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://pin.it/AbCdE").unwrap()),
             Some(Mode::ShortLink { code }) if code == "AbCdE"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pinterest.com/pin/123456789/#related").unwrap()),
+            Some(Mode::RelatedPin { id, .. }) if id == "123456789"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pinterest.com/alice/my-board/#related").unwrap()),
+            Some(Mode::RelatedBoard { user, board, .. }) if user == "alice" && board == "my-board"
         ));
     }
 

@@ -10,12 +10,17 @@ use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem
 
 const API: &str = "https://api.mangadex.org";
 const ROOT: &str = "https://mangadex.org";
+const MANGADEX_UA: &str = concat!("ald/", env!("CARGO_PKG_VERSION"));
 
 enum Mode {
     Manga { uuid: String },
     Covers { uuid: String },
     Chapter { uuid: String },
     Author { uuid: String },
+    List { uuid: String },
+    ListFeed { uuid: String },
+    Feed,
+    Following,
 }
 
 pub struct MangadexExtractor;
@@ -32,11 +37,22 @@ fn resolve(url: &Url) -> Option<Mode> {
         return None;
     }
     let segments: Vec<&str> = url.path_segments()?.collect();
-    let tab_art = url
+    let tab = url
         .query_pairs()
-        .any(|(k, v)| k == "tab" && v == "art");
+        .find(|(k, _)| k == "tab")
+        .map(|(_, v)| v.into_owned());
+    let tab_art = tab.as_deref() == Some("art");
     match segments.as_slice() {
+        ["title" | "titles" | "manga", "feed"] => Some(Mode::Feed),
+        ["title" | "titles" | "manga", "follows"] => Some(Mode::Following),
         ["chapter", uuid] if is_uuid(uuid) => Some(Mode::Chapter { uuid: (*uuid).into() }),
+        ["list", uuid, ..] if is_uuid(uuid) => {
+            if tab.as_deref() == Some("feed") {
+                Some(Mode::ListFeed { uuid: (*uuid).into() })
+            } else {
+                Some(Mode::List { uuid: (*uuid).into() })
+            }
+        }
         ["title", uuid, ..] | ["manga", uuid, ..] if is_uuid(uuid) => {
             if tab_art {
                 Some(Mode::Covers { uuid: (*uuid).into() })
@@ -98,7 +114,13 @@ impl Extractor for MangadexExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangadex URL"))?;
-        let headers = [("Accept", "application/json")];
+        let ua = ctx
+            .config
+            .extractor_value("mangadex", "user-agent")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(MANGADEX_UA);
+        let headers = [("Accept", "application/json"), ("User-Agent", ua)];
         let mut items = Vec::new();
         let mut queue = Vec::new();
 
@@ -172,6 +194,112 @@ impl Extractor for MangadexExtractor {
                         break;
                     }
                     offset += count;
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+            Mode::List { uuid } => {
+                let auth = optional_auth_header(ctx).await;
+                let req_headers: Vec<(&str, &str)> = match auth.as_deref() {
+                    Some(token) => vec![
+                        ("Accept", "application/json"),
+                        ("User-Agent", ua),
+                        ("Authorization", token),
+                    ],
+                    None => vec![("Accept", "application/json"), ("User-Agent", ua)],
+                };
+                let data = ctx
+                    .client
+                    .get_json(&format!("{API}/list/{uuid}"), &req_headers)
+                    .await?;
+                if let Some(rels) = data.pointer("/data/relationships").and_then(Value::as_array) {
+                    for rel in rels {
+                        if rel.get("type").and_then(Value::as_str) == Some("manga") {
+                            if let Some(id) = rel.get("id").and_then(Value::as_str) {
+                                queue.push(format!("{ROOT}/title/{id}"));
+                            }
+                        }
+                    }
+                }
+            }
+            Mode::ListFeed { uuid } => {
+                let auth = optional_auth_header(ctx).await;
+                let req_headers: Vec<(&str, &str)> = match auth.as_deref() {
+                    Some(token) => vec![
+                        ("Accept", "application/json"),
+                        ("User-Agent", ua),
+                        ("Authorization", token),
+                    ],
+                    None => vec![("Accept", "application/json"), ("User-Agent", ua)],
+                };
+                let lang = language(ctx);
+                collect_chapter_feed(
+                    ctx,
+                    &format!("{API}/list/{uuid}/feed"),
+                    &lang,
+                    "asc",
+                    &req_headers,
+                    &mut queue,
+                )
+                .await?;
+            }
+            Mode::Feed => {
+                let token = optional_auth_header(ctx).await.ok_or_else(|| {
+                    anyhow::anyhow!("mangadex updates feed requires username and password")
+                })?;
+                let req_headers = [
+                    ("Accept", "application/json"),
+                    ("User-Agent", ua),
+                    ("Authorization", token.as_str()),
+                ];
+                let lang = language(ctx);
+                collect_chapter_feed(
+                    ctx,
+                    &format!("{API}/user/follows/manga/feed"),
+                    &lang,
+                    "desc",
+                    &req_headers,
+                    &mut queue,
+                )
+                .await?;
+            }
+            Mode::Following => {
+                let token = optional_auth_header(ctx).await.ok_or_else(|| {
+                    anyhow::anyhow!("mangadex following list requires username and password")
+                })?;
+                let req_headers = [
+                    ("Accept", "application/json"),
+                    ("User-Agent", ua),
+                    ("Authorization", token.as_str()),
+                ];
+                let mut offset = 0usize;
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("limit", "100")
+                        .append_pair("offset", &offset.to_string())
+                        .finish();
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{API}/user/follows/manga?{query}"), &req_headers)
+                        .await?;
+                    let mangas = data
+                        .get("data")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if mangas.is_empty() {
+                        break;
+                    }
+                    let count = mangas.len();
+                    for manga in &mangas {
+                        if let Some(id) = manga.get("id").and_then(Value::as_str) {
+                            queue.push(format!("{ROOT}/title/{id}"));
+                        }
+                    }
+                    let total = data.get("total").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    offset += count;
+                    if count < 100 || (total > 0 && offset >= total) {
+                        break;
+                    }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
@@ -397,6 +525,113 @@ async fn chapter_items(
     Ok(items)
 }
 
+async fn optional_auth_header(ctx: &Ctx<'_>) -> Option<String> {
+    let username = ctx
+        .config
+        .extractor_value("mangadex", "username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?;
+    let password = ctx
+        .config
+        .extractor_value("mangadex", "password")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let client_id = ctx
+        .config
+        .extractor_value("mangadex", "client-id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let client_secret = ctx
+        .config
+        .extractor_value("mangadex", "client-secret")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    if let Some(cid) = client_id {
+        let form = [
+            ("grant_type", "password"),
+            ("username", username),
+            ("password", password),
+            ("client_id", cid),
+            ("client_secret", client_secret),
+        ];
+        if let Ok(data) = ctx
+            .client
+            .post_form_json(
+                "https://auth.mangadex.org/realms/mangadex/protocol/openid-connect/token",
+                &form,
+                &[],
+            )
+            .await
+        {
+            if let Some(token) = data.get("access_token").and_then(Value::as_str) {
+                return Some(format!("Bearer {token}"));
+            }
+        }
+    } else if !password.is_empty() {
+        let body = serde_json::json!({ "username": username, "password": password });
+        if let Ok(data) = ctx
+            .client
+            .post_json(&format!("{API}/auth/login"), &body, &[])
+            .await
+        {
+            if let Some(token) = data.pointer("/token/session").and_then(Value::as_str) {
+                return Some(format!("Bearer {token}"));
+            }
+        }
+    }
+    None
+}
+
+async fn collect_chapter_feed(
+    ctx: &Ctx<'_>,
+    endpoint_base: &str,
+    lang: &str,
+    order_dir: &str,
+    headers: &[(&str, &str)],
+    queue: &mut Vec<String>,
+) -> Result<()> {
+    let order_key = if endpoint_base.contains("user/follows") {
+        "order[publishAt]"
+    } else {
+        "order[chapter]"
+    };
+    let mut offset = 0usize;
+    loop {
+        let query = Serializer::new(String::new())
+            .append_pair("translatedLanguage[]", lang)
+            .append_pair(order_key, order_dir)
+            .append_pair("limit", "100")
+            .append_pair("offset", &offset.to_string())
+            .finish();
+        let data = ctx
+            .client
+            .get_json(&format!("{endpoint_base}?{query}"), headers)
+            .await?;
+        let chapters = data
+            .get("data")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if chapters.is_empty() {
+            break;
+        }
+        let count = chapters.len();
+        for ch in &chapters {
+            if let Some(id) = ch.get("id").and_then(Value::as_str) {
+                queue.push(format!("{ROOT}/chapter/{id}"));
+            }
+        }
+        let total = data.get("total").and_then(Value::as_u64).unwrap_or(0) as usize;
+        offset += count;
+        if count < 100 || (total > 0 && offset >= total) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,5 +653,21 @@ mod tests {
         ));
         assert!(resolve(&Url::parse("https://mangadex.org/title/not-a-uuid").unwrap()).is_none());
         assert!(resolve(&Url::parse("https://example.org/title/01234567-89ab-cdef-0123-456789abcdef").unwrap()).is_none());
+        assert!(matches!(
+            resolve(&Url::parse(&format!("https://mangadex.org/list/{uuid}/cool-list")).unwrap()),
+            Some(Mode::List { .. })
+        ));
+        assert!(matches!(
+            resolve(&Url::parse(&format!("https://mangadex.org/list/{uuid}/cool-list?tab=feed")).unwrap()),
+            Some(Mode::ListFeed { .. })
+        ));
+        assert!(matches!(
+            resolve(&Url::parse("https://mangadex.org/title/feed").unwrap()),
+            Some(Mode::Feed)
+        ));
+        assert!(matches!(
+            resolve(&Url::parse("https://mangadex.org/title/follows").unwrap()),
+            Some(Mode::Following)
+        ));
     }
 }

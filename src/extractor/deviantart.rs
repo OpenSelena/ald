@@ -15,13 +15,14 @@ const ROOT: &str = "https://www.deviantart.com";
 enum Mode {
     Gallery { user: String },
     Deviation { user: String, slug: String },
+    Stash { id: String, legacy: bool },
 }
 
 pub struct DeviantartExtractor;
 
 fn is_host(url: &Url) -> bool {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-    host == "deviantart.com" || host.ends_with(".deviantart.com")
+    host == "deviantart.com" || host.ends_with(".deviantart.com") || host == "sta.sh"
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
@@ -34,9 +35,26 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
         .filter(|s| !s.is_empty())
         .collect();
+    if host == "sta.sh" {
+        return match segments.as_slice() {
+            [id, ..] if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) => {
+                Some(Mode::Stash {
+                    id: id.clone(),
+                    legacy: true,
+                })
+            }
+            _ => None,
+        };
+    }
     let host_user = host.strip_suffix(".deviantart.com").map(str::to_string);
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     match refs.as_slice() {
+        ["stash", id, ..] if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            Some(Mode::Stash {
+                id: (*id).to_string(),
+                legacy: false,
+            })
+        }
         [user, "gallery"] | [user, "gallery", ..] => Some(Mode::Gallery {
             user: (*user).to_string(),
         }),
@@ -342,6 +360,93 @@ impl Extractor for DeviantartExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::Stash { id, legacy } => {
+                let (stash_id, html, page_url) = if legacy && id.starts_with('2') {
+                    let (body, final_url) = ctx
+                        .client
+                        .get_text_final(&format!("https://sta.sh/{id}"), &[])
+                        .await?;
+                    let resolved = final_url
+                        .path_segments()
+                        .and_then(|mut s| s.next_back().map(str::to_string))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| id.clone());
+                    (resolved, body, final_url.to_string())
+                } else {
+                    let u = format!("{ROOT}/stash/{id}");
+                    let body = ctx.client.get_text(&u, &[]).await?;
+                    (id.clone(), body, u)
+                };
+
+                let mut items = Vec::new();
+                let mut queue = Vec::new();
+                if stash_id.starts_with('0') {
+                    let uuid = between(&html, "//deviation/", "\"");
+                    if !uuid.is_empty() {
+                        if let Ok(Some(bearer)) = api_bearer_header(ctx).await {
+                            let headers = [("Authorization", bearer.as_str()), ("Accept", "application/json")];
+                            if let Ok(dev) = ctx
+                                .client
+                                .get_json(
+                                    &format!("https://www.deviantart.com/api/v1/oauth2/deviation/{uuid}"),
+                                    &headers,
+                                )
+                                .await
+                            {
+                                let wrapped = serde_json::json!({ "results": [dev] });
+                                items.extend(oauth_gallery_items(&wrapped, ""));
+                            }
+                        }
+                    }
+                    if items.is_empty() {
+                        if let Some(media_url) = og_value(&html, "og:image") {
+                            let media_url = join_url(ROOT, &media_url);
+                            let stem = media_url
+                                .split('?')
+                                .next()
+                                .unwrap_or(&media_url)
+                                .rsplit('/')
+                                .next()
+                                .and_then(|name| name.rsplit_once('.'))
+                                .map(|(s, _)| s.to_string())
+                                .unwrap_or_else(|| stash_id.clone());
+                            let mut fields = BTreeMap::new();
+                            fields.insert("category".into(), "deviantart".into());
+                            fields.insert("stash_id".into(), stash_id.clone());
+                            fields.insert("id".into(), stash_id);
+                            fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
+                            fields.insert("filename".into(), stem);
+                            fields.insert(
+                                "extension".into(),
+                                extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+                            );
+                            items.push(MediaItem {
+                                url: media_url,
+                                fields,
+                                referer: Some(page_url),
+                            });
+                        }
+                    } else {
+                        for it in &mut items {
+                            it.fields.insert("stash_id".into(), stash_id.clone());
+                        }
+                    }
+                } else {
+                    let marker = "href=\"https://www.deviantart.com/stash/";
+                    let mut rest = html.as_str();
+                    let mut seen = std::collections::HashSet::new();
+                    while let Some(pos) = rest.find(marker) {
+                        let after = &rest[pos + marker.len()..];
+                        let Some(end) = after.find('"') else { break };
+                        let sid = &after[..end];
+                        if sid != stash_id && !sid.ends_with("#comments") && !sid.is_empty() && seen.insert(sid.to_string()) {
+                            queue.push(format!("{ROOT}/stash/{sid}"));
+                        }
+                        rest = &after[end..];
+                    }
+                }
+                Ok(Extraction { items, queue })
+            }
         }
     }
 
@@ -375,6 +480,14 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.deviantart.com/bob/art/Sunset-999").unwrap()),
             Some(Mode::Deviation { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://sta.sh/0abc123").unwrap()),
+            Some(Mode::Stash { legacy: true, .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.deviantart.com/stash/0abc123").unwrap()),
+            Some(Mode::Stash { legacy: false, .. })
         ));
         assert!(parse_mode(&Url::parse("https://example.org/alice/gallery").unwrap()).is_none());
     }

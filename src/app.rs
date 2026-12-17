@@ -11,7 +11,7 @@ use url::Url;
 use crate::archive::Archive;
 use crate::cache::Cache;
 use crate::cli::Cli;
-use crate::config::RuntimeConfig;
+use crate::config::{config_create, config_open, config_status, RuntimeConfig};
 use crate::downloader::{download_one, DownloadOptions, Outcome, Task};
 use crate::extractor::{self, Ctx};
 use crate::filter::{
@@ -23,6 +23,7 @@ use crate::postprocess::{
     self, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
 };
 use crate::template;
+use crate::update::{parse_update_mode, run_update};
 
 const MAX_QUEUED_URLS: usize = 10_000;
 
@@ -68,6 +69,18 @@ fn handle_cache_cli(args: &Cli, config: &RuntimeConfig) -> Result<bool> {
         let cache = Cache::open(config.cache_file.as_deref())?;
         let removed = cache.clear(module)?;
         println!("removed {removed} cache entry(ies)");
+        return Ok(true);
+    }
+    if args.cache_vacuum {
+        let cache = Cache::open(config.cache_file.as_deref())?;
+        let (before, after) = cache.vacuum()?;
+        println!(
+            "vacuumed {} ({} -> {}, saved {})",
+            cache.path.display(),
+            human_bytes(before),
+            human_bytes(after),
+            human_bytes(before.saturating_sub(after)),
+        );
         return Ok(true);
     }
     Ok(false)
@@ -181,10 +194,32 @@ pub async fn run(args: Cli) -> Result<()> {
         }
         return Ok(());
     }
+    if args.config_create {
+        return config_create(args.config_type.as_deref());
+    }
+    if args.config_status {
+        return config_status(args.config_type.as_deref());
+    }
+    if args.config_open {
+        return config_open(args.config_type.as_deref());
+    }
 
     let config = RuntimeConfig::from_cli(&args)?;
     if handle_cache_cli(&args, &config)? {
         return Ok(());
+    }
+    if let Some(mode) = parse_update_mode(args.update_check, args.update, args.update_to.as_deref()) {
+        let client = Client::with_options(HttpOptions {
+            user_agent: config.user_agent.clone(),
+            proxy: config.proxy.clone(),
+            xff: config.xff.clone(),
+            timeout_secs: config.timeout_secs,
+            verify_tls: config.verify_tls,
+            ip_family: config.ip_family,
+            print_traffic: config.print_traffic,
+            ..Default::default()
+        })?;
+        return run_update(&client, mode).await;
     }
 
     let (raw_urls, tracked_inputs) = collect_input_urls(&args)?;
@@ -216,6 +251,26 @@ pub async fn run(args: Cli) -> Result<()> {
             && args.print_and_download.is_empty()
             && args.print_to_file_and_download.is_empty());
 
+    let mtime_effective = args
+        .mtime_field
+        .as_deref()
+        .or(if args.mtime_from_date {
+            Some("date|created_at")
+        } else {
+            None
+        });
+    let ugoira_effective = args
+        .ugoira
+        .as_deref()
+        .or(args.ugoira_conv.as_deref())
+        .or(if args.ugoira_conv_lossless {
+            Some("vp9-lossless")
+        } else if args.ugoira_conv_copy {
+            Some("copy")
+        } else {
+            None
+        });
+
     let post_ops = postprocess::build_ops_with_cli(
         &config.file,
         &CliPostOptions {
@@ -228,8 +283,8 @@ pub async fn run(args: Cli) -> Result<()> {
             exec_after: args.exec_after.as_deref(),
             rename_from: args.rename_from.as_deref(),
             rename_to: args.rename_to.as_deref(),
-            mtime_field: args.mtime_field.as_deref(),
-            ugoira: args.ugoira.as_deref(),
+            mtime_field: mtime_effective,
+            ugoira: ugoira_effective,
             extra_names: &args.postprocessors,
             extra_options: &args.postprocessor_options,
             no_postprocessors: args.no_postprocessors,
@@ -256,6 +311,7 @@ pub async fn run(args: Cli) -> Result<()> {
         browser_cookies: config.browser_cookies.clone(),
         retries: config.retries,
         proxy: config.proxy.clone(),
+        xff: config.xff.clone(),
         timeout_secs: config.timeout_secs,
         verify_tls: config.verify_tls,
         ip_family: config.ip_family,
@@ -292,6 +348,11 @@ pub async fn run(args: Cli) -> Result<()> {
     let date_before = config.date_before.as_deref().and_then(parse_date_epoch);
     let mut file_range = config
         .range
+        .as_deref()
+        .map(RangeMatcher::parse)
+        .transpose()?;
+    let mut post_range = config
+        .post_range
         .as_deref()
         .map(RangeMatcher::parse)
         .transpose()?;
@@ -351,14 +412,15 @@ pub async fn run(args: Cli) -> Result<()> {
             }
             return Err(anyhow!("no extractor for URL: {raw}"));
         };
-        let category = extractor.category();
+        let raw_category = extractor.category();
+        let category = config.map_category(raw_category);
         if let Some(ref wf) = cat_whitelist {
-            if !wf.allows(category) {
+            if !wf.allows(category) && !wf.allows(raw_category) {
                 continue;
             }
         }
         if let Some(ref bf) = cat_blacklist {
-            if !bf.allows(category) {
+            if !bf.allows(category) || !bf.allows(raw_category) {
                 continue;
             }
         }
@@ -423,7 +485,12 @@ pub async fn run(args: Cli) -> Result<()> {
             pending.push_back(queued);
         }
 
-        for mut item in extraction.items {
+        let mut last_post_key: Option<String> = None;
+        let mut last_post_verdict = RangeDecision::Match;
+        for (item_idx, mut item) in extraction.items.into_iter().enumerate() {
+            if category != raw_category {
+                item.fields.insert("category".into(), category.to_string());
+            }
             if date_after.is_some() || date_before.is_some() {
                 let date_str = item
                     .fields
@@ -445,6 +512,30 @@ pub async fn run(args: Cli) -> Result<()> {
             if let Some(ref tb) = tags_blacklist {
                 if !tb.allows(&item.fields) {
                     continue;
+                }
+            }
+            if let Some(ref expr) = config.post_filter {
+                if !eval_expr(expr, &item.fields)? {
+                    continue;
+                }
+            }
+            if let Some(ref mut matcher) = post_range {
+                let post_key = item
+                    .fields
+                    .get("post_id")
+                    .or_else(|| item.fields.get("tweet_id"))
+                    .or_else(|| item.fields.get("submission_id"))
+                    .or_else(|| item.fields.get("id"))
+                    .cloned()
+                    .unwrap_or_else(|| format!("__idx_{item_idx}"));
+                if last_post_key.as_deref() != Some(&post_key) {
+                    last_post_key = Some(post_key);
+                    last_post_verdict = matcher.next_matches();
+                }
+                match last_post_verdict {
+                    RangeDecision::Match => {}
+                    RangeDecision::Skip => continue,
+                    RangeDecision::Stop => break,
                 }
             }
             if let Some(ref expr) = config.filter {
@@ -596,7 +687,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 downloaded += 1;
                 skip_streak = 0;
                 compare_equal_streak = 0;
-                if !config.quiet {
+                if !config.quiet && !config.warning {
                     println!("saved {} ({})", dest.display(), human_bytes(bytes));
                 }
                 append_line(

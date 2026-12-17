@@ -15,11 +15,16 @@ pub struct E621Extractor;
 enum Target {
     TagSearch { tags: String, start_page: u64 },
     Post { id: String },
+    Pool { id: String },
+    Popular { query: Vec<(String, String)> },
+    Favorites { query: Vec<(String, String)> },
+    Artist { id: String },
+    ArtistSearch { query: Vec<(String, String)> },
 }
 
 fn instance(host: &str) -> Option<(&'static str, &'static str)> {
-    match host {
-        "e621.net" => Some(("e621", "https://e621.net")),
+    match host.trim_start_matches("www.") {
+        "e621.net" | "e621.cc" | "e621.anthro.fr" => Some(("e621", "https://e621.net")),
         "e926.net" => Some(("e926", "https://e926.net")),
         "e6ai.net" => Some(("e6ai", "https://e6ai.net")),
         _ => None,
@@ -29,9 +34,22 @@ fn instance(host: &str) -> Option<(&'static str, &'static str)> {
 fn parse_target(url: &Url) -> Option<(Target, &'static str, &'static str)> {
     let host = url.host_str()?.to_ascii_lowercase();
     let (category, root) = instance(&host)?;
+    let clean_host = host.trim_start_matches("www.");
+    let params: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     let path = url.path().trim_end_matches('/');
-    if path == "/posts" {
-        let params: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+
+    if clean_host == "e621.cc" && path.is_empty() {
+        if let Some(tags) = params.iter().find(|(k, _)| k == "tags").map(|(_, v)| v.clone()) {
+            return Some((Target::TagSearch { tags, start_page: 1 }, category, root));
+        }
+    }
+    if clean_host == "e621.anthro.fr" && path.is_empty() {
+        if let Some(tags) = params.iter().find(|(k, _)| k == "q").map(|(_, v)| v.clone()) {
+            return Some((Target::TagSearch { tags, start_page: 1 }, category, root));
+        }
+    }
+
+    if path == "/posts" || path == "/post" {
         let tags = params
             .iter()
             .find(|(k, _)| k == "tags")
@@ -47,15 +65,32 @@ fn parse_target(url: &Url) -> Option<(Target, &'static str, &'static str)> {
         }
         return None;
     }
-    let segments: Vec<&str> = url.path_segments()?.collect();
-    if segments.len() == 2
-        && segments[0] == "posts"
-        && !segments[1].is_empty()
-        && segments[1].chars().all(|c| c.is_ascii_digit())
-    {
-        return Some((Target::Post { id: segments[1].to_string() }, category, root));
+    if path == "/explore/posts/popular" {
+        return Some((Target::Popular { query: params }, category, root));
     }
-    None
+    if path == "/favorites" {
+        return Some((Target::Favorites { query: params }, category, root));
+    }
+    if path == "/artists" && !params.is_empty() {
+        return Some((Target::ArtistSearch { query: params }, category, root));
+    }
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    match segments.as_slice() {
+        ["posts" | "post", id] | ["post" | "posts", "show", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some((Target::Post { id: (*id).to_string() }, category, root))
+        }
+        ["p", b32] if !b32.is_empty() => {
+            let id = u64::from_str_radix(b32, 32).ok()?.to_string();
+            Some((Target::Post { id }, category, root))
+        }
+        ["pools" | "pool", id] | ["pool" | "pools", "show", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some((Target::Pool { id: (*id).to_string() }, category, root))
+        }
+        ["artists", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+            Some((Target::Artist { id: (*id).to_string() }, category, root))
+        }
+        _ => None,
+    }
 }
 
 fn api_user_agent() -> String {
@@ -82,6 +117,7 @@ impl Extractor for E621Extractor {
         let ua = api_user_agent();
         let headers = [("User-Agent", ua.as_str()), ("Accept", "application/json")];
         let mut items = Vec::new();
+        let mut queue = Vec::new();
 
         match target {
             Target::Post { id } => {
@@ -92,6 +128,158 @@ impl Extractor for E621Extractor {
                 let post = data.get("post").unwrap_or(&data);
                 if let Some(item) = parse_post(post, root, category) {
                     items.push(item);
+                }
+            }
+            Target::Pool { id } => {
+                let pool = ctx
+                    .client
+                    .get_json(&format!("{root}/pools/{id}.json"), &headers)
+                    .await?;
+                let pool_obj = pool.get("pool").unwrap_or(&pool);
+                let pool_name = pool_obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .replace('_', " ");
+                let mut page = 1u64;
+                let tags = format!("pool:{id}");
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("tags", &tags)
+                        .append_pair("limit", &PER_PAGE.to_string())
+                        .append_pair("page", &page.to_string())
+                        .finish();
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{root}/posts.json?{query}"), &headers)
+                        .await?;
+                    let posts = data.get("posts").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if posts.is_empty() {
+                        break;
+                    }
+                    let count = posts.len();
+                    for post in &posts {
+                        if let Some(mut item) = parse_post(post, root, category) {
+                            item.fields.insert("pool".into(), id.clone());
+                            item.fields.insert("pool_name".into(), pool_name.clone());
+                            items.push(item);
+                        }
+                    }
+                    if count < PER_PAGE as usize || page >= 1000 {
+                        break;
+                    }
+                    page += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            Target::Popular { query } => {
+                let q = {
+                    let mut ser = Serializer::new(String::new());
+                    for (k, v) in &query {
+                        ser.append_pair(k, v);
+                    }
+                    ser.finish()
+                };
+                let endpoint = if q.is_empty() {
+                    format!("{root}/popular.json")
+                } else {
+                    format!("{root}/popular.json?{q}")
+                };
+                let data = ctx.client.get_json(&endpoint, &headers).await?;
+                let posts = match &data {
+                    Value::Array(arr) => arr.as_slice(),
+                    Value::Object(map) => map.get("posts").and_then(Value::as_array).map(|v| v.as_slice()).unwrap_or(&[]),
+                    _ => &[],
+                };
+                for post in posts {
+                    if let Some(item) = parse_post(post, root, category) {
+                        items.push(item);
+                    }
+                }
+            }
+            Target::Favorites { query } => {
+                let mut page = 1u64;
+                loop {
+                    let q = {
+                        let mut ser = Serializer::new(String::new());
+                        for (k, v) in &query {
+                            if k != "page" {
+                                ser.append_pair(k, v);
+                            }
+                        }
+                        ser.append_pair("limit", &PER_PAGE.to_string());
+                        ser.append_pair("page", &page.to_string());
+                        ser.finish()
+                    };
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{root}/favorites.json?{q}"), &headers)
+                        .await?;
+                    let posts = data.get("posts").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if posts.is_empty() {
+                        break;
+                    }
+                    let count = posts.len();
+                    for post in &posts {
+                        if let Some(item) = parse_post(post, root, category) {
+                            items.push(item);
+                        }
+                    }
+                    if count < PER_PAGE as usize || page >= 750 {
+                        break;
+                    }
+                    page += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            Target::Artist { id } => {
+                let artist = ctx
+                    .client
+                    .get_json(&format!("{root}/artists/{id}.json"), &headers)
+                    .await?;
+                if let Some(name) = artist.get("name").and_then(Value::as_str) {
+                    let encoded = url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>();
+                    queue.push(format!("{root}/posts?tags={encoded}"));
+                }
+            }
+            Target::ArtistSearch { query } => {
+                let mut page = query
+                    .iter()
+                    .find(|(k, _)| k == "page")
+                    .and_then(|(_, v)| v.parse::<u64>().ok())
+                    .unwrap_or(1);
+                loop {
+                    let q = {
+                        let mut ser = Serializer::new(String::new());
+                        for (k, v) in &query {
+                            if k != "page" {
+                                ser.append_pair(k, v);
+                            }
+                        }
+                        ser.append_pair("page", &page.to_string());
+                        ser.finish()
+                    };
+                    let artists = ctx
+                        .client
+                        .get_json(&format!("{root}/artists.json?{q}"), &headers)
+                        .await?;
+                    let Some(arr) = artists.as_array() else {
+                        break;
+                    };
+                    if arr.is_empty() {
+                        break;
+                    }
+                    for artist in arr {
+                        if let Some(name) = artist.get("name").and_then(Value::as_str) {
+                            let encoded = url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>();
+                            queue.push(format!("{root}/posts?tags={encoded}"));
+                        }
+                    }
+                    if arr.len() < 20 || page >= 750 {
+                        break;
+                    }
+                    page += 1;
+                    tokio::time::sleep(Duration::from_secs(1)).await;
                 }
             }
             Target::TagSearch { tags, start_page } => {
@@ -132,7 +320,7 @@ impl Extractor for E621Extractor {
                 }
             }
         }
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(Extraction { items, queue })
     }
 
     fn directory_format(&self) -> &'static str {
@@ -290,7 +478,10 @@ mod tests {
     #[test]
     fn matches_post_and_tag_search_urls_only() {
         assert!(parse_target(&Url::parse("https://e621.net/posts?tags=wolf").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.cc/?tags=wolf").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.net/posts/12345").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.net/pools/77").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.net/artists?search[name]=bob").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.net/posts").unwrap()).is_none());
         assert!(parse_target(&Url::parse("https://example.com/posts?tags=wolf").unwrap()).is_none());
     }

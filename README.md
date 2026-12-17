@@ -7,21 +7,21 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 
 | Area | State |
 |---|---|
-| CLI | `-d`, `-D`, `-f`, `-c` / `--config-yaml` (repeatable JSON/TOML/YAML), `--ignore-config`, `-i` / `-I` (`--input-file-comment`) / `--input-file-delete`, `-o`, `-s`/`--no-download`, `-g`/`--get-urls`, `-G`/`--resolve-urls`, `--dump-json`/`--jsonl`, `-N`/`--print`/`--Print`/`--print-to-file`, `-K`/`--list-keywords`, `-E`/`--extractor-info`, `-j`/`--jobs`, `-q`, `--download-archive`, `-C`, `--cookies-export`, `--cookies-from-browser`, `--proxy`, `--timeout`, `-4`/`-6`, `--no-check-certificate`, `-r`/`--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `--range`/`--chapter-range`, `--filter`/`--chapter-filter`, `--date-before`/`--date-after`, `--blacklist`/`--whitelist`, `--tags-blacklist`/`--tags-whitelist`, `--abort`/`--terminate`, `--path-restrict`, `--sleep`/`--sleep-extractor`/`--sleep-skip`/`--sleep-request`/`--sleep-retries`/`--sleep-429`, `--no-part`, `--force`, `--no-mtime`, `--write-pages`, `--print-traffic`, `-P`/`-O`/`--no-postprocessors`, `--write-metadata`/`--write-info-json`/`--write-tags`, `--exec`/`--exec-after`, `--rename`/`--rename-to`, `--mtime`, `--ugoira`, `--zip`, `--cbz`, `-u`/`-p`/`--netrc`, `--write-log`/`-e`/`--write-unsupported`, `--cache-status`/`--cache-show`/`--clear-cache`, `--list-modules`, `--list-extractors` |
+| CLI | `-d`, `-D`, `-f`, `-c` / `--config-yaml` / `--config-json` / `--config-toml` (repeatable), `--ignore-config` (`--config-ignore`), `--config-create`/`--config-open`/`--config-status`/`--config-type`, `-i` / `-I` (`--input-file-comment`) / `--input-file-delete` / `--no-input`, `-o`, `-s`/`--no-download`, `-g`/`--get-urls`, `-G`/`--resolve-urls`, `-J`/`--resolve-json`, `--dump-json`/`--jsonl`, `-N`/`--print`/`--Print`/`--print-to-file`, `-K`/`--list-keywords`, `-E`/`--extractor-info`, `-j`/`--jobs`, `-q`, `-w`/`--warning`, `--download-archive`, `-C`, `--cookies-export`, `--cookies-from-browser`, `--proxy`, `--source-address`, `--xff`, `--timeout` (`--http-timeout`), `-4`/`-6` (`--force-ipv4`/`--force-ipv6`), `--no-check-certificate`, `-r`/`--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `--range`/`--post-range`/`--chapter-range`/`--file-range`, `--filter`/`--post-filter`/`--chapter-filter`/`--file-filter`, `--date-before`/`--date-after`, `--blacklist`/`--whitelist`, `--tags-blacklist`/`--tags-whitelist`, `--abort`/`--terminate`, `--path-restrict` (`--restrict-filenames`/`--windows-filenames`), `--sleep`/`--sleep-extractor`/`--sleep-skip`/`--sleep-request`/`--sleep-retries`/`--sleep-429`, `--no-part`, `--force` (`--no-skip`), `--no-mtime`, `--write-pages`, `--print-traffic`, `-P`/`-O`/`--no-postprocessors`, `--write-metadata`/`--write-info-json`/`--write-tags`, `--exec`/`--exec-after`, `--rename`/`--rename-to`, `--mtime` (`--mtime-from-date`), `--ugoira-conv` / `--ugoira-conv-copy` / `--ugoira-conv-lossless`, `--zip`, `--cbz`, `-u`/`-p`/`--netrc`, `--compat`, `--write-log`/`-e`/`--write-unsupported`, `--cache-status`/`--cache-show`/`--cache-vacuum`/`--clear-cache` (`--cache-clear`), `-U`/`--update`/`--update-check`/`--update-to`, `--list-modules`, `--list-extractors` (`--extractors`) |
 | Config | JSON / TOML / YAML (`~/.config/ald/config.json`, `-c FILE` / `--config-yaml FILE` repeatable, `--ignore-config`, `~/.netrc`), `extractor.<category>.*` / `extractor.base.*`, plus a `postprocessors` array |
 | Template engine | `{field}`, `{field:>03}` width/alignment/fill, `{field[start:end]}` (incl. negative indexes), `{field!l/!u/!c/!t/!s/!r/!a}` conversions, `{field:%Y-%m-%d}` dates, `path-restrict` sanitization, `{{`/`}}` |
-| HTTP | `reqwest` + `rustls`, HTTP/HTTPS/SOCKS proxy, `--timeout`, IPv4/IPv6, `--no-check-certificate`, Netscape `cookies.txt` import/export, `--cookies-from-browser`, retries + `Retry-After` |
-| Cache & Archive | SQLite download archive (`--download-archive`) and SQLite KV cache (`~/.cache/ald/cache.sqlite3`) |
+| HTTP | `reqwest` + `rustls`, HTTP/HTTPS/SOCKS proxy, `--timeout`, `--source-address`, `--xff` geo/CIDR headers, IPv4/IPv6, `--no-check-certificate`, Netscape `cookies.txt` import/export, `--cookies-from-browser`, retries + `Retry-After` |
+| Cache & Archive | SQLite download archive (`--download-archive`) and SQLite KV cache (`~/.cache/ald/cache.sqlite3`, `--cache-vacuum`) |
 | Downloader | async streaming, `.part` `Range` resume, `--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, HTTP `Last-Modified` mtime, `text:` inline writer, `yt-dlp` (`ytdl:`), queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory`, `hash` (`md5`/`sha1`/`sha256`), `compare` (`replace`/`enumerate`), `actions`, plus per-op `filter` conditions |
-| Extractors | Full `gallery-dl` site coverage (249 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
+| Extractors | Full `gallery-dl` site coverage (249 extractor modules / 252 registered extractors across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
 
 Supported sites so far:
 
-- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies, single posts
-- `e621`, `e926`, `e6ai`: tag searches and single posts
-- `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, pools, random
-- `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2 listings and single posts
+- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, feeds, lists, follows, avatars, banners, search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
+- `e621`, `e926`, `e6ai`: tag searches, pools, popular, favorites, artist lookup/search, and single posts (`e621.net`, `e621.cc`, `e621.anthro.fr`)
+- `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, media assets, popular, pools, random, artist lookup/search
+- `gelbooru` (`gelbooru.com`), `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2.5 / 0.2 listings, pools, favorites, redirects, and single posts
 - Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
 - `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
 - `bcbnsfw`, `snootbooru`, `visuabusters`: searches and single posts
@@ -30,12 +30,12 @@ Supported sites so far:
 - `scatbooru`: tag searches, favorites, and single posts on `scatbooru.co.uk`
 - `reddit`: subreddit/user/search listings, single submissions, galleries
 - `tumblr`: blogs, tags, single posts (legacy read API)
-- `mangadex`: manga chapter queues, chapters, covers, authors
-- XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, …): threads, forums (queued), media, members
+- `mangadex`: manga chapter queues, chapters, covers, authors, lists/list feeds, updates feed, following
+- XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, TitsInTops, …): threads, forums (queued), media albums/categories/items/users, members
 - Image hosts: Postimg, Pixhost, Imagetwist, TurboImageHost, Imx.to, and more
 - Chevereto hosts (`jpgfish`, `imglike`, `putmega`): files, albums, categories, users
-- `sankaku`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2)
-- `pixiv`: artworks (incl. multi-page), users, search, ranking, `pixiv.me` short links
+- `sankaku`, `sankakucomplex`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2, `sankaku.app`) and `news.sankakucomplex.com` articles
+- `pixiv`, `pixiv-novel`: artworks (incl. multi-page), users, search, ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
 - `dynastyscans`: series → chapters, chapters, images, search
 - `comick`: manga → chapters, chapters
 - `bunkr`: albums (queued files), file pages
@@ -44,11 +44,11 @@ Supported sites so far:
 - `misskey`: user notes and single notes (Misskey instances)
 - `mastodon`: user statuses, tags, single statuses (Mastodon instances)
 - `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters
-- `twitter`: single tweets via the syndication API (original media / best video variant); user/search timelines paginated via GraphQL (falls back to first-page scrape)
-- `instagram`: single posts/reels via embed pages; profiles paginated via `web_profile_info` (shortcode scrape fallback)
-- `tiktok`: single video/photo posts; user pages paginated via the item_list API (page-data fallback)
+- `twitter`: single tweets, quotes, user timelines (`tweets`/`with_replies`/`media`/`likes`/`highlights`), search, hashtags, home, bookmarks, lists & list members, communities, events, followers/following, avatars, banners via GraphQL/syndication
+- `instagram`: single posts/reels, user feeds/posts/reels/tagged/highlights/saved/collections, guides, stories & stories tray, tags, followers/following, info, avatars via REST/GraphQL/embed
+- `tiktok`: single video/photo posts, `vm.tiktok.com`/`vt.tiktok.com` shortlinks, and paginated user feeds
 - `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
-- `mangafox` (FanFox): manga pages queue chapters; chapter reader images
+- `mangafox` (FanFox): manga pages queue chapters (`fanfox.net`, `m.fanfox.net`, `mangafox.me`); multi-page chapter reader images
 - `mangahere`: manga pages queue chapters; mobile chapter reader images
 - `mangapark`: manga pages queue chapters; chapters via GraphQL (`/apo/`)
 - `weebcentral`: series full-chapter list and long-strip chapter images
@@ -60,7 +60,7 @@ Supported sites so far:
 - `fanbox`: Pixiv Fanbox posts, creators, tags, home/supporting feeds, and `pixiv.net/fanbox/creator` redirects
 - `artstation`: artworks (`4k`), user portfolios/albums/likes/collections/following, search, `artstn.co` links
 - `wallhaven`: wallpapers, searches, user uploads, favorites/collections (`extractor.wallhaven.api-key`)
-- `imgur`: images, albums, galleries (incl. animated `.mp4`), subreddits, tags, user submissions/favorites, search
+- `imgur`: images, albums, galleries (incl. animated `.mp4`), subreddits, tags, user submissions/favorites/folders, `/user/me`, search
 - `redgifs`: single GIFs/videos, galleries, user profiles, collections, niches, search
 - `pixeldrain`: single files, albums/lists (incl. ZIP option), filesystem folders
 - `4chan`: board thread queues and thread media via `a.4cdn.org`
@@ -71,8 +71,8 @@ Supported sites so far:
 - `fantia`: posts, fanclubs, supporting plans via `/api/v1/posts`
 - `subscribestar`: `.com` and `.adult` posts and infinite-scroll user timelines
 - `newgrounds`: art, audio, portal movies, user tabs/favorites, search
-- `pinterest`: pins, carousels, story pins, videos, boards, board sections, search, `pin.it` short links
-- `civitai`: images, posts, models (incl. modelVersionId), collections, tags, user galleries via tRPC (`original=true`)
+- `pinterest`: pins, related pins/boards (`#related`), carousels, story pins, videos, boards, board sections, search, `pin.it` short links
+- `civitai`: images, posts, models (incl. modelVersionId), collections, user collections, reactions, Meilisearch search, tags, user galleries via tRPC (`original=true`)
 - `unsplash`: photos, user uploads/likes, collections, search via `/napi/`
 - `pexels`: photos (`__NEXT_DATA__`), collections, user media, search via `/en-us/api/v3`
 - `inkbunny`: submissions, user galleries/scraps, pools, favorites, search with guest/account `api_login.php` session
@@ -109,7 +109,7 @@ Supported sites so far:
 - `senmanga`: chapters with `viewer=1` all-pages cookie on `raw.senmanga.com`
 - `mangaread`: manga series and chapter images on `mangaread.org`
 - `mangafreak`: series tables and chapters across `ww*.mangafreak.me`
-- `hentaicosplays`: story/image galleries across `hentai-cosplay-xxx.com`, `hentai-img-xxx.com`, and `porn-image.com`
+- `hentaicosplays`: story/image galleries across `hentai-cosplay-xxx.com`, `hentai-img-xxx.com`, `hentaiimg.com`, `pornimage.xyz`, and `porn-image.com`
 - `myhentaigallery`: original gallery images (`/original/`) and category/artist/group/parody tag listings on `myhentaigallery.com`
 - `pixnet`: photos (`api.pixnet.cc/oembed`), sets, folders, and user album lists on `*.pixnet.net`
 - `smugmug`: images, albums, folders, and user galleries via SmugMug API v2 (`_expand` + `smugmug:album:` queues)
@@ -142,7 +142,7 @@ Supported sites so far:
 - `hiperdex`: manga chapters, AJAX chapter lists, and artist pages across `hiperdex`/`hipertoon` domains
 - `bilibili`: `opus` / `t.bilibili.com` articles (with livephoto toggle), user feeds (`space.bilibili.com`), and favorites (`SESSDATA`)
 - `cien`: `ci-en.net` / `ci-en.dlsite.com` article images/videos/downloads/galleries, creator listings, recent feeds, and subscriptions
-- `joyreactor`: posts, tag searches, users, and search pages on `joyreactor.com` / `joyreactor.cc` (`videos`/`format`/`embeds` options)
+- `joyreactor`: posts, tag searches, users, and search pages on `joyreactor.com` / `joyreactor.cc` / `pornreactor.cc` / `thatpervert.com` (`videos`/`format`/`embeds` options)
 - `kabeuchi`: user uploads and `get_posts.php` pagination on `kabe-uchiroom.com`
 - `arcalive`: posts (original images + video/GIF upgrades), board listings, and user posts on `arca.live`
 - `foolfuuka`: threads, boards, searches, and galleries across FoolFuuka archives (`4plebs`, `archived.moe`, `archiveofsins`, `b4k`, `desuarchive`, `fireden`, `palanq`, `rbt`, `thebarchive`)
@@ -181,9 +181,11 @@ Supported sites so far:
 - `cyberfile`, `filester`, `mixdrop`, `uploadir`: file hosting folders, shared files, and token/POST downloads
 - `allporncomic`, `comicvine`, `dandadan`, `dankefuerslesen`, `foolslide`, `keenspot`, `madokami`, `pholder`, `soundgasm`, `webmshare`: comics/manga readers (incl. HTTP Basic Auth), webcomics, audio, and video shares
 - `adultempire`, `agnph`, `ahottie`, `cfake`, `eporner`, `everia`, `fapachi`, `fapello`, `fikfap`, `fitnakedgirls`, `fuskator`, `girlsreleased`, `girlswithmuscle`, `hotleak`, `imgth`, `leakgallery`, `mangoxo`, `motherless`, `nekohouse`, `nsfwalbum`, `okporn`, `picazor`, `pictoa`, `poringa`, `pornhub`, `pornpics`, `pornstarstube`, `s3ndpics`, `sexcom`, `thefap`, `tumblrgallery`, `urlgalleries`, `vipergirls`, `wikifeet`, `xasiat`, `xhamster`, `xvideos`, `yiffverse`, `yourlesbians`: remaining gallery, booru, forum, and tube extractors
-- `facebook`: single posts/photos/videos/reels via OpenGraph
+- `nudostar`: model photo sequences and image pages on `nudostar.tv`
+- `turbo`: albums and media files on `turbo.cr`, `turbovid.cr`, and `saint*` hosts
+- `facebook`: photos, paginated sets/posts, HD videos/audio, user photos, albums, avatars, and profile info
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
-- `deviantart`: galleries via RSS or DeviantArt OAuth2 `/api/v1/oauth2/gallery/all` (`mature_content=true`), single deviations via OpenGraph
+- `deviantart`: galleries via RSS or DeviantArt OAuth2 `/api/v1/oauth2/gallery/all` (`mature_content=true`), `sta.sh` links, single deviations via OpenGraph
 - `oauth`: interactive OAuth setup (`oauth:pixiv`, `oauth:reddit`, `oauth:deviantart`, `oauth:flickr`, `oauth:tumblr`, `oauth:smugmug`, `oauth:mastodon:<instance>`); caches tokens under `~/.cache/ald/tokens.json` (`extractor.<site>.refresh-token` / `access-token` / `access-token-secret` also accept explicit values or `"cache"`)
 - `urlshortener`: shortlink expansion (`bit.ly`, `t.co`) into the URL queue
 - `recursive`: link extraction crawler for `recursive:<url>` / `r:<url>` and local `r:file:///path` lists

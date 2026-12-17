@@ -1,7 +1,9 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::cli::Cli;
 use crate::path_utils::{parse_bytes, parse_sleep_range, PathSanitizer, RetrySleepMode};
@@ -14,6 +16,7 @@ pub struct RuntimeConfig {
     pub filename: Option<String>,
     pub user_agent: Option<String>,
     pub proxy: Option<String>,
+    pub xff: Option<String>,
     pub timeout_secs: f64,
     pub verify_tls: bool,
     pub ip_family: Option<IpFamily>,
@@ -34,8 +37,10 @@ pub struct RuntimeConfig {
     pub sleep_retries: Option<RetrySleepMode>,
     pub sleep_429: Option<RetrySleepMode>,
     pub range: Option<String>,
+    pub post_range: Option<String>,
     pub chapter_range: Option<String>,
     pub filter: Option<String>,
+    pub post_filter: Option<String>,
     pub chapter_filter: Option<String>,
     pub date_before: Option<String>,
     pub date_after: Option<String>,
@@ -57,28 +62,98 @@ pub struct RuntimeConfig {
     pub no_part: bool,
     pub mtime: bool,
     pub no_colors: bool,
+    pub no_input: bool,
     pub write_pages: bool,
     pub print_traffic: bool,
     pub quiet: bool,
+    pub warning: bool,
     pub verbose: bool,
     pub logfile: Option<PathBuf>,
     pub errorfile: Option<PathBuf>,
     pub unsupportedfile: Option<PathBuf>,
     pub cache_file: Option<PathBuf>,
     pub netrc_entries: BTreeMap<String, (String, String)>,
+    pub category_map: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IpFamily {
     V4,
     V6,
+    Custom(IpAddr),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigFormat {
+    Auto,
+    Json,
+    Yaml,
+    Toml,
+}
+
+impl ConfigFormat {
+    pub fn from_type_str(raw: Option<&str>) -> Result<Self> {
+        let fallback = std::env::var("ALD_CONFIG_TYPE")
+            .ok()
+            .or_else(|| std::env::var("GDL_CONFIG_TYPE").ok());
+        let val = raw.or(fallback.as_deref()).unwrap_or("json").trim();
+        match val.to_ascii_lowercase().as_str() {
+            "" | "json" => Ok(Self::Json),
+            "yaml" | "yml" => Ok(Self::Yaml),
+            "toml" => Ok(Self::Toml),
+            other => Err(anyhow!(
+                "unsupported config file type '{other}' (expected json, yaml, or toml)"
+            )),
+        }
+    }
+
+    pub fn ext(self) -> &'static str {
+        match self {
+            Self::Auto | Self::Json => "json",
+            Self::Yaml => "yaml",
+            Self::Toml => "toml",
+        }
+    }
+}
+
+const LEGACY_CONFIG_REMAPS: &[(&str, &str)] = &[
+    ("coomerparty", "coomer"),
+    ("kemonoparty", "kemono"),
+    ("giantessbooru", "sizebooru"),
+    ("naver", "naverblog"),
+    ("chzzk", "naverchzzk"),
+    ("naverwebtoon", "naverwebtoon"),
+    ("saint", "turbo"),
+];
+
+const COMPAT_CATEGORY_MAP: &[(&str, &str)] = &[
+    ("coomer", "coomerparty"),
+    ("kemono", "kemonoparty"),
+    ("sizebooru", "giantessbooru"),
+    ("turbo", "saint"),
+    ("naverblog", "naver"),
+    ("naverchzzk", "chzzk"),
+    ("naverwebtoon", "naverwebtoon"),
+];
 
 impl RuntimeConfig {
     pub fn from_cli(args: &Cli) -> Result<Self> {
-        let mut all_configs = args.config.clone();
-        all_configs.extend(args.config_yaml.iter().cloned());
-        let mut file = load_config_files(&all_configs, args.ignore_config)?;
+        let default_fmt = ConfigFormat::from_type_str(args.config_type.as_deref())?;
+        let mut config_inputs: Vec<(PathBuf, ConfigFormat)> = Vec::new();
+        for p in &args.config {
+            config_inputs.push((p.clone(), ConfigFormat::Auto));
+        }
+        for p in &args.config_json {
+            config_inputs.push((p.clone(), ConfigFormat::Json));
+        }
+        for p in &args.config_yaml {
+            config_inputs.push((p.clone(), ConfigFormat::Yaml));
+        }
+        for p in &args.config_toml {
+            config_inputs.push((p.clone(), ConfigFormat::Toml));
+        }
+
+        let mut file = load_config_files(&config_inputs, args.ignore_config, default_fmt)?;
         apply_cli_credentials(&mut file, args);
 
         let use_netrc = args.netrc
@@ -96,6 +171,7 @@ impl RuntimeConfig {
         }
 
         apply_options(&mut file, &args.options)?;
+        remap_legacy_config_keys(&mut file);
 
         let jobs = args
             .jobs
@@ -124,6 +200,11 @@ impl RuntimeConfig {
             .or_else(|| str_at(&file, &["downloader", "http", "proxy"]).map(str::to_string))
             .or_else(|| str_at(&file, &["extractor", "base", "proxy"]).map(str::to_string))
             .or_else(|| str_at(&file, &["proxy"]).map(str::to_string));
+        let xff = args
+            .xff
+            .clone()
+            .or_else(|| str_at(&file, &["extractor", "base", "geo-bypass"]).map(str::to_string))
+            .or_else(|| str_at(&file, &["downloader", "http", "geo-bypass"]).map(str::to_string));
         let timeout_secs = args
             .timeout
             .or_else(|| {
@@ -146,13 +227,12 @@ impl RuntimeConfig {
         } else if args.ipv6 {
             Some(IpFamily::V6)
         } else {
-            match str_at(&file, &["extractor", "base", "source-address"])
-                .or_else(|| str_at(&file, &["downloader", "http", "source-address"]))
-            {
-                Some("0.0.0.0") => Some(IpFamily::V4),
-                Some("::") => Some(IpFamily::V6),
-                _ => None,
-            }
+            let src_addr = args
+                .source_address
+                .as_deref()
+                .or_else(|| str_at(&file, &["extractor", "base", "source-address"]))
+                .or_else(|| str_at(&file, &["downloader", "http", "source-address"]));
+            parse_source_address(src_addr)?
         };
 
         let cookie_file = args
@@ -236,6 +316,11 @@ impl RuntimeConfig {
         let path_restrict = args
             .path_restrict
             .as_deref()
+            .or(if args.windows_filenames {
+                Some("windows")
+            } else {
+                None
+            })
             .or_else(|| str_at(&file, &["extractor", "base", "path-restrict"]))
             .unwrap_or("auto");
         let path_replace = str_at(&file, &["extractor", "base", "path-replace"]).unwrap_or("_");
@@ -272,6 +357,13 @@ impl RuntimeConfig {
                 .pointer("/extractor/base/write-pages")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+        let no_input = args.no_input
+            || !file
+                .pointer("/extractor/base/input")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+
+        let category_map = build_category_map(&file, args.compat);
 
         Ok(Self {
             file: file.clone(),
@@ -280,6 +372,7 @@ impl RuntimeConfig {
             filename: args.filename.clone(),
             user_agent,
             proxy,
+            xff,
             timeout_secs,
             verify_tls,
             ip_family,
@@ -303,20 +396,26 @@ impl RuntimeConfig {
                 .range
                 .clone()
                 .or_else(|| str_at(&file, &["extractor", "base", "file-range"]).map(str::to_string)),
+            post_range: args
+                .post_range
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "post-range"]).map(str::to_string)),
             chapter_range: args
                 .chapter_range
                 .clone()
-                .or_else(|| str_at(&file, &["extractor", "base", "child-range"]).map(str::to_string))
-                .or_else(|| str_at(&file, &["extractor", "base", "post-range"]).map(str::to_string)),
+                .or_else(|| str_at(&file, &["extractor", "base", "child-range"]).map(str::to_string)),
             filter: args
                 .filter
                 .clone()
                 .or_else(|| str_at(&file, &["extractor", "base", "file-filter"]).map(str::to_string)),
+            post_filter: args
+                .post_filter
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "post-filter"]).map(str::to_string)),
             chapter_filter: args
                 .chapter_filter
                 .clone()
-                .or_else(|| str_at(&file, &["extractor", "base", "child-filter"]).map(str::to_string))
-                .or_else(|| str_at(&file, &["extractor", "base", "post-filter"]).map(str::to_string)),
+                .or_else(|| str_at(&file, &["extractor", "base", "child-filter"]).map(str::to_string)),
             date_before: args
                 .date_before
                 .clone()
@@ -345,9 +444,9 @@ impl RuntimeConfig {
             terminate_after: args.terminate,
             sanitizer,
             simulate: args.simulate || args.no_download,
-            get_urls: args.get_urls,
-            resolve_urls: args.resolve_urls,
-            dump_json: args.dump_json,
+            get_urls: args.get_urls || args.resolve_urls,
+            resolve_urls: args.resolve_urls || args.resolve_json,
+            dump_json: args.dump_json || args.resolve_json,
             jsonl,
             list_keywords: args.list_keywords,
             extractor_info: args.extractor_info,
@@ -355,25 +454,41 @@ impl RuntimeConfig {
             no_part: args.no_part,
             mtime,
             no_colors: args.no_colors,
+            no_input,
             write_pages,
             print_traffic: args.print_traffic,
             quiet: args.quiet,
-            verbose: args.verbose && !args.quiet,
+            warning: args.warning,
+            verbose: args.verbose && !args.quiet && !args.warning,
             logfile: args.logfile.clone(),
             errorfile: args.errorfile.clone(),
             unsupportedfile: args.unsupportedfile.clone(),
             cache_file,
             netrc_entries,
+            category_map,
         })
     }
 
     /// Look up an extractor option: `extractor.<category>.<key>`, then `extractor.base.<key>`.
     pub fn extractor_value(&self, category: &str, key: &str) -> Option<&Value> {
         let extractor = self.file.get("extractor")?;
+        let mapped = self.map_category(category);
         extractor
             .get(category)
             .and_then(|v| v.get(key))
+            .or_else(|| {
+                (mapped != category)
+                    .then(|| extractor.get(mapped).and_then(|v| v.get(key)))
+                    .flatten()
+            })
             .or_else(|| extractor.get("base").and_then(|v| v.get(key)))
+    }
+
+    pub fn map_category<'a>(&'a self, category: &'a str) -> &'a str {
+        self.category_map
+            .get(category)
+            .map(String::as_str)
+            .unwrap_or(category)
     }
 
     pub fn directory_format(&self, category: &str, default: &str) -> String {
@@ -403,6 +518,201 @@ impl RuntimeConfig {
             .get(&host.to_ascii_lowercase())
             .or_else(|| self.netrc_entries.get("default"))
             .map(|(u, p)| (u.as_str(), p.as_str()))
+    }
+}
+
+pub fn default_config_candidates(fmt: ConfigFormat) -> Vec<PathBuf> {
+    let ext = fmt.ext();
+    let mut paths = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            paths.push(PathBuf::from(appdata).join("ald").join(format!("config.{ext}")));
+        }
+        if let Some(profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+            let p = PathBuf::from(profile);
+            paths.push(p.join("ald").join(format!("config.{ext}")));
+            paths.push(p.join("ald.conf"));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        paths.push(PathBuf::from("/etc/ald.conf"));
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            paths.push(PathBuf::from(xdg).join("ald").join(format!("config.{ext}")));
+        } else if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            paths.push(
+                PathBuf::from(home)
+                    .join(".config")
+                    .join("ald")
+                    .join(format!("config.{ext}")),
+            );
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            paths.push(PathBuf::from(home).join(".ald.conf"));
+        }
+    }
+    paths
+}
+
+fn starter_config_content(fmt: ConfigFormat) -> &'static str {
+    match fmt {
+        ConfigFormat::Auto | ConfigFormat::Json => {
+            "{\n    \"extractor\": {\n\n    },\n    \"downloader\": {\n\n    },\n    \"output\": {\n\n    },\n    \"postprocessor\": {\n\n    }\n}\n"
+        }
+        ConfigFormat::Yaml => "extractor: {}\ndownloader: {}\noutput: {}\npostprocessor: {}\n",
+        ConfigFormat::Toml => "[extractor]\n\n[downloader]\n\n[output]\n\n[postprocessor]\n",
+    }
+}
+
+pub fn config_create(config_type: Option<&str>) -> Result<()> {
+    let fmt = ConfigFormat::from_type_str(config_type)?;
+    let candidates = default_config_candidates(fmt);
+    for path in &candidates {
+        if path.exists() {
+            return Err(anyhow!(
+                "There is already a configuration file at '{}'",
+                path.display()
+            ));
+        }
+    }
+    // Prefer user config path over system-wide /etc/ald.conf.
+    let target = candidates
+        .iter()
+        .find(|p| p != &Path::new("/etc/ald.conf"))
+        .or_else(|| candidates.first())
+        .ok_or_else(|| anyhow!("unable to determine default configuration file path"))?;
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("failed to create config directory {}", parent.display())
+            })?;
+        }
+    }
+    std::fs::write(target, starter_config_content(fmt))
+        .with_context(|| format!("failed to write configuration file {}", target.display()))?;
+    println!("Created a basic configuration file at '{}'", target.display());
+    Ok(())
+}
+
+pub fn config_status(config_type: Option<&str>) -> Result<()> {
+    let fmt = ConfigFormat::from_type_str(config_type)?;
+    let candidates = default_config_candidates(fmt);
+    let width = candidates
+        .iter()
+        .map(|p| p.display().to_string().len())
+        .max()
+        .unwrap_or(20);
+    for path in candidates {
+        let status = match std::fs::read_to_string(&path) {
+            Ok(text) => match parse_config_text(&path, &text, fmt) {
+                Ok(_) => "OK".to_string(),
+                Err(_) => format!("Invalid {}", fmt.ext().to_ascii_uppercase()),
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => "Inaccessible".to_string(),
+        };
+        println!("{:<width$} : {status}", path.display());
+    }
+    Ok(())
+}
+
+pub fn config_open(config_type: Option<&str>) -> Result<()> {
+    let fmt = ConfigFormat::from_type_str(config_type)?;
+    let candidates = default_config_candidates(fmt);
+    let path = candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| anyhow!("unable to find any existing configuration file"))?;
+
+    let mut openers: Vec<String> = Vec::new();
+    if let Ok(editor) = std::env::var("EDITOR") {
+        if !editor.trim().is_empty() {
+            openers.push(editor);
+        }
+    }
+    #[cfg(windows)]
+    {
+        openers.push("notepad".into());
+        openers.push("explorer".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        openers.push("open".into());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        openers.push("xdg-open".into());
+        openers.push("vi".into());
+    }
+
+    let mut launched = None;
+    for opener in openers {
+        if let Ok(status) = Command::new(&opener).arg(&path).status() {
+            launched = Some((opener, status));
+            break;
+        }
+    }
+    let Some((opener, status)) = launched else {
+        return Err(anyhow!(
+            "unable to find a program to open '{}'",
+            path.display()
+        ));
+    };
+    if !status.success() {
+        return Err(anyhow!("{opener} exited with status {status}"));
+    }
+    let text = std::fs::read_to_string(&path)?;
+    parse_config_text(&path, &text, fmt)
+        .with_context(|| format!("configuration file '{}' has invalid syntax", path.display()))?;
+    Ok(())
+}
+
+fn parse_source_address(raw: Option<&str>) -> Result<Option<IpFamily>> {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if s == "0.0.0.0" {
+        return Ok(Some(IpFamily::V4));
+    }
+    if s == "::" {
+        return Ok(Some(IpFamily::V6));
+    }
+    let addr: IpAddr = s
+        .parse()
+        .with_context(|| format!("invalid --source-address IP: {s}"))?;
+    Ok(Some(IpFamily::Custom(addr)))
+}
+
+fn build_category_map(file: &Value, cli_compat: bool) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let cfg_val = val_at(file, &["extractor", "base", "category-map"])
+        .or_else(|| val_at(file, &["extractor", "category-map"]));
+    let is_compat = cli_compat || cfg_val.and_then(Value::as_str) == Some("compat");
+    if is_compat {
+        for (old, new) in COMPAT_CATEGORY_MAP {
+            map.insert((*old).to_string(), (*new).to_string());
+        }
+    } else if let Some(Value::Object(obj)) = cfg_val {
+        for (k, v) in obj {
+            if let Some(s) = v.as_str() {
+                map.insert(k.clone(), s.to_string());
+            }
+        }
+    }
+    map
+}
+
+fn remap_legacy_config_keys(file: &mut Value) {
+    let Some(extractor) = file.get_mut("extractor").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (old, new) in LEGACY_CONFIG_REMAPS {
+        if !extractor.contains_key(*new) {
+            if let Some(val) = extractor.get(*old).cloned() {
+                extractor.insert((*new).to_string(), val);
+            }
+        }
     }
 }
 
@@ -553,51 +863,60 @@ fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
     val_at(value, path)?.as_str()
 }
 
-fn parse_config_text(path: &Path, text: &str) -> Result<Value> {
+fn parse_config_text(path: &Path, text: &str, format: ConfigFormat) -> Result<Value> {
     if text.trim().is_empty() {
         return Ok(Value::Object(Default::default()));
     }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if ext == "toml" {
-        let parsed: toml::Value = toml::from_str(text)
-            .with_context(|| format!("failed to parse TOML config {}", path.display()))?;
-        return serde_json::to_value(parsed)
-            .with_context(|| format!("failed to convert TOML config {}", path.display()));
+    let effective = match format {
+        ConfigFormat::Auto => {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            match ext.as_str() {
+                "toml" => ConfigFormat::Toml,
+                "yaml" | "yml" => ConfigFormat::Yaml,
+                _ => ConfigFormat::Json,
+            }
+        }
+        explicit => explicit,
+    };
+    match effective {
+        ConfigFormat::Toml => {
+            let parsed: toml::Value = toml::from_str(text)
+                .with_context(|| format!("failed to parse TOML config {}", path.display()))?;
+            serde_json::to_value(parsed)
+                .with_context(|| format!("failed to convert TOML config {}", path.display()))
+        }
+        ConfigFormat::Yaml => serde_yaml_ng::from_str(text)
+            .with_context(|| format!("failed to parse YAML config {}", path.display())),
+        ConfigFormat::Json | ConfigFormat::Auto => serde_json::from_str(text)
+            .with_context(|| format!("failed to parse config file {}", path.display())),
     }
-    if matches!(ext.as_str(), "yaml" | "yml") {
-        return serde_yaml_ng::from_str(text)
-            .with_context(|| format!("failed to parse YAML config {}", path.display()));
-    }
-    serde_json::from_str(text)
-        .with_context(|| format!("failed to parse config file {}", path.display()))
 }
 
-fn load_config_files(explicit: &[PathBuf], ignore_default: bool) -> Result<Value> {
+fn load_config_files(
+    explicit: &[(PathBuf, ConfigFormat)],
+    ignore_default: bool,
+    default_fmt: ConfigFormat,
+) -> Result<Value> {
     let mut merged = Value::Object(Default::default());
     if !ignore_default {
-        if let Some(def) = default_config_path().filter(|p| p.exists()) {
-            let text = std::fs::read_to_string(&def)
-                .with_context(|| format!("failed to read config file {}", def.display()))?;
-            deep_merge(&mut merged, parse_config_text(&def, &text)?);
+        for def in default_config_candidates(default_fmt) {
+            if def.is_file() {
+                let text = std::fs::read_to_string(&def)
+                    .with_context(|| format!("failed to read config file {}", def.display()))?;
+                deep_merge(&mut merged, parse_config_text(&def, &text, default_fmt)?);
+            }
         }
     }
-    for path in explicit {
+    for (path, fmt) in explicit {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("failed to read config file {}", path.display()))?;
-        deep_merge(&mut merged, parse_config_text(path, &text)?);
+        deep_merge(&mut merged, parse_config_text(path, &text, *fmt)?);
     }
     Ok(merged)
-}
-
-fn default_config_path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join("ald").join("config.json"))
 }
 
 pub fn load_netrc_from(text: &str) -> BTreeMap<String, (String, String)> {
@@ -722,10 +1041,11 @@ mod tests {
     }
 
     #[test]
-    fn parses_toml_and_yaml() {
+    fn parses_toml_yaml_and_compat_mapping() {
         let parsed = parse_config_text(
             Path::new("test.toml"),
             "[extractor.base]\nuser-agent = \"custom\"\n[downloader.http]\nretries = 5\n",
+            ConfigFormat::Auto,
         )
         .unwrap();
         assert_eq!(
@@ -736,11 +1056,21 @@ mod tests {
         let yaml = parse_config_text(
             Path::new("test.yaml"),
             "extractor:\n  base:\n    user-agent: yaml-ua\ndownloader:\n  http:\n    retries: 7\n",
+            ConfigFormat::Auto,
         )
         .unwrap();
         assert_eq!(
             str_at(&yaml, &["extractor", "base", "user-agent"]),
             Some("yaml-ua")
+        );
+
+        let cli = Cli::parse_from(["ald", "--ignore-config", "--compat", "--source-address", "127.0.0.1"]);
+        let cfg = RuntimeConfig::from_cli(&cli).unwrap();
+        assert_eq!(cfg.map_category("kemono"), "kemonoparty");
+        assert_eq!(cfg.map_category("turbo"), "saint");
+        assert_eq!(
+            cfg.ip_family,
+            Some(IpFamily::Custom("127.0.0.1".parse().unwrap()))
         );
     }
 }

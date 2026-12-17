@@ -15,7 +15,7 @@ fn host_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"^(?:\w{2}\.)?(?:hentai-cosplays?(?:-xxx)?|hentai-img(?:-xxx)?|porn-images?(?:-xxx)?)\.com$",
+            r"^(?:\w{2}\.)?(?:hentai-?cosplays?(?:-xxx)?|hentai-?img(?:-xxx)?|porn-?images?(?:-xxx)?)\.(?:com|xyz)$",
         )
         .unwrap()
     })
@@ -121,7 +121,9 @@ mod tests {
         for raw in [
             "https://hentai-cosplay-xxx.com/image/demo-set/",
             "https://hentai-img-xxx.com/story/demo-set/",
+            "https://hentaiimg.com/image/demo-set/",
             "https://porn-image.com/image/demo-set/",
+            "https://pornimage.xyz/story/demo-set/",
             "https://fr.hentai-cosplays.com/image/demo-set/",
         ] {
             assert!(parse_slug(&Url::parse(raw).unwrap()).is_some(), "{raw}");

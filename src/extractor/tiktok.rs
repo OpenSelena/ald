@@ -10,6 +10,7 @@ use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem
 enum Mode {
     Post { user: String, id: String },
     User { user: String },
+    ShortLink { url: String },
 }
 
 pub struct TiktokExtractor;
@@ -17,7 +18,10 @@ pub struct TiktokExtractor;
 fn is_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("tiktok.com") | Some("www.tiktok.com")
+        Some("tiktok.com")
+            | Some("www.tiktok.com")
+            | Some("vm.tiktok.com")
+            | Some("vt.tiktok.com")
     )
 }
 
@@ -25,14 +29,33 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     if !is_host(url) {
         return None;
     }
+    let host = url.host_str()?.to_ascii_lowercase();
     let segments: Vec<&str> = url
         .path_segments()?
         .filter(|s| !s.is_empty())
         .collect();
+    if matches!(host.as_str(), "vm.tiktok.com" | "vt.tiktok.com") {
+        return match segments.as_slice() {
+            [code, ..] if !code.is_empty() && !code.starts_with('@') => Some(Mode::ShortLink {
+                url: url.to_string(),
+            }),
+            _ => None,
+        };
+    }
     match segments.as_slice() {
-        [user, kind, id] if user.starts_with('@') && matches!(*kind, "video" | "photo") => {
+        ["t", code, ..] if !code.is_empty() => Some(Mode::ShortLink {
+            url: url.to_string(),
+        }),
+        [user, kind, id]
+            if (user.starts_with('@') || *user == "share")
+                && matches!(*kind, "video" | "photo") =>
+        {
             Some(Mode::Post {
-                user: user.trim_start_matches('@').to_string(),
+                user: if *user == "share" {
+                    String::new()
+                } else {
+                    user.trim_start_matches('@').to_string()
+                },
                 id: (*id).to_string(),
             })
         }
@@ -225,6 +248,27 @@ impl Extractor for TiktokExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported tiktok URL"))?;
         let (user, id) = match &mode {
+            Mode::ShortLink { url: short_url } => {
+                let target = match ctx
+                    .client
+                    .redirect_location(short_url, &[("User-Agent", "facebookexternalhit/1.1")])
+                    .await
+                {
+                    Ok((_, Some(loc))) if loc.len() > 28 => loc,
+                    _ => {
+                        let (_, final_url) = ctx
+                            .client
+                            .get_text_final(short_url, &[("User-Agent", "facebookexternalhit/1.1")])
+                            .await?;
+                        final_url.to_string()
+                    }
+                };
+                let clean = target.split('?').next().unwrap_or(&target).to_string();
+                return Ok(Extraction {
+                    items: Vec::new(),
+                    queue: vec![clean],
+                });
+            }
             Mode::User { user } => (user.clone(), String::new()),
             Mode::Post { user, id } => (user.clone(), id.clone()),
         };
@@ -306,6 +350,18 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.tiktok.com/@alice").unwrap()),
             Some(Mode::User { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://vm.tiktok.com/ZMe12345").unwrap()),
+            Some(Mode::ShortLink { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://vt.tiktok.com/ZSd99999").unwrap()),
+            Some(Mode::ShortLink { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/t/ZT8abc123").unwrap()),
+            Some(Mode::ShortLink { .. })
         ));
     }
 

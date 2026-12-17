@@ -23,6 +23,8 @@ enum Mode {
     Search { word: String },
     Ranking,
     ShortLink { code: String },
+    Pixivision { id: String },
+    Sketch { user: String },
 }
 
 pub struct PixivExtractor;
@@ -30,7 +32,7 @@ pub struct PixivExtractor;
 fn is_pixiv_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("pixiv.net") | Some("www.pixiv.net") | Some("touch.pixiv.net")
+        Some("pixiv.net") | Some("www.pixiv.net") | Some("touch.pixiv.net") | Some("phixiv.net")
     )
 }
 
@@ -39,6 +41,28 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     if host == "pixiv.me" {
         let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
         return segments.first().map(|code| Mode::ShortLink { code: (*code).to_string() });
+    }
+    if host == "sketch.pixiv.net" {
+        let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+        if let Some(first) = segments.first().and_then(|s| s.strip_prefix('@')) {
+            if !first.is_empty() {
+                return Some(Mode::Sketch {
+                    user: first.to_string(),
+                });
+            }
+        }
+        return None;
+    }
+    if host == "pixivision.net" || host == "www.pixivision.net" {
+        let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+        return match segments.as_slice() {
+            ["a", id] | ["en", "a", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+                Some(Mode::Pixivision {
+                    id: (*id).to_string(),
+                })
+            }
+            _ => None,
+        };
     }
     if !is_pixiv_host(url) {
         return None;
@@ -479,14 +503,38 @@ impl Extractor for PixivExtractor {
         let mut items = Vec::new();
         let mut queue = Vec::new();
 
-        if matches!(mode, Mode::ShortLink { .. }) {
-            if let Mode::ShortLink { code } = mode {
-                let (_text, final_url) = ctx
-                    .client
-                    .get_text_final(&format!("https://pixiv.me/{code}"), &[])
-                    .await?;
-                queue.push(final_url.to_string());
-                return Ok(Extraction { items, queue });
+        if matches!(mode, Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. }) {
+            match mode {
+                Mode::ShortLink { code } => {
+                    let (_text, final_url) = ctx
+                        .client
+                        .get_text_final(&format!("https://pixiv.me/{code}"), &[])
+                        .await?;
+                    queue.push(final_url.to_string());
+                    return Ok(Extraction { items, queue });
+                }
+                Mode::Pixivision { id } => {
+                    let html = ctx
+                        .client
+                        .get_text(
+                            &format!("https://www.pixivision.net/en/a/{id}"),
+                            &[("User-Agent", "Mozilla/5.0")],
+                        )
+                        .await?;
+                    let mut seen = HashSet::new();
+                    for cap in artwork_id_re().captures_iter(&html) {
+                        let art_id = cap[1].to_string();
+                        if seen.insert(art_id.clone()) {
+                            queue.push(format!("{ROOT}/artworks/{art_id}"));
+                        }
+                    }
+                    return Ok(Extraction { items, queue });
+                }
+                Mode::Sketch { user } => {
+                    let items = fetch_sketch_posts(ctx, &user).await?;
+                    return Ok(Extraction { items, queue });
+                }
+                _ => {}
             }
         }
 
@@ -535,19 +583,13 @@ impl Extractor for PixivExtractor {
                     )
                     .await?;
                 }
-                Mode::ShortLink { .. } => {}
+                Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => {}
             }
             return Ok(Extraction { items, queue });
         }
 
         match mode {
-            Mode::ShortLink { code } => {
-                let (_text, final_url) = ctx
-                    .client
-                    .get_text_final(&format!("https://pixiv.me/{code}"), &[])
-                    .await?;
-                queue.push(final_url.to_string());
-            }
+            Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => unreachable!(),
             Mode::Artwork { id } => {
                 let page_url = format!("{ROOT}/artworks/{id}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
@@ -650,6 +692,384 @@ impl Extractor for PixivExtractor {
     }
 }
 
+async fn fetch_sketch_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+    let sketch_root = "https://sketch.pixiv.net";
+    let mut url = format!("{sketch_root}/api/walls/@{username}/posts/public.json");
+    let x_req = format!("{sketch_root}/@{username}");
+    let headers = [
+        ("Accept", "application/vnd.sketch-v4+json"),
+        ("Referer", "https://sketch.pixiv.net/"),
+        ("X-Requested-With", x_req.as_str()),
+    ];
+    let mut items = Vec::new();
+    for _ in 0..100 {
+        let resp = ctx.client.get_json(&url, &headers).await?;
+        let Some(posts) = resp.pointer("/data/items").and_then(Value::as_array) else {
+            break;
+        };
+        for post in posts {
+            let post_id = value_to_id(post.get("id"));
+            let created = post
+                .get("created_at")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let user_acc = post
+                .pointer("/user/unique_name")
+                .and_then(Value::as_str)
+                .unwrap_or(username)
+                .to_string();
+            let user_id = value_to_id(post.pointer("/user/id"));
+            let Some(media_list) = post.get("media").and_then(Value::as_array) else {
+                continue;
+            };
+            for (idx, photo) in media_list.iter().enumerate() {
+                let Some(orig_url) = photo.pointer("/photo/original/url").and_then(Value::as_str) else {
+                    continue;
+                };
+                let photo_id = value_to_id(photo.get("id"));
+                let width = value_to_id(photo.pointer("/photo/original/width"));
+                let height = value_to_id(photo.pointer("/photo/original/height"));
+                let stem = orig_url
+                    .rsplit('/')
+                    .next()
+                    .and_then(|n| n.rsplit_once('.'))
+                    .map(|(s, _)| s.to_string())
+                    .unwrap_or_else(|| photo_id.clone());
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "pixiv".into());
+                fields.insert("subcategory".into(), "sketch".into());
+                fields.insert("post_id".into(), post_id.clone());
+                fields.insert("id".into(), if photo_id.is_empty() { post_id.clone() } else { photo_id });
+                fields.insert("user_id".into(), user_id.clone());
+                fields.insert("user_name".into(), user_acc.clone());
+                fields.insert("date".into(), created.clone());
+                fields.insert("width".into(), width);
+                fields.insert("height".into(), height);
+                fields.insert("num".into(), (idx + 1).to_string());
+                fields.insert("filename".into(), stem);
+                fields.insert(
+                    "extension".into(),
+                    extension_from_url(orig_url).unwrap_or_else(|| "jpg".into()),
+                );
+                items.push(MediaItem {
+                    url: orig_url.to_string(),
+                    fields,
+                    referer: Some(format!("{sketch_root}/@{username}")),
+                });
+            }
+        }
+        let next_href = resp
+            .pointer("/_links/next/href")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let Some(next) = next_href else {
+            break;
+        };
+        url = if next.starts_with("http") {
+            next.to_string()
+        } else {
+            format!("{sketch_root}{next}")
+        };
+    }
+    Ok(items)
+}
+
+enum NovelMode {
+    Novel { id: String },
+    User { id: String },
+    Series { id: String },
+    Bookmark { id: String, restrict: &'static str, tag: Option<String> },
+}
+
+pub struct PixivNovelExtractor;
+
+fn parse_novel_mode(url: &Url) -> Option<NovelMode> {
+    if !is_pixiv_host(url) {
+        return None;
+    }
+    let raw_segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let segments: Vec<&str> = match raw_segments.first() {
+        Some(lang) if lang.len() == 2 && lang.chars().all(|c| c.is_ascii_alphabetic()) => {
+            raw_segments[1..].to_vec()
+        }
+        _ => raw_segments,
+    };
+    match segments.as_slice() {
+        ["novel", "show.php"] => url
+            .query_pairs()
+            .find(|(k, _)| k == "id")
+            .filter(|(_, v)| v.chars().all(|c| c.is_ascii_digit()) && !v.is_empty())
+            .map(|(_, id)| NovelMode::Novel { id: id.into_owned() }),
+        ["n", id] if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(NovelMode::Novel { id: (*id).to_string() })
+        }
+        ["novel", "series", id] if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(NovelMode::Series { id: (*id).to_string() })
+        }
+        ["users", id, "novels"] if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => {
+            Some(NovelMode::User { id: (*id).to_string() })
+        }
+        ["users", id, "bookmarks", "novels", rest @ ..]
+            if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            let restrict = if url.query_pairs().any(|(k, v)| k == "rest" && v == "hide") {
+                "private"
+            } else {
+                "public"
+            };
+            let tag = rest.first().map(|s| (*s).to_string()).filter(|s| !s.is_empty());
+            Some(NovelMode::Bookmark {
+                id: (*id).to_string(),
+                restrict,
+                tag,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn novel_media_item(novel: &Value, content: &str) -> MediaItem {
+    let id = value_to_id(novel.get("id"));
+    let title = novel
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let user_id = value_to_id(novel.pointer("/user/id").or_else(|| novel.get("userId")));
+    let user_name = novel
+        .pointer("/user/name")
+        .or_else(|| novel.get("userName"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let created = novel
+        .get("create_date")
+        .or_else(|| novel.get("createDate"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let tags = novel
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| {
+                    t.get("name")
+                        .or_else(|| t.get("tag"))
+                        .and_then(Value::as_str)
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default();
+
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "pixiv-novel".into());
+    fields.insert("id".into(), id.clone());
+    fields.insert("title".into(), title);
+    fields.insert("user_id".into(), user_id);
+    fields.insert("user_name".into(), user_name);
+    fields.insert("date".into(), created.clone());
+    fields.insert("created_at".into(), created);
+    fields.insert("tags".into(), tags);
+    fields.insert("num".into(), "0".into());
+    fields.insert("filename".into(), id.clone());
+    fields.insert("extension".into(), "txt".into());
+    MediaItem {
+        url: format!("text:{content}"),
+        fields,
+        referer: Some(format!("{ROOT}/novel/show.php?id={id}")),
+    }
+}
+
+async fn fetch_novel_entry(ctx: &Ctx<'_>, bearer: Option<&str>, id: &str) -> Result<Vec<MediaItem>> {
+    if let Some(auth) = bearer {
+        let detail = app_api_get(
+            ctx,
+            auth,
+            &format!("https://app-api.pixiv.net/v2/novel/detail?novel_id={id}"),
+        )
+        .await?;
+        let novel = detail.get("novel").unwrap_or(&detail);
+        let webview = app_api_get(
+            ctx,
+            auth,
+            &format!("https://app-api.pixiv.net/webview/v2/novel?id={id}&raw=true"),
+        )
+        .await?;
+        let content = webview
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        return Ok(vec![novel_media_item(novel, content)]);
+    }
+    let ajax = ctx
+        .client
+        .get_json(
+            &format!("{ROOT}/ajax/novel/{id}"),
+            &[("Referer", &format!("{ROOT}/novel/show.php?id={id}"))],
+        )
+        .await?;
+    let body = ajax.get("body").unwrap_or(&ajax);
+    let content = body.get("content").and_then(Value::as_str).unwrap_or("");
+    Ok(vec![novel_media_item(body, content)])
+}
+
+#[async_trait]
+impl Extractor for PixivNovelExtractor {
+    fn name(&self) -> &'static str {
+        "Pixiv Novel"
+    }
+
+    fn category(&self) -> &'static str {
+        "pixiv-novel"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_novel_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let mode = parse_novel_mode(&url).ok_or_else(|| anyhow!("unsupported pixiv novel URL"))?;
+        let bearer = match resolve_refresh_token(ctx) {
+            Some(rt) => Some(app_api_bearer(ctx, &rt).await?),
+            None => None,
+        };
+        let auth = bearer.as_deref();
+
+        match mode {
+            NovelMode::Novel { id } => {
+                let items = fetch_novel_entry(ctx, auth, &id).await?;
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            NovelMode::Series { id } => {
+                let mut items = Vec::new();
+                let mut queue = Vec::new();
+                if let Some(a) = auth {
+                    let mut next = Some(format!("https://app-api.pixiv.net/v2/novel/series?series_id={id}"));
+                    for _ in 0..50 {
+                        let Some(ep) = next.take() else { break };
+                        let data = app_api_get(ctx, a, &ep).await?;
+                        if let Some(novels) = data.get("novels").and_then(Value::as_array) {
+                            for n in novels {
+                                let nid = value_to_id(n.get("id"));
+                                if !nid.is_empty() {
+                                    if let Ok(mut found) = fetch_novel_entry(ctx, Some(a), &nid).await {
+                                        items.append(&mut found);
+                                    }
+                                }
+                            }
+                        }
+                        next = data
+                            .get("next_url")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                    }
+                } else {
+                    let resp = ctx
+                        .client
+                        .get_json(&format!("{ROOT}/ajax/novel/series_content/{id}?limit=30&last_order=0&order_by=asc"), &[])
+                        .await?;
+                    if let Some(list) = resp.pointer("/body/page/seriesContents").and_then(Value::as_array) {
+                        for entry in list {
+                            let nid = value_to_id(entry.get("id"));
+                            if !nid.is_empty() {
+                                queue.push(format!("{ROOT}/novel/show.php?id={nid}"));
+                            }
+                        }
+                    }
+                }
+                Ok(Extraction { items, queue })
+            }
+            NovelMode::User { id } => {
+                let mut queue = Vec::new();
+                if let Some(a) = auth {
+                    let mut next = Some(format!("https://app-api.pixiv.net/v1/user/novels?user_id={id}"));
+                    for _ in 0..50 {
+                        let Some(ep) = next.take() else { break };
+                        let data = app_api_get(ctx, a, &ep).await?;
+                        if let Some(novels) = data.get("novels").and_then(Value::as_array) {
+                            for n in novels {
+                                let nid = value_to_id(n.get("id"));
+                                if !nid.is_empty() {
+                                    queue.push(format!("{ROOT}/novel/show.php?id={nid}"));
+                                }
+                            }
+                        }
+                        next = data
+                            .get("next_url")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                    }
+                } else {
+                    let resp = ctx
+                        .client
+                        .get_json(&format!("{ROOT}/ajax/user/{id}/profile/all"), &[])
+                        .await?;
+                    if let Some(map) = resp.pointer("/body/novels").and_then(Value::as_object) {
+                        for nid in map.keys() {
+                            queue.push(format!("{ROOT}/novel/show.php?id={nid}"));
+                        }
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            NovelMode::Bookmark { id, restrict, tag } => {
+                let a = auth.ok_or_else(|| anyhow!("pixiv-novel bookmarks require OAuth refresh-token"))?;
+                let mut url = format!("https://app-api.pixiv.net/v1/user/bookmarks/novel?user_id={id}&restrict={restrict}");
+                if let Some(t) = tag {
+                    url.push_str("&tag=");
+                    url.push_str(&url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>());
+                }
+                let mut next = Some(url);
+                let mut queue = Vec::new();
+                for _ in 0..50 {
+                    let Some(ep) = next.take() else { break };
+                    let data = app_api_get(ctx, a, &ep).await?;
+                    if let Some(novels) = data.get("novels").and_then(Value::as_array) {
+                        for n in novels {
+                            let nid = value_to_id(n.get("id"));
+                            if !nid.is_empty() {
+                                queue.push(format!("{ROOT}/novel/show.php?id={nid}"));
+                            }
+                        }
+                    }
+                    next = data
+                        .get("next_url")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+        }
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user_id} {user_name}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{id}"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -740,5 +1160,33 @@ mod tests {
         let multi_items = app_illust_items(&multi);
         assert_eq!(multi_items.len(), 2);
         assert_eq!(multi_items[1].fields.get("page").map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn matches_sketch_pixivision_and_novel_urls() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://sketch.pixiv.net/@alice").unwrap()),
+            Some(Mode::Sketch { user }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixivision.net/en/a/12345").unwrap()),
+            Some(Mode::Pixivision { id }) if id == "12345"
+        ));
+        assert!(matches!(
+            parse_novel_mode(&Url::parse("https://www.pixiv.net/novel/show.php?id=999").unwrap()),
+            Some(NovelMode::Novel { id }) if id == "999"
+        ));
+        assert!(matches!(
+            parse_novel_mode(&Url::parse("https://www.pixiv.net/novel/series/44").unwrap()),
+            Some(NovelMode::Series { id }) if id == "44"
+        ));
+        assert!(matches!(
+            parse_novel_mode(&Url::parse("https://www.pixiv.net/en/users/55/novels").unwrap()),
+            Some(NovelMode::User { id }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_novel_mode(&Url::parse("https://www.pixiv.net/users/55/bookmarks/novels").unwrap()),
+            Some(NovelMode::Bookmark { id, .. }) if id == "55"
+        ));
     }
 }

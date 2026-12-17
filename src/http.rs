@@ -23,6 +23,7 @@ pub struct HttpOptions {
     pub browser_cookies: Option<String>,
     pub retries: u32,
     pub proxy: Option<String>,
+    pub xff: Option<String>,
     pub timeout_secs: f64,
     pub verify_tls: bool,
     pub ip_family: Option<IpFamily>,
@@ -41,6 +42,7 @@ impl Default for HttpOptions {
             browser_cookies: None,
             retries: 3,
             proxy: None,
+            xff: None,
             timeout_secs: 30.0,
             verify_tls: true,
             ip_family: None,
@@ -60,6 +62,7 @@ pub struct Client {
     pub user_agent: String,
     pub retries: u32,
     proxy: Option<String>,
+    xff_ip: Option<String>,
     timeout_secs: f64,
     verify_tls: bool,
     ip_family: Option<IpFamily>,
@@ -136,15 +139,23 @@ impl Client {
             .user_agent
             .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
         let timeout_secs = opts.timeout_secs.max(1.0);
-        let http = build_reqwest_client(
-            &ua,
-            jar.clone(),
-            true,
-            opts.proxy.as_deref(),
+        let xff_ip = opts.xff.as_deref().and_then(|spec| {
+            let ip = crate::geo::random_ipv4(spec);
+            if ip.is_none() && !spec.trim().is_empty() {
+                eprintln!("warning: xff: invalid ISO 3166 country code or CIDR '{spec}'");
+            }
+            ip
+        });
+        let http = build_reqwest_client(ClientBuildConfig {
+            ua: &ua,
+            jar: jar.clone(),
+            follow_redirects: true,
+            proxy: opts.proxy.as_deref(),
+            xff_ip: xff_ip.as_deref(),
             timeout_secs,
-            opts.verify_tls,
-            opts.ip_family,
-        )?;
+            verify_tls: opts.verify_tls,
+            ip_family: opts.ip_family,
+        })?;
         Ok(Self {
             http,
             jar,
@@ -152,6 +163,7 @@ impl Client {
             user_agent: ua,
             retries: opts.retries,
             proxy: opts.proxy,
+            xff_ip,
             timeout_secs,
             verify_tls: opts.verify_tls,
             ip_family: opts.ip_family,
@@ -169,15 +181,16 @@ impl Client {
     }
 
     fn no_redirect_client(&self) -> Result<reqwest::Client> {
-        build_reqwest_client(
-            &self.user_agent,
-            self.jar.clone(),
-            false,
-            self.proxy.as_deref(),
-            self.timeout_secs,
-            self.verify_tls,
-            self.ip_family,
-        )
+        build_reqwest_client(ClientBuildConfig {
+            ua: &self.user_agent,
+            jar: self.jar.clone(),
+            follow_redirects: false,
+            proxy: self.proxy.as_deref(),
+            xff_ip: self.xff_ip.as_deref(),
+            timeout_secs: self.timeout_secs,
+            verify_tls: self.verify_tls,
+            ip_family: self.ip_family,
+        })
     }
 
     /// Look up a cookie value from the jar (e.g. X's `ct0` CSRF cookie).
@@ -644,27 +657,37 @@ impl Client {
     }
 }
 
-fn build_reqwest_client(
-    ua: &str,
+struct ClientBuildConfig<'a> {
+    ua: &'a str,
     jar: Arc<Jar>,
     follow_redirects: bool,
-    proxy: Option<&str>,
+    proxy: Option<&'a str>,
+    xff_ip: Option<&'a str>,
     timeout_secs: f64,
     verify_tls: bool,
     ip_family: Option<IpFamily>,
-) -> Result<reqwest::Client> {
+}
+
+fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
-        .user_agent(ua.to_string())
-        .cookie_provider(jar)
-        .connect_timeout(Duration::from_secs_f64(timeout_secs))
-        .read_timeout(Duration::from_secs_f64(timeout_secs.max(5.0)));
-    if !follow_redirects {
+        .user_agent(cfg.ua.to_string())
+        .cookie_provider(cfg.jar)
+        .connect_timeout(Duration::from_secs_f64(cfg.timeout_secs))
+        .read_timeout(Duration::from_secs_f64(cfg.timeout_secs.max(5.0)));
+    if let Some(ip) = cfg.xff_ip {
+        let mut default_headers = reqwest::header::HeaderMap::new();
+        if let Ok(val) = reqwest::header::HeaderValue::from_str(ip) {
+            default_headers.insert("X-Forwarded-For", val);
+            builder = builder.default_headers(default_headers);
+        }
+    }
+    if !cfg.follow_redirects {
         builder = builder.redirect(reqwest::redirect::Policy::none());
     }
-    if !verify_tls {
+    if !cfg.verify_tls {
         builder = builder.danger_accept_invalid_certs(true);
     }
-    if let Some(proxy_url) = proxy.filter(|p| !p.is_empty()) {
+    if let Some(proxy_url) = cfg.proxy.filter(|p| !p.is_empty()) {
         let normalized = if proxy_url.contains("://") {
             proxy_url.to_string()
         } else {
@@ -675,12 +698,15 @@ fn build_reqwest_client(
                 .with_context(|| format!("invalid proxy URL: {proxy_url}"))?,
         );
     }
-    match ip_family {
+    match cfg.ip_family {
         Some(IpFamily::V4) => {
             builder = builder.local_address(Some(IpAddr::V4(Ipv4Addr::UNSPECIFIED)));
         }
         Some(IpFamily::V6) => {
             builder = builder.local_address(Some(IpAddr::V6(Ipv6Addr::UNSPECIFIED)));
+        }
+        Some(IpFamily::Custom(addr)) => {
+            builder = builder.local_address(Some(addr));
         }
         None => {}
     }

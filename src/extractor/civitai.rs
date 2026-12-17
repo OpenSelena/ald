@@ -9,6 +9,9 @@ use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem
 
 const ROOT: &str = "https://civitai.com";
 const IMG_CDN: &str = "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA";
+const SEARCH_ROOT: &str = "https://search-new.civitai.com";
+const DEFAULT_SEARCH_TOKEN: &str =
+    "Bearer 8c46eb2508e21db1e9828a97968d91ab1ca1caa5f70a00e88a2ba1e286603b61";
 
 enum Mode {
     Image { id: u64 },
@@ -16,7 +19,11 @@ enum Mode {
     Model { id: u64, version_id: Option<u64> },
     Collection { id: u64 },
     Tag { tag: String },
+    SearchModels { query: String, index_uid: Option<String> },
+    SearchImages { query: String, index_uid: Option<String> },
     User { user: String, kind: &'static str },
+    UserReactions { user: String, kind: &'static str, reactions: Vec<String> },
+    UserCollections { user: String },
     Listing { kind: &'static str, query: Vec<(String, String)> },
 }
 
@@ -64,14 +71,48 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["tag", tag] => Some(Mode::Tag {
             tag: (*tag).to_string(),
         }),
-        ["user", user] | ["user", user, "images"] => Some(Mode::User {
-            user: (*user).to_string(),
-            kind: "images",
+        ["search", "models"] => Some(Mode::SearchModels {
+            query: qparam(url, "query").unwrap_or_default(),
+            index_uid: qparam(url, "sortBy"),
         }),
-        ["user", user, "videos"] => Some(Mode::User {
-            user: (*user).to_string(),
-            kind: "videos",
+        ["search", "images"] => Some(Mode::SearchImages {
+            query: qparam(url, "query").unwrap_or_default(),
+            index_uid: qparam(url, "sortBy"),
         }),
+        ["user", user] | ["user", user, "images"] => {
+            if qparam(url, "section").as_deref() == Some("reactions") {
+                let reactions = qparam(url, "reactions")
+                    .map(|r| r.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                    .unwrap_or_default();
+                Some(Mode::UserReactions {
+                    user: (*user).to_string(),
+                    kind: "image",
+                    reactions,
+                })
+            } else {
+                Some(Mode::User {
+                    user: (*user).to_string(),
+                    kind: "images",
+                })
+            }
+        }
+        ["user", user, "videos"] => {
+            if qparam(url, "section").as_deref() == Some("reactions") {
+                let reactions = qparam(url, "reactions")
+                    .map(|r| r.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+                    .unwrap_or_default();
+                Some(Mode::UserReactions {
+                    user: (*user).to_string(),
+                    kind: "video",
+                    reactions,
+                })
+            } else {
+                Some(Mode::User {
+                    user: (*user).to_string(),
+                    kind: "videos",
+                })
+            }
+        }
         ["user", user, "posts"] => Some(Mode::User {
             user: (*user).to_string(),
             kind: "posts",
@@ -79,6 +120,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["user", user, "models"] => Some(Mode::User {
             user: (*user).to_string(),
             kind: "models",
+        }),
+        ["user", user, "collections"] => Some(Mode::UserCollections {
+            user: (*user).to_string(),
         }),
         ["images"] => Some(Mode::Listing { kind: "images", query }),
         ["videos"] => Some(Mode::Listing { kind: "videos", query }),
@@ -143,6 +187,85 @@ async fn trpc_paginate(ctx: &Ctx<'_>, endpoint: &str, mut params: Value, auth: O
         if let Some(obj) = params.as_object_mut() {
             obj.insert("cursor".into(), next.cloned().unwrap_or(Value::Null));
         }
+    }
+    Ok(out)
+}
+
+fn meilisearch_filter(level: u8) -> String {
+    let mut parts = Vec::new();
+    for bit in [1u8, 2, 4, 8, 16] {
+        if level & bit != 0 {
+            parts.push(bit.to_string());
+        }
+    }
+    if parts.is_empty() {
+        "()".to_string()
+    } else {
+        format!("(nsfwLevel={})", parts.join(" OR nsfwLevel="))
+    }
+}
+
+async fn search_paginate(
+    ctx: &Ctx<'_>,
+    query_str: &str,
+    index_uid: &str,
+    facets: &[&str],
+    browsing: u8,
+    search_token: Option<&str>,
+) -> Result<Vec<Value>> {
+    let auth = match search_token {
+        Some(t) if !t.is_empty() => {
+            if t.contains(' ') {
+                t.to_string()
+            } else {
+                format!("Bearer {t}")
+            }
+        }
+        _ => DEFAULT_SEARCH_TOKEN.to_string(),
+    };
+    let endpoint = format!("{SEARCH_ROOT}/multi-search");
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Content-Type", "application/json"),
+        (
+            "X-Meilisearch-Client",
+            "Meilisearch instant-meilisearch (v0.13.5) ; Meilisearch JavaScript (v0.34.0)",
+        ),
+        ("Origin", ROOT),
+    ];
+    let filter = meilisearch_filter(browsing);
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    let limit = 51usize;
+    let step = limit - 1;
+    let threshold = step / 2;
+
+    for _ in 0..100 {
+        let payload = json!({
+            "queries": [{
+                "q": query_str,
+                "indexUid": index_uid,
+                "facets": facets,
+                "attributesToHighlight": [],
+                "highlightPreTag": "__ais-highlight__",
+                "highlightPostTag": "__/ais-highlight__",
+                "limit": limit,
+                "offset": offset,
+                "filter": [filter],
+            }]
+        });
+        let resp = ctx.client.post_json(&endpoint, &payload, &headers).await?;
+        let hits = resp
+            .pointer("/results/0/hits")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let count = hits.len();
+        out.extend(hits);
+        if count < threshold {
+            break;
+        }
+        offset += step;
     }
     Ok(out)
 }
@@ -385,6 +508,147 @@ impl Extractor for CivitaiExtractor {
                     queue,
                 })
             }
+            Mode::SearchModels { query, index_uid } => {
+                let search_token = ctx
+                    .config
+                    .extractor_value("civitai", "token")
+                    .and_then(Value::as_str);
+                let models = search_paginate(
+                    ctx,
+                    &query,
+                    index_uid.as_deref().unwrap_or("models_v9"),
+                    &[
+                        "category.name",
+                        "checkpointType",
+                        "fileFormats",
+                        "lastVersionAtUnix",
+                        "tags.name",
+                        "type",
+                        "user.username",
+                        "version.baseModel",
+                    ],
+                    browsing as u8,
+                    search_token,
+                )
+                .await?;
+                let queue = models
+                    .into_iter()
+                    .filter_map(|m| m.get("id").and_then(Value::as_u64))
+                    .map(|mid| format!("{ROOT}/models/{mid}"))
+                    .collect();
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::SearchImages { query, index_uid } => {
+                let search_token = ctx
+                    .config
+                    .extractor_value("civitai", "token")
+                    .and_then(Value::as_str);
+                let imgs = search_paginate(
+                    ctx,
+                    &query,
+                    index_uid.as_deref().unwrap_or("images_v6"),
+                    &[
+                        "aspectRatio",
+                        "baseModel",
+                        "createdAtUnix",
+                        "tagNames",
+                        "techniqueNames",
+                        "toolNames",
+                        "type",
+                        "user.username",
+                    ],
+                    browsing as u8,
+                    search_token,
+                )
+                .await?;
+                let mut items = Vec::new();
+                for img in &imgs {
+                    push_image_item(img, "", img_q, vid_q, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::UserReactions { user, kind, reactions } => {
+                let has_cookie = ctx
+                    .client
+                    .cookie_value(ROOT, "__Secure-civitai-token")
+                    .is_some();
+                if auth.is_none() && !has_cookie {
+                    return Err(anyhow!(
+                        "civitai reactions require api-key or __Secure-civitai-token cookie"
+                    ));
+                }
+                let reaction_list = if reactions.is_empty() {
+                    vec![
+                        "Like".to_string(),
+                        "Dislike".to_string(),
+                        "Heart".to_string(),
+                        "Laugh".to_string(),
+                        "Cry".to_string(),
+                    ]
+                } else {
+                    reactions
+                };
+                let imgs = trpc_paginate(
+                    ctx,
+                    "image.getInfinite",
+                    json!({
+                        "authed": true,
+                        "useIndex": false,
+                        "types": [kind],
+                        "reactions": reaction_list,
+                        "browsingLevel": browsing,
+                    }),
+                    auth,
+                )
+                .await?;
+                let mut items = Vec::new();
+                for img in &imgs {
+                    push_image_item(img, &user, img_q, vid_q, &mut items);
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            Mode::UserCollections { user } => {
+                let creator = trpc_call(
+                    ctx,
+                    "user.getCreator",
+                    json!({ "username": user }),
+                    None,
+                    auth,
+                )
+                .await?;
+                let user_id = creator
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| anyhow!("missing user id for civitai user {user}"))?;
+                let cols = trpc_paginate(
+                    ctx,
+                    "collection.getInfinite",
+                    json!({
+                        "userId": user_id,
+                        "browsingLevel": browsing,
+                    }),
+                    auth,
+                )
+                .await?;
+                let queue = cols
+                    .into_iter()
+                    .filter_map(|c| c.get("id").and_then(Value::as_u64))
+                    .map(|cid| format!("{ROOT}/collections/{cid}"))
+                    .collect();
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
             Mode::User { user, kind } => match kind {
                 "models" => {
                     let models = trpc_paginate(
@@ -529,6 +793,23 @@ mod tests {
             parse_mode(&Url::parse("https://civitai.com/user/alice/videos").unwrap()),
             Some(Mode::User { user, kind: "videos" }) if user == "alice"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/search/models?query=anime").unwrap()),
+            Some(Mode::SearchModels { query, .. }) if query == "anime"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/search/images?query=landscape&sortBy=images_v6").unwrap()),
+            Some(Mode::SearchImages { query, index_uid }) if query == "landscape" && index_uid.as_deref() == Some("images_v6")
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/user/alice/images?section=reactions").unwrap()),
+            Some(Mode::UserReactions { user, kind: "image", .. }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/user/alice/collections").unwrap()),
+            Some(Mode::UserCollections { user }) if user == "alice"
+        ));
+        assert_eq!(meilisearch_filter(31), "(nsfwLevel=1 OR nsfwLevel=2 OR nsfwLevel=4 OR nsfwLevel=8 OR nsfwLevel=16)");
     }
 
     #[test]

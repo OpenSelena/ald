@@ -15,8 +15,12 @@ const THRESHOLD: usize = 180;
 enum Mode {
     TagSearch { tags: String },
     Post(String),
+    MediaAsset(String),
     Pool(String),
     Random(String),
+    Popular { params: Vec<(String, String)> },
+    Artist(String),
+    ArtistSearch { params: Vec<(String, String)> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +71,20 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["pools", id] | ["pool", "show", id] if is_digits(id) => {
             Some(Mode::Pool((*id).to_string()))
         }
+        ["media_assets", id] if is_digits(id) => Some(Mode::MediaAsset((*id).to_string())),
+        ["popular"] | ["explore", "posts", "popular"] => Some(Mode::Popular {
+            params: url
+                .query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect(),
+        }),
+        ["artists", id] if is_digits(id) => Some(Mode::Artist((*id).to_string())),
+        ["artists"] if url.query().is_some_and(|q| !q.is_empty()) => Some(Mode::ArtistSearch {
+            params: url
+                .query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect(),
+        }),
         _ => None,
     }
 }
@@ -315,6 +333,125 @@ impl Extractor for DanbooruExtractor {
                     }
                 }
             }
+            Mode::MediaAsset(id) => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{root}/media_assets/{id}.json"), &headers)
+                    .await?;
+                let mut asset = data.clone();
+                if asset.get("file_url").and_then(Value::as_str).unwrap_or("").is_empty() {
+                    if let Some(last_url) = asset
+                        .get("variants")
+                        .and_then(Value::as_array)
+                        .and_then(|v| v.last())
+                        .and_then(|v| v.get("url"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                    {
+                        if let Some(obj) = asset.as_object_mut() {
+                            obj.insert("file_url".into(), Value::String(last_url));
+                        }
+                    }
+                }
+                let mut extra = BTreeMap::new();
+                extra.insert("search_tags".into(), String::new());
+                push(parse_post(&asset, &root, category, &extra), &mut items);
+            }
+            Mode::Popular { params } => {
+                let mut extra = BTreeMap::new();
+                let scale = params
+                    .iter()
+                    .find(|(k, _)| k == "scale")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| "day".into());
+                let date = params
+                    .iter()
+                    .find(|(k, _)| k == "date")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default();
+                extra.insert(
+                    "search_tags".into(),
+                    if date.is_empty() {
+                        format!("popular/{scale}")
+                    } else {
+                        format!("popular/{scale}/{date}")
+                    },
+                );
+                let mut page_num: u64 = 1;
+                loop {
+                    let q = {
+                        let mut query = Serializer::new(String::new());
+                        for (k, v) in &params {
+                            if k != "page" && k != "limit" {
+                                query.append_pair(k, v);
+                            }
+                        }
+                        query.append_pair("limit", PER_PAGE);
+                        query.append_pair("page", &page_num.to_string());
+                        query.finish()
+                    };
+                    let endpoint = format!("{root}/explore/posts/popular.json?{q}");
+                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let posts = posts_array(&data);
+                    if posts.is_empty() {
+                        break;
+                    }
+                    let count = posts.len();
+                    for post in &posts {
+                        let post = post.get("post").unwrap_or(post);
+                        push(parse_post(post, &root, category, &extra), &mut items);
+                    }
+                    if count < 180 || page_num >= 100 {
+                        break;
+                    }
+                    page_num += 1;
+                }
+            }
+            Mode::Artist(id) => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{root}/artists/{id}.json"), &headers)
+                    .await?;
+                if let Some(name) = data.get("name").and_then(Value::as_str) {
+                    queue.push(url_with_params(&format!("{root}/posts"), &[("tags", name)]));
+                }
+            }
+            Mode::ArtistSearch { params } => {
+                let mut page_num: u64 = params
+                    .iter()
+                    .find(|(k, _)| k == "page")
+                    .and_then(|(_, v)| v.parse::<u64>().ok())
+                    .unwrap_or(1);
+                loop {
+                    let q = {
+                        let mut query = Serializer::new(String::new());
+                        for (k, v) in &params {
+                            if k != "page" {
+                                query.append_pair(k, v);
+                            }
+                        }
+                        query.append_pair("page", &page_num.to_string());
+                        query.finish()
+                    };
+                    let endpoint = format!("{root}/artists.json?{q}");
+                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let Some(artists) = data.as_array() else {
+                        break;
+                    };
+                    if artists.is_empty() {
+                        break;
+                    }
+                    for artist in artists {
+                        if let Some(name) = artist.get("name").and_then(Value::as_str) {
+                            queue.push(url_with_params(&format!("{root}/posts"), &[("tags", name)]));
+                        }
+                    }
+                    if artists.len() < 20 || page_num >= 100 {
+                        break;
+                    }
+                    page_num += 1;
+                }
+            }
         }
 
         Ok(Extraction { items, queue })
@@ -430,6 +567,22 @@ mod tests {
             Some(Mode::Pool(_))
         ));
         assert!(parse_mode(&Url::parse("https://danbooru.donmai.us/users").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/media_assets/12345").unwrap()),
+            Some(Mode::MediaAsset(id)) if id == "12345"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/explore/posts/popular?scale=week").unwrap()),
+            Some(Mode::Popular { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/artists/99").unwrap()),
+            Some(Mode::Artist(id)) if id == "99"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://danbooru.donmai.us/artists?search[name]=foo").unwrap()),
+            Some(Mode::ArtistSearch { .. })
+        ));
     }
 
     #[test]

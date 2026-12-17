@@ -6,7 +6,7 @@ use std::time::Duration;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{between, extension_from_url, join_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
 
 const API_ROOT: &str = "https://sankakuapi.com";
 
@@ -15,11 +15,6 @@ struct Instance {
     category: &'static str,
     root: &'static str,
 }
-
-const INSTANCES: &[Instance] = &[
-    Instance { category: "sankaku", root: "https://chan.sankakucomplex.com" },
-    Instance { category: "idolcomplex", root: "https://idolcomplex.com" },
-];
 
 enum Mode {
     Search { tags: String },
@@ -30,25 +25,52 @@ enum Mode {
 pub struct SankakuExtractor;
 
 fn resolve(url: &Url) -> Option<Instance> {
-    let host = url.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
-    INSTANCES
-        .iter()
-        .find(|inst| {
-            Url::parse(inst.root)
-                .ok()
-                .and_then(|u| u.host_str().map(|h| h.to_string()))
-                .map(|h| h == host)
-                .unwrap_or(false)
-        })
-        .copied()
+    let host = url.host_str()?.to_ascii_lowercase();
+    let stripped = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("beta."))
+        .or_else(|| host.strip_prefix("black."))
+        .or_else(|| host.strip_prefix("white."))
+        .unwrap_or(&host);
+    match stripped {
+        "sankaku.app" | "chan.sankakucomplex.com" | "sankakucomplex.com" => Some(Instance {
+            category: "sankaku",
+            root: if stripped == "sankaku.app" {
+                "https://sankaku.app"
+            } else {
+                "https://chan.sankakucomplex.com"
+            },
+        }),
+        "idolcomplex.com" => Some(Instance {
+            category: "idolcomplex",
+            root: "https://idolcomplex.com",
+        }),
+        _ => None,
+    }
+}
+
+fn strip_lang_prefix(segments: Vec<&str>) -> Vec<&str> {
+    match segments.first() {
+        Some(seg)
+            if (seg.len() == 2 && seg.chars().all(|c| c.is_ascii_lowercase()))
+                || (seg.len() == 5
+                    && seg.as_bytes()[2] == b'_'
+                    && seg[0..2].chars().all(|c| c.is_ascii_lowercase())
+                    && seg[3..5].chars().all(|c| c.is_ascii_uppercase())) =>
+        {
+            segments[1..].to_vec()
+        }
+        _ => segments,
+    }
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
     resolve(url)?;
-    let segments: Vec<&str> = url
+    let raw_segments: Vec<&str> = url
         .path_segments()?
         .filter(|s| !s.is_empty())
         .collect();
+    let segments = strip_lang_prefix(raw_segments);
     let tags_param = || {
         url.query_pairs()
             .find(|(k, _)| k == "tags")
@@ -334,6 +356,169 @@ impl Extractor for SankakuExtractor {
     }
 }
 
+const NEWS_ROOT: &str = "https://news.sankakucomplex.com";
+
+enum NewsMode {
+    Article { path: String },
+    Tag { path: String },
+}
+
+pub struct SankakucomplexExtractor;
+
+fn parse_news_mode(url: &Url) -> Option<NewsMode> {
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host != "news.sankakucomplex.com" && host != "www.sankakucomplex.com" {
+        return None;
+    }
+    let segments: Vec<&str> = url
+        .path_segments()?
+        .filter(|s| !s.is_empty())
+        .collect();
+    match segments.as_slice() {
+        [y, m, d, slug, ..]
+            if y.len() == 4
+                && y.chars().all(|c| c.is_ascii_digit())
+                && m.len() == 2
+                && m.chars().all(|c| c.is_ascii_digit())
+                && d.len() == 2
+                && d.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            Some(NewsMode::Article {
+                path: format!("{y}/{m}/{d}/{slug}"),
+            })
+        }
+        ["tag" | "category" | "author", name, ..] if !name.is_empty() => Some(NewsMode::Tag {
+            path: format!("{}/{name}", segments[0]),
+        }),
+        _ => None,
+    }
+}
+
+#[async_trait]
+impl Extractor for SankakucomplexExtractor {
+    fn name(&self) -> &'static str {
+        "Sankaku Complex News"
+    }
+
+    fn category(&self) -> &'static str {
+        "sankakucomplex"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_news_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let mode = parse_news_mode(&url)
+            .ok_or_else(|| anyhow::anyhow!("unsupported sankakucomplex URL"))?;
+        match mode {
+            NewsMode::Article { path } => {
+                let page_url = format!("{NEWS_ROOT}/{path}/?pg=X");
+                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let title = unescape_html(between(&html, "property=\"og:title\" content=\"", "\""));
+                let desc = unescape_html(between(&html, "property=\"og:description\" content=\"", "\""));
+                let date = between(&html, "property=\"article:published_time\" content=\"", "\"").to_string();
+                let content = between(&html, "<div class=\"entry-content\">", "</article>");
+                let scope = if content.is_empty() { &html } else { content };
+
+                let thumb_re = regex::Regex::new(r"-\d+x\d+\.").unwrap();
+                let mut urls = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                let mut rest = scope;
+                while let Some(pos) = rest.find("data-lazy-src=\"") {
+                    let after = &rest[pos + "data-lazy-src=\"".len()..];
+                    let Some(end) = after.find('"') else { break };
+                    let orig = thumb_re.replace(&after[..end], ".").into_owned();
+                    let full = join_url(NEWS_ROOT, &orig);
+                    if seen.insert(full.clone()) {
+                        urls.push(full);
+                    }
+                    rest = &after[end..];
+                }
+                if ctx
+                    .config
+                    .extractor_value("sankakucomplex", "videos")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)
+                {
+                    let vid_re = regex::Regex::new(r#"<source\s[^>]*src=["']([^"']+)["']"#).unwrap();
+                    for cap in vid_re.captures_iter(scope) {
+                        let full = join_url(NEWS_ROOT, &cap[1]);
+                        if seen.insert(full.clone()) {
+                            urls.push(full);
+                        }
+                    }
+                }
+                let count = urls.len();
+                let mut items = Vec::with_capacity(count);
+                for (idx, media_url) in urls.into_iter().enumerate() {
+                    let stem = media_url
+                        .split('?')
+                        .next()
+                        .unwrap_or(&media_url)
+                        .rsplit('/')
+                        .next()
+                        .and_then(|s| s.rsplit_once('.'))
+                        .map(|(s, _)| s.to_string())
+                        .unwrap_or_else(|| format!("article_{}", idx + 1));
+                    let mut fields = BTreeMap::new();
+                    fields.insert("category".into(), "sankakucomplex".into());
+                    fields.insert("id".into(), format!("{path}_{}", idx + 1));
+                    fields.insert("title".into(), title.clone());
+                    fields.insert("description".into(), desc.clone());
+                    fields.insert("date".into(), date.clone());
+                    fields.insert("num".into(), (idx + 1).to_string());
+                    fields.insert("count".into(), count.to_string());
+                    fields.insert("filename".into(), stem);
+                    fields.insert(
+                        "extension".into(),
+                        extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+                    );
+                    items.push(MediaItem {
+                        url: media_url,
+                        fields,
+                        referer: Some(page_url.clone()),
+                    });
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
+            NewsMode::Tag { path } => {
+                let mut queue = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                for pnum in 1..=100u32 {
+                    let page_url = format!("{NEWS_ROOT}/{path}/page/{pnum}/");
+                    let (status, html) = ctx.client.get_text_status(&page_url, &[]).await?;
+                    if status >= 400 {
+                        break;
+                    }
+                    let mut fresh = 0usize;
+                    let mut rest = html.as_str();
+                    while let Some(pos) = rest.find("data-direct=\"") {
+                        let after = &rest[pos + "data-direct=\"".len()..];
+                        let Some(end) = after.find('"') else { break };
+                        let link = after[..end].to_string();
+                        if !link.is_empty() && seen.insert(link.clone()) {
+                            queue.push(link);
+                            fresh += 1;
+                        }
+                        rest = &after[end..];
+                    }
+                    if fresh == 0 {
+                        break;
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +531,14 @@ mod tests {
             Some(Mode::Search { .. })
         ));
         assert!(matches!(
+            parse_mode(&Url::parse("https://sankaku.app/en/post/show/abc123").unwrap()),
+            Some(Mode::Post { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://sankaku.app/?tags=canine").unwrap()),
+            Some(Mode::Search { .. })
+        ));
+        assert!(matches!(
             parse_mode(&Url::parse("https://idolcomplex.com/post/show/12345").unwrap()),
             Some(Mode::Post { .. })
         ));
@@ -354,11 +547,13 @@ mod tests {
             Some(Mode::Pool { .. })
         ));
         assert!(parse_mode(&Url::parse("https://example.org/posts?tags=x").unwrap()).is_none());
+        assert!(parse_news_mode(&Url::parse("https://news.sankakucomplex.com/2026/01/02/demo-article/").unwrap()).is_some());
+        assert!(parse_news_mode(&Url::parse("https://news.sankakucomplex.com/tag/anime/").unwrap()).is_some());
     }
 
     #[test]
     fn parses_v2_posts() {
-        let inst = INSTANCES[0];
+        let inst = Instance { category: "sankaku", root: "https://chan.sankakucomplex.com" };
         let post = json!({
             "id": "98765",
             "file_url": "http://cs.sankakucomplex.com/data/ab/cd/file.jpg",

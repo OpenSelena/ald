@@ -323,6 +323,7 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(e621::E621Extractor),
             Box::new(danbooru::DanbooruExtractor),
             Box::new(gelbooru::GelbooruExtractor),
+            Box::new(gelbooru::GelbooruComExtractor),
             Box::new(scatbooru::ScatbooruExtractor),
             Box::new(gelbooru_v01::GelbooruV01Extractor),
             Box::new(three_d_booru::ThreeDBooruExtractor),
@@ -335,7 +336,9 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(imagehosts::ImagehostExtractor),
             Box::new(realbooru::RealbooruExtractor),
             Box::new(chevereto::CheveretoExtractor),
+            Box::new(sankaku::SankakucomplexExtractor),
             Box::new(sankaku::SankakuExtractor),
+            Box::new(pixiv::PixivNovelExtractor),
             Box::new(pixiv::PixivExtractor),
             Box::new(dynastyscans::DynastyscansExtractor),
             Box::new(comick::ComickExtractor),
@@ -701,6 +704,30 @@ mod tests {
                 .unwrap()
                 .category(),
             "turbo"
+        );
+        assert_eq!(
+            find(&Url::parse("https://gelbooru.com/index.php?page=post&s=view&id=12345").unwrap())
+                .unwrap()
+                .category(),
+            "gelbooru"
+        );
+        assert_eq!(
+            find(&Url::parse("https://www.pixiv.net/novel/show.php?id=999").unwrap())
+                .unwrap()
+                .category(),
+            "pixiv-novel"
+        );
+        assert_eq!(
+            find(&Url::parse("https://news.sankakucomplex.com/2024/01/02/sample-post/").unwrap())
+                .unwrap()
+                .category(),
+            "sankakucomplex"
+        );
+        assert_eq!(
+            find(&Url::parse("https://sankaku.app/?tags=original").unwrap())
+                .unwrap()
+                .category(),
+            "sankaku"
         );
     }
 
