@@ -2353,6 +2353,33 @@ fn write_zip_entries(
     archive_path: &Path,
     method: zip::CompressionMethod,
 ) -> Result<()> {
+    let existing_names: std::collections::HashSet<String> = if archive_path.exists() {
+        let file = std::fs::File::open(archive_path)
+            .with_context(|| format!("failed to open {}", archive_path.display()))?;
+        let archive = zip::ZipArchive::new(file)?;
+        archive.file_names().map(str::to_string).collect()
+    } else {
+        std::collections::HashSet::new()
+    };
+
+    let pending: Vec<(&PathBuf, &str)> = sources
+        .iter()
+        .filter_map(|source| {
+            let name = source
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("file");
+            if existing_names.contains(name) {
+                None
+            } else {
+                Some((source, name))
+            }
+        })
+        .collect();
+    if pending.is_empty() && archive_path.exists() {
+        return Ok(());
+    }
+
     let mut writer = if archive_path.exists() {
         let file = OpenOptions::new()
             .read(true)
@@ -2366,11 +2393,7 @@ fn write_zip_entries(
         zip::ZipWriter::new(file)
     };
     let options = zip::write::FileOptions::default().compression_method(method);
-    for source in sources {
-        let name = source
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file");
+    for (source, name) in pending {
         writer.start_file(name, options)?;
         let mut data = std::fs::read(source)
             .with_context(|| format!("failed to read {}", source.display()))?;
