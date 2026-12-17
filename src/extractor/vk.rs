@@ -172,6 +172,40 @@ async fn resolve_profile_id(ctx: &Ctx<'_>, user_id: Option<&str>, slug: Option<&
     bail!("vk user id not found for {name}")
 }
 
+const CP1251_HIGH: [char; 128] = [
+    '\u{0402}', '\u{0403}', '\u{201A}', '\u{0453}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{20AC}', '\u{2030}', '\u{0409}', '\u{2039}', '\u{040A}', '\u{040C}', '\u{040B}', '\u{040F}',
+    '\u{0452}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{FFFD}', '\u{2122}', '\u{0459}', '\u{203A}', '\u{045A}', '\u{045C}', '\u{045B}', '\u{045F}',
+    '\u{00A0}', '\u{040E}', '\u{045E}', '\u{0408}', '\u{00A4}', '\u{0490}', '\u{00A6}', '\u{00A7}',
+    '\u{0401}', '\u{00A9}', '\u{0404}', '\u{00AB}', '\u{00AC}', '\u{00AD}', '\u{00AE}', '\u{0407}',
+    '\u{00B0}', '\u{00B1}', '\u{0406}', '\u{0456}', '\u{0491}', '\u{00B5}', '\u{00B6}', '\u{00B7}',
+    '\u{0451}', '\u{2116}', '\u{0454}', '\u{00BB}', '\u{0458}', '\u{0405}', '\u{0455}', '\u{0457}',
+    '\u{0410}', '\u{0411}', '\u{0412}', '\u{0413}', '\u{0414}', '\u{0415}', '\u{0416}', '\u{0417}',
+    '\u{0418}', '\u{0419}', '\u{041A}', '\u{041B}', '\u{041C}', '\u{041D}', '\u{041E}', '\u{041F}',
+    '\u{0420}', '\u{0421}', '\u{0422}', '\u{0423}', '\u{0424}', '\u{0425}', '\u{0426}', '\u{0427}',
+    '\u{0428}', '\u{0429}', '\u{042A}', '\u{042B}', '\u{042C}', '\u{042D}', '\u{042E}', '\u{042F}',
+    '\u{0430}', '\u{0431}', '\u{0432}', '\u{0433}', '\u{0434}', '\u{0435}', '\u{0436}', '\u{0437}',
+    '\u{0438}', '\u{0439}', '\u{043A}', '\u{043B}', '\u{043C}', '\u{043D}', '\u{043E}', '\u{043F}',
+    '\u{0440}', '\u{0441}', '\u{0442}', '\u{0443}', '\u{0444}', '\u{0445}', '\u{0446}', '\u{0447}',
+    '\u{0448}', '\u{0449}', '\u{044A}', '\u{044B}', '\u{044C}', '\u{044D}', '\u{044E}', '\u{044F}',
+];
+
+fn decode_vk_json_bytes(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        if b < 0x80 {
+            out.push(b as char);
+        } else {
+            out.push(CP1251_HIGH[(b - 0x80) as usize]);
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 async fn paginate_al_photos(
     ctx: &Ctx<'_>,
     photos_id: &str,
@@ -203,7 +237,8 @@ async fn paginate_al_photos(
                 &headers,
             )
             .await?;
-        let resp: Value = serde_json::from_slice(&bytes)?;
+        let text = decode_vk_json_bytes(&bytes);
+        let resp: Value = serde_json::from_str(&text)?;
         let Some(payload) = resp.pointer("/payload/1").and_then(Value::as_array) else {
             break;
         };
@@ -311,5 +346,10 @@ mod tests {
         let item = photo_to_item(&photo, "12345", "https://vk.com/photos12345").unwrap();
         assert_eq!(item.url, "https://sun9.userapi.com/w.jpg");
         assert_eq!(item.fields.get("id").map(String::as_str), Some("999"));
+
+        let cp1251_json = b"{\"text\":\"\xCA\xEE\xF1\xEF\xEB\xE5\xE9\"}";
+        let decoded = decode_vk_json_bytes(cp1251_json);
+        let v: Value = serde_json::from_str(&decoded).unwrap();
+        assert_eq!(v["text"].as_str(), Some("Косплей"));
     }
 }

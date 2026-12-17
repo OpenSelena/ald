@@ -123,6 +123,40 @@ fn parse_album_html(html: &str) -> AlbumMetadata {
         files.push((data_id.to_string(), size));
     }
 
+    if files.is_empty() {
+        let js_arr = {
+            let spaced = between(html, "FILES = [", "];");
+            if spaced.is_empty() {
+                between(html, "FILES=[", "];")
+            } else {
+                spaced
+            }
+        };
+        for entry in js_arr.split('{').skip(1) {
+            let obj = entry.split('}').next().unwrap_or(entry);
+            let id = {
+                let unquoted = between(obj, "id:\"", "\"");
+                if !unquoted.is_empty() {
+                    unquoted
+                } else {
+                    between(obj, "\"id\":\"", "\"")
+                }
+            };
+            if id.is_empty() {
+                continue;
+            }
+            let size = obj
+                .split("size:")
+                .nth(1)
+                .or_else(|| obj.split("\"size\":").nth(1))
+                .and_then(|s| s.trim_start().split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            album_size = album_size.saturating_add(size);
+            files.push((id.to_string(), size));
+        }
+    }
+
     AlbumMetadata {
         album_name,
         description,
@@ -390,6 +424,17 @@ mod tests {
         let media = parse_media_html(media_html);
         assert_eq!(media.size, 4500);
         assert_eq!(media.date, "2026-01-02T03:04:05Z");
+
+        let js_album_html = r#"<script>const FILES = [
+            { id:"ze10Ohbpoy5", name:"clip.mp4", size: 36396624 , views: 102 },
+            { id:"6lC7mKrJst8", name:"two.mp4", size: 1000 }
+        ];</script>"#;
+        let js_parsed = parse_album_html(js_album_html);
+        assert_eq!(
+            js_parsed.files,
+            vec![("ze10Ohbpoy5".into(), 36396624), ("6lC7mKrJst8".into(), 1000)]
+        );
+        assert_eq!(js_parsed.album_size, 36397624);
     }
 
     #[test]

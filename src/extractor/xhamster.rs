@@ -203,12 +203,20 @@ fn collect_page_photos(
     seen_urls: &mut HashSet<String>,
 ) -> Option<String> {
     if let Some(photos) = data
-        .get("photosGalleryModel")
-        .and_then(|m| m.get("photos"))
+        .pointer("/photosGalleryModel/photos")
         .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .or_else(|| {
+            data.pointer("/galleryPage/photoItems")
+                .and_then(Value::as_array)
+        })
     {
         for photo in photos {
-            let Some(raw_url) = photo.get("imageURL").and_then(Value::as_str) else {
+            let Some(raw_url) = photo
+                .get("imageURL")
+                .or_else(|| photo.get("imgSrc"))
+                .and_then(Value::as_str)
+            else {
                 continue;
             };
             let media_url = join_url(root, raw_url);
@@ -438,5 +446,21 @@ mod tests {
             nxt.as_deref(),
             Some("https://xhamster.com/users/alice/photos/2")
         );
+
+        let item_html = r#"<script>window.initials={"galleryPage":{"id":"88","photosCount":1,"infoProps":{"authorInfoProps":{"authorName":"Bob"}},"galleryModel":{"title":"NewLayout"},"photoItems":[{"id":601,"imgSrc":"https://cdn/new.jpg"}]}};</script>"#;
+        let item_data = extract_initials_json(item_html).unwrap();
+        let item_base = gallery_base_fields(&item_data);
+        let mut photo_items = Vec::new();
+        let mut seen_urls = HashSet::new();
+        collect_page_photos(
+            &item_data,
+            "https://xhamster.com",
+            "https://xhamster.com/photos/gallery/88",
+            &item_base,
+            &mut photo_items,
+            &mut seen_urls,
+        );
+        assert_eq!(photo_items.len(), 1);
+        assert_eq!(photo_items[0].url, "https://cdn/new.jpg");
     }
 }

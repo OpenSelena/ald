@@ -40,16 +40,87 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
-    let raw_block = between(html, r#"{\"documentTextVersion\":"#, r#"]\n"])</script>"#);
-    if raw_block.is_empty() {
+fn extract_balanced_object(s: &str) -> Option<&str> {
+    let start = s.find('{')?;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (idx, ch) in s[start..].char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&s[start..start + idx + 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn find_json_string_end(s: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (idx, ch) in s.char_indices().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '"' {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+fn parse_initial_document_data(html: &str) -> Result<Value> {
+    let mut rest = html;
+    while let Some(pos) = rest.find("self.__next_f.push([1,\"") {
+        let lit = &rest[pos + "self.__next_f.push([1,".len()..];
+        let Some(end) = find_json_string_end(lit) else {
+            break;
+        };
+        rest = &lit[end + 1..];
+        let Ok(decoded) = serde_json::from_str::<String>(&lit[..=end]) else {
+            continue;
+        };
+        let Some(init_pos) = decoded.find("\"initialDocumentData\":") else {
+            continue;
+        };
+        let after = &decoded[init_pos + "\"initialDocumentData\":".len()..];
+        let Some(obj) = extract_balanced_object(after) else {
+            continue;
+        };
+        return serde_json::from_str::<Value>(obj)
+            .map_err(|e| anyhow!("invalid issuu document JSON: {e}"));
+    }
+
+    let raw = between(html, r#"\"initialDocumentData\":"#, "\n\"])</script>");
+    if raw.is_empty() {
         bail!("issuu publication metadata not found");
     }
-    let wrapped = format!("{{\"_v\":{}", unescape_html(&raw_block.replace(r#"\""#, "\"")));
-    let parsed: Value = serde_json::from_str(&wrapped)
-        .map_err(|e| anyhow!("invalid issuu document JSON: {e}"))?;
-    let doc = parsed
-        .pointer("/initialDocumentData/document")
+    let unescaped = unescape_html(&raw.replace(r#"\""#, "\""));
+    let obj = extract_balanced_object(&unescaped)
+        .ok_or_else(|| anyhow!("issuu initialDocumentData object incomplete"))?;
+    serde_json::from_str::<Value>(obj).map_err(|e| anyhow!("invalid issuu document JSON: {e}"))
+}
+
+fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
+    let init_data = parse_initial_document_data(html)?;
+    let doc = init_data
+        .get("document")
         .ok_or_else(|| anyhow!("issuu initialDocumentData/document missing"))?;
 
     let rev_id = doc
@@ -124,7 +195,10 @@ impl Extractor for IssuuExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Issuu URL"))?;
         match mode {
             Mode::Publication { path } => {
-                let html = ctx.client.get_text(&format!("{ROOT}{path}"), &[]).await?;
+                let html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}{path}"), &[("User-Agent", "ald/0.1")])
+                    .await?;
                 Ok(Extraction {
                     items: parse_publication_items(&html)?,
                     queue: Vec::new(),
@@ -138,7 +212,11 @@ impl Extractor for IssuuExtractor {
                     } else {
                         format!("{ROOT}/{user}")
                     };
-                    let Ok(html) = ctx.client.get_text(&page_url, &[]).await else {
+                    let Ok(html) = ctx
+                        .client
+                        .get_text(&page_url, &[("User-Agent", "ald/0.1")])
+                        .await
+                    else {
                         break;
                     };
                     let docs = parse_user_docs(&html);
@@ -175,6 +253,11 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://image.isu.pub/rev1-pub2/jpg/page_1.jpg");
         assert_eq!(items[1].url, "https://image.isu.pub/rev1-pub2/jpg/page_2.jpg");
+
+        let seo_html = r#"<script>self.__next_f.push([1,"[\"$\",\"$L2a\",null,{\"seoText\":{\"sanitizedHtml\":\"\"},\"initialDocumentData\":{\"document\":{\"revisionId\":\"rev9\",\"publicationId\":\"pub8\",\"pageCount\":1,\"username\":\"alice\",\"title\":\"Issue 2\"}},\"experiments\":[]}]\n"])</script>"#;
+        let seo_items = parse_publication_items(seo_html).unwrap();
+        assert_eq!(seo_items.len(), 1);
+        assert_eq!(seo_items[0].url, "https://image.isu.pub/rev9-pub8/jpg/page_1.jpg");
 
         let user_html = r#"<script>push([1,"\"docs\":[{\"uri\":\"alice/docs/zine1\"}]\n"])</script>"#;
         assert_eq!(parse_user_docs(user_html), vec!["https://issuu.com/alice/docs/zine1"]);

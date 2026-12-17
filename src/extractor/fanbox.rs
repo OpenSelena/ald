@@ -231,6 +231,11 @@ fn embed_target(embed: &Value) -> Option<String> {
     }
 }
 
+fn unwrap_post_body(resp: &Value) -> Option<&Value> {
+    let body = resp.get("body")?;
+    Some(body.get("post").unwrap_or(body))
+}
+
 async fn fetch_and_extract_posts(
     ctx: &Ctx<'_>,
     summaries: Vec<Value>,
@@ -242,14 +247,16 @@ async fn fetch_and_extract_posts(
         if pid.is_empty() {
             continue;
         }
-        let detail = ctx
+        let detail_resp = ctx
             .client
             .get_json(&format!("{API_ROOT}/post.info?postId={pid}"), &api_headers())
             .await
-            .ok()
-            .and_then(|v| v.get("body").cloned())
-            .unwrap_or(summary);
-        extract_post_media(&detail, &mut items, &mut queue);
+            .ok();
+        let post_val = detail_resp
+            .as_ref()
+            .and_then(unwrap_post_body)
+            .unwrap_or(&summary);
+        extract_post_media(post_val, &mut items, &mut queue);
     }
     Ok((items, queue))
 }
@@ -305,8 +312,7 @@ impl Extractor for FanboxExtractor {
                     .client
                     .get_json(&format!("{API_ROOT}/post.info?postId={id}"), &api_headers())
                     .await?;
-                let post = resp
-                    .get("body")
+                let post = unwrap_post_body(&resp)
                     .ok_or_else(|| anyhow!("fanbox post {id}: missing body"))?;
                 let mut items = Vec::new();
                 let mut queue = Vec::new();

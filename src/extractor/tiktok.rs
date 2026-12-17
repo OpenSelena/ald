@@ -240,6 +240,42 @@ fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
     items
 }
 
+fn extract_post_items_from_html(html: &str, user: &str) -> Option<Vec<MediaItem>> {
+    let scope = extract_rehydration_scope(html)?;
+    let post = scope.pointer("/webapp.video-detail/itemInfo/itemStruct")?;
+    let items = parse_item_list(&serde_json::json!({ "items": [post] }), user);
+    if items.is_empty() {
+        None
+    } else {
+        Some(items)
+    }
+}
+
+async fn resolve_post_from_html(
+    ctx: &Ctx<'_>,
+    page_url: &str,
+    html: &mut String,
+    user: &str,
+) -> Option<Vec<MediaItem>> {
+    if let Some(items) = extract_post_items_from_html(html, user) {
+        return Some(items);
+    }
+    let canon = canonical_video_url(html).filter(|c| c != page_url)?;
+    let canon_html = ctx.client.get_text(&canon, &[]).await.ok()?;
+    *html = canon_html;
+    extract_post_items_from_html(html, user)
+}
+
+fn canonical_video_url(html: &str) -> Option<String> {
+    let scope = extract_rehydration_scope(html)?;
+    let canon = scope.pointer("/seo.abtest/canonical").and_then(Value::as_str)?;
+    if canon.is_empty() {
+        None
+    } else {
+        Some(canon.replace("/photo/", "/video/"))
+    }
+}
+
 fn extract_rehydration_scope(html: &str) -> Option<Value> {
     let raw = between(
         html,
@@ -789,12 +825,26 @@ impl Extractor for TiktokExtractor {
                 }
             }
         }
-        let page_url = if matches!(mode, Mode::User { .. }) {
-            format!("https://www.tiktok.com/@{user}")
-        } else {
-            url.to_string()
+        let page_url = match &mode {
+            Mode::User { .. } => format!("https://www.tiktok.com/@{user}"),
+            Mode::Post { user, id } if !user.is_empty() && !id.is_empty() => {
+                format!("https://www.tiktok.com/@{user}/video/{id}")
+            }
+            _ => url.to_string(),
         };
-        let html = ctx.client.get_text(&page_url, &[]).await?;
+        let mut html = ctx.client.get_text(&page_url, &[]).await?;
+        let post_items = match &mode {
+            Mode::Post { .. } => {
+                resolve_post_from_html(ctx, &page_url, &mut html, &user).await
+            }
+            _ => None,
+        };
+        if let Some(items) = post_items {
+            return Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            });
+        }
         let urls = extract_media(&html);
         let mut items = Vec::new();
         for (index, media_url) in urls.iter().enumerate() {
@@ -978,5 +1028,15 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://v16.example.com/hd.mp4");
         assert_eq!(items[0].fields.get("user").map(String::as_str), Some("carol"));
+    }
+
+    #[test]
+    fn extracts_photo_post_from_video_detail_rehydration() {
+        let html = r#"<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.video-detail":{"itemInfo":{"itemStruct":{"id":"7240568259186019630","createTime":"1685900000","desc":"slide post","author":{"uniqueId":"chillezy"},"video":{"playAddr":""},"imagePost":{"images":[{"imageURL":{"urlList":["https://p16.example.com/1.jpeg?x=1"]}},{"imageURL":{"urlList":["https://p16.example.com/2.jpeg?x=1"]}}]}}}}}}</script></html>"#;
+        let items = extract_post_items_from_html(html, "chillezy").unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("7240568259186019630"));
+        assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("jpeg"));
+        assert_eq!(items[1].fields.get("num").map(String::as_str), Some("2"));
     }
 }

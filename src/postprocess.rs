@@ -33,6 +33,7 @@ pub struct ActionControl {
     pub terminate: bool,
     pub restart: bool,
     pub log_level_override: Option<String>,
+    pub exit_code: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -1538,7 +1539,9 @@ fn run_action_specs_with_control(
                 if code == 0 && !rest.trim().is_empty() && rest.trim().parse::<i32>().is_err() {
                     eprintln!("{rest}");
                 }
-                std::process::exit(code);
+                control.exit_code = Some(code);
+                control.terminate = true;
+                return Ok(());
             }
             "error" | "abort" => {
                 anyhow::bail!("{}", if rest.is_empty() { "aborted by action" } else { rest });
@@ -2962,6 +2965,11 @@ mod tests {
         assert_eq!(ctrl.log_level_override.as_deref(), Some("warning"));
         assert!(ctrl.skip_item);
         assert!(ctrl.restart);
+
+        let mut exit_fields = BTreeMap::new();
+        let exit_ctrl = execute_action_specs(&["exit 7".into()], &mut exit_fields, true).unwrap();
+        assert_eq!(exit_ctrl.exit_code, Some(7));
+        assert!(exit_ctrl.terminate);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

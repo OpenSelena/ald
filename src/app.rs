@@ -97,6 +97,17 @@ struct QueueEntry {
     parent_dir: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct ExitCodeError(pub i32);
+
+impl std::fmt::Display for ExitCodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "exit status {}", self.0)
+    }
+}
+
+impl std::error::Error for ExitCodeError {}
+
 fn init_logfile(config: &RuntimeConfig) {
     if config.logfile_append {
         return;
@@ -111,7 +122,7 @@ fn init_logfile(config: &RuntimeConfig) {
     }
 }
 
-fn emit_log(
+async fn emit_log(
     config: &RuntimeConfig,
     rules: &[LogActionRule],
     action_status: &mut i32,
@@ -130,11 +141,16 @@ fn emit_log(
             .as_ref()
             .is_none_or(|re| re.is_match(msg));
         if lvl_ok && pat_ok {
-            if let Ok(next) = postprocess::execute_action_specs(
-                &rule.specs,
-                &mut dummy_fields,
-                config.no_input,
-            ) {
+            let specs_owned = rule.specs.clone();
+            let no_input = config.no_input;
+            let mut fields_moved = std::mem::take(&mut dummy_fields);
+            if let Ok((Ok(next), updated_fields)) = tokio::task::spawn_blocking(move || {
+                let res = postprocess::execute_action_specs(&specs_owned, &mut fields_moved, no_input);
+                (res, fields_moved)
+            })
+            .await
+            {
+                dummy_fields = updated_fields;
                 if next.status != 0 {
                     *action_status |= next.status;
                     ctrl.status = next.status;
@@ -142,8 +158,14 @@ fn emit_log(
                 if next.log_level_override.is_some() {
                     ctrl.log_level_override = next.log_level_override;
                 }
+                if next.exit_code.is_some() {
+                    ctrl.exit_code = next.exit_code;
+                }
                 ctrl.terminate |= next.terminate;
                 ctrl.restart |= next.restart;
+                if ctrl.exit_code.is_some() {
+                    break;
+                }
             }
         }
     }
@@ -195,9 +217,12 @@ fn install_signal_handlers(config: &RuntimeConfig) {
                 if let Ok(mut rx) = signal(kind) {
                     tokio::spawn(async move {
                         while rx.recv().await.is_some() {
-                            let mut fields = BTreeMap::new();
-                            let _ =
-                                postprocess::execute_action_specs(&specs_owned, &mut fields, no_input);
+                            let s = specs_owned.clone();
+                            let _ = tokio::task::spawn_blocking(move || {
+                                let mut fields = BTreeMap::new();
+                                let _ = postprocess::execute_action_specs(&s, &mut fields, no_input);
+                            })
+                            .await;
                         }
                     });
                 }
@@ -216,8 +241,11 @@ fn install_signal_handlers(config: &RuntimeConfig) {
             let no_input = config.no_input;
             tokio::spawn(async move {
                 if tokio::signal::ctrl_c().await.is_ok() {
-                    let mut fields = BTreeMap::new();
-                    let _ = postprocess::execute_action_specs(&specs, &mut fields, no_input);
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let mut fields = BTreeMap::new();
+                        let _ = postprocess::execute_action_specs(&specs, &mut fields, no_input);
+                    })
+                    .await;
                 }
             });
         }
@@ -547,6 +575,7 @@ pub async fn run(args: Cli) -> Result<()> {
         },
     );
     let mut action_status: i32 = 0;
+    let mut exit_override: Option<i32> = None;
     let mut warned_ciphers: HashSet<String> = HashSet::new();
     init_logfile(&config);
     install_signal_handlers(&config);
@@ -558,7 +587,10 @@ pub async fn run(args: Cli) -> Result<()> {
             extractor::list().len(),
             post_ops.len()
         );
-        emit_log(&config, &config.log_actions, &mut action_status, "debug", &msg);
+        let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "debug", &msg).await;
+        if let Some(ec) = ctrl.exit_code {
+            return if ec != 0 { Err(ExitCodeError(ec).into()) } else { Ok(()) };
+        }
     }
 
     let http_opts = HttpOptions {
@@ -681,7 +713,14 @@ pub async fn run(args: Cli) -> Result<()> {
             append_line(config.unsupportedfile.as_ref(), &raw);
             if config.unsupportedfile.is_some() {
                 let msg = format!("warning: no extractor for URL: {raw}");
-                emit_log(&config, &config.log_actions, &mut action_status, "warning", &msg);
+                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "warning", &msg).await;
+                if ctrl.exit_code.is_some() {
+                    exit_override = ctrl.exit_code;
+                    break;
+                }
+                if ctrl.terminate {
+                    break;
+                }
                 continue;
             }
             return Err(anyhow!("no extractor for URL: {raw}"));
@@ -724,17 +763,26 @@ pub async fn run(args: Cli) -> Result<()> {
             && config.extractor_ciphers(category).is_some()
             && warned_ciphers.insert(category.to_string())
         {
-            emit_log(
+            let ctrl = emit_log(
                 &config,
                 &entry_actions,
                 &mut action_status,
                 "warning",
                 &format!("[{category}] custom OpenSSL 'ciphers' strings are managed automatically by rustls"),
-            );
+            )
+            .await;
+            if ctrl.exit_code.is_some() {
+                exit_override = ctrl.exit_code;
+                break;
+            }
         }
         if config.verbose {
             let msg = format!("[{category}] extracting {url}");
-            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "debug", &msg);
+            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "debug", &msg).await;
+            if ctrl.exit_code.is_some() {
+                exit_override = ctrl.exit_code;
+                break;
+            }
             if ctrl.terminate {
                 break;
             }
@@ -775,7 +823,11 @@ pub async fn run(args: Cli) -> Result<()> {
                 extraction.items.len(),
                 extraction.queue.len()
             );
-            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "info", &msg);
+            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "info", &msg).await;
+            if ctrl.exit_code.is_some() {
+                exit_override = ctrl.exit_code;
+                break;
+            }
             if ctrl.terminate {
                 break;
             }
@@ -1197,8 +1249,12 @@ pub async fn run(args: Cli) -> Result<()> {
                 skip_streak = 0;
                 compare_equal_streak = 0;
                 let msg = format!("failed {}: {}", dest.display(), error);
-                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "error", &msg);
+                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "error", &msg).await;
                 append_line(config.errorfile.as_ref(), &src_url);
+                if ctrl.exit_code.is_some() {
+                    exit_override = ctrl.exit_code;
+                    break;
+                }
                 if ctrl.terminate {
                     break;
                 }
@@ -1235,11 +1291,15 @@ pub async fn run(args: Cli) -> Result<()> {
     if config.verbose || failed > 0 {
         eprintln!("done: {downloaded} downloaded, {skipped} skipped, {failed} failed");
     }
-    if failed > 0 {
-        std::process::exit(1);
-    }
-    if action_status != 0 {
-        std::process::exit(action_status);
+    let exit_code = if let Some(ec) = exit_override {
+        ec
+    } else if failed > 0 {
+        action_status | 1
+    } else {
+        action_status
+    };
+    if exit_code != 0 {
+        return Err(ExitCodeError(exit_code).into());
     }
     Ok(())
 }

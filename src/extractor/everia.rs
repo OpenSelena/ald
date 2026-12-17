@@ -32,7 +32,9 @@ fn listing_post_re() -> &'static Regex {
 
 fn lazy_img_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"img[^>]*lazy-src="([^"]+)""#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"<img[^>]*?\b(?:data-lazy-src|lazy-src|src)="([^"]+)""#).unwrap()
+    })
 }
 
 fn is_host(url: &Url) -> bool {
@@ -140,9 +142,13 @@ fn parse_post_html(page: &str, post_url: &str) -> Vec<MediaItem> {
     let content = between(page, "itemprop=\"text\">", "<h3");
     let urls: Vec<String> = lazy_img_re()
         .captures_iter(content)
-        .map(|cap| {
-            let decoded = percent_decode_str(&cap[1]).decode_utf8_lossy().into_owned();
-            join_url(ROOT, &decoded)
+        .filter_map(|cap| {
+            let raw = cap[1].trim();
+            if raw.is_empty() || raw.starts_with("data:") {
+                return None;
+            }
+            let decoded = percent_decode_str(raw).decode_utf8_lossy().into_owned();
+            Some(join_url(ROOT, &decoded))
         })
         .collect();
 

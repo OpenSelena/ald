@@ -260,7 +260,11 @@ impl Extractor for WikimediaExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let target = parse_target(&url).ok_or_else(|| anyhow!("unsupported wikimedia URL"))?;
-        let ua = (target.category == "azurlanewiki").then_some("Googlebot-Image/1.0");
+        let ua = Some(if target.category == "azurlanewiki" {
+            "Googlebot-Image/1.0"
+        } else {
+            "Mozilla/5.0 (compatible; ald/0.1)"
+        });
         let subcats = ctx
             .config
             .extractor_value("wikimedia", "subcategories")

@@ -62,6 +62,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
+fn main_img_tag_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?is)<img\b[^>]*\bid=['"]main_image['"][^>]*>"#).unwrap()
+    })
+}
+
+fn attr_src_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"(?is)\bsrc=['"]([^'"]+)['"]"#).unwrap())
+}
+
 fn parse_post_view(root: &str, id: &str, html: &str) -> Result<MediaItem> {
     let title = between(html, "<title>", "</title>");
     let tags = title
@@ -69,11 +81,20 @@ fn parse_post_view(root: &str, id: &str, html: &str) -> Result<MediaItem> {
         .map(|(_, t)| unescape_html(t.trim()))
         .unwrap_or_default();
 
+    let main_tag_src = main_img_tag_re()
+        .find(html)
+        .and_then(|tag| attr_src_re().captures(tag.as_str()))
+        .map(|cap| cap.get(1).map(|m| m.as_str()).unwrap_or(""))
+        .unwrap_or("");
+
     let raw_url = [
+        main_tag_src,
         between(html, "id='main_image' src='", "'"),
         between(html, "id=\"main_image\" src=\"", "\""),
         between(html, "<source src='", "'"),
         between(html, "<source src=\"", "\""),
+        between(html, "property='og:image' content='", "'"),
+        between(html, "property=\"og:image\" content=\"", "\""),
     ]
     .into_iter()
     .find(|s| !s.is_empty())

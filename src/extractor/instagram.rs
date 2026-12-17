@@ -204,6 +204,7 @@ fn parse_profile_page(data: &serde_json::Value, username: &str) -> (Vec<MediaIte
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "instagram".into());
             fields.insert("id".into(), shortcode.to_string());
+            fields.insert("post_id".into(), shortcode.to_string());
             fields.insert("shortcode".into(), shortcode.to_string());
             fields.insert("user".into(), username.to_string());
             fields.insert("username".into(), username.to_string());
@@ -276,7 +277,9 @@ async fn fetch_profile_api(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaIte
 const CHROME_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const DEFAULT_POSTS_DOC_ID: &str = "29658700040430648";
+const DEFAULT_REELS_DOC_ID: &str = "41670553525877470";
 const DEFAULT_POSTS_PVS: &[&str] = &[
+    "__relay_internal__pv__PolarisIsLoggedInrelayprovider",
     "__relay_internal__pv__PolarisSEOIsCrawlerrelayprovider",
     "__relay_internal__pv__PolarisMultiCaptionCarouselEnabledrelayprovider",
     "__relay_internal__pv__PolarisLinksInMediaEnabledrelayprovider",
@@ -286,6 +289,23 @@ const DEFAULT_POSTS_PVS: &[&str] = &[
     "__relay_internal__pv__PolarisThreadsStyleCommentsEnabledrelayprovider",
     "__relay_internal__pv__PolarisReelsRecoDebugOverlayEnabledrelayprovider",
 ];
+const DEFAULT_REELS_PVS: &[&str] = &[
+    "__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider",
+    "__relay_internal__pv__PolarisShortDramaEnabledrelayprovider",
+];
+
+fn id_from_shortcode(shortcode: &str) -> Option<u128> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    if shortcode.is_empty() {
+        return None;
+    }
+    let mut num: u128 = 0;
+    for b in shortcode.bytes() {
+        let pos = ALPHABET.iter().position(|&c| c == b)? as u128;
+        num = num.checked_mul(64)?.checked_add(pos)?;
+    }
+    Some(num)
+}
 
 fn rest_headers(csrf: &str) -> Vec<(&str, &str)> {
     let mut h = vec![
@@ -520,24 +540,24 @@ impl PolarisSession {
     }
 
     fn apply_pvs(&self, op: &str, vars: &mut serde_json::Map<String, Value>) {
-        if let Some(pvs) = self.op_pvs.get(op) {
-            for pv in pvs {
-                let val = if pv.contains("SEOIsCrawler") {
-                    false
-                } else if pv.contains("IsLoggedIn") {
-                    self.logged_in
-                } else {
-                    true
-                };
-                vars.insert(pv.clone(), Value::Bool(val));
-            }
-        } else if op == "PolarisProfilePostsTabContentQuery_connection" {
-            for &pv in DEFAULT_POSTS_PVS {
-                vars.insert(
-                    pv.to_string(),
-                    Value::Bool(!pv.contains("SEOIsCrawler")),
-                );
-            }
+        let fallback: &[&str] = match op {
+            "PolarisProfilePostsTabContentQuery_connection" => DEFAULT_POSTS_PVS,
+            "PolarisProfileReelsTabContentQuery_connection" => DEFAULT_REELS_PVS,
+            _ => &[],
+        };
+        let pvs: Vec<&str> = match self.op_pvs.get(op) {
+            Some(found) if !found.is_empty() => found.iter().map(String::as_str).collect(),
+            _ => fallback.to_vec(),
+        };
+        for pv in pvs {
+            let val = if pv.contains("SEOIsCrawler") {
+                false
+            } else if pv.contains("IsLoggedIn") {
+                self.logged_in
+            } else {
+                true
+            };
+            vars.insert(pv.to_string(), Value::Bool(val));
         }
     }
 
@@ -552,9 +572,10 @@ impl PolarisSession {
             .doc_ids
             .get(op)
             .map(String::as_str)
-            .or_else(|| {
-                (op == "PolarisProfilePostsTabContentQuery_connection")
-                    .then_some(DEFAULT_POSTS_DOC_ID)
+            .or_else(|| match op {
+                "PolarisProfilePostsTabContentQuery_connection" => Some(DEFAULT_POSTS_DOC_ID),
+                "PolarisProfileReelsTabContentQuery_connection" => Some(DEFAULT_REELS_DOC_ID),
+                _ => None,
             })
             .ok_or_else(|| anyhow!("instagram Relay doc_id not found for {op}"))?;
         if self.lsd.is_empty() {
@@ -697,11 +718,16 @@ fn qualify_carousel_ids(items: &mut [MediaItem]) {
     }
 }
 
-async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
-    const OP: &str = "PolarisProfilePostsTabContentQuery_connection";
-    let referer = format!("{ROOT}/{username}/");
-    let session = PolarisSession::load(ctx, &referer, &[OP]).await?;
-
+fn unfiltered_range_caps(ctx: &Ctx<'_>) -> (Option<usize>, Option<usize>) {
+    let has_item_filter = ctx.config.filter.is_some()
+        || ctx.config.post_filter.is_some()
+        || ctx.config.blacklist.is_some()
+        || ctx.config.whitelist.is_some()
+        || ctx.config.tags_blacklist.is_some()
+        || ctx.config.tags_whitelist.is_some();
+    if has_item_filter {
+        return (None, None);
+    }
     let item_cap = ctx
         .config
         .range
@@ -716,6 +742,14 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
         .and_then(|s| crate::filter::RangeMatcher::parse(s).ok())
         .map(|m| m.upper)
         .filter(|&u| u < usize::MAX);
+    (item_cap, post_cap)
+}
+
+async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+    const OP: &str = "PolarisProfilePostsTabContentQuery_connection";
+    let referer = format!("{ROOT}/{username}/");
+    let session = PolarisSession::load(ctx, &referer, &[OP]).await?;
+    let (item_cap, post_cap) = unfiltered_range_caps(ctx);
 
     let mut items = Vec::new();
     let mut posts_seen = 0usize;
@@ -753,6 +787,116 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
         }
         match next_cursor {
             Some(c) if Some(&c) != after.as_ref() => after = Some(c),
+            _ => break,
+        }
+    }
+
+    qualify_carousel_ids(&mut items);
+    Ok(items)
+}
+
+async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+    const OP: &str = "PolarisProfileReelsTabContentQuery_connection";
+    let referer = format!("{ROOT}/{username}/reels/");
+    let session = PolarisSession::load(ctx, &referer, &[OP]).await?;
+    let uid = match session.profile_id.clone() {
+        Some(id) => id,
+        None => resolve_user(ctx, username).await?.0,
+    };
+    let (item_cap, post_cap) = unfiltered_range_caps(ctx);
+
+    let mut items = Vec::new();
+    let mut posts_seen = 0usize;
+    let mut after: Option<String> = None;
+
+    for _ in 0..200 {
+        let mut vars = serde_json::Map::new();
+        vars.insert(
+            "after".into(),
+            after.as_ref().map_or(Value::Null, |c| Value::String(c.clone())),
+        );
+        vars.insert(
+            "data".into(),
+            serde_json::json!({
+                "include_feed_video": true,
+                "page_size": 12,
+                "target_user_id": uid,
+            }),
+        );
+        vars.insert("first".into(), serde_json::json!(12));
+        vars.insert("id".into(), Value::String(uid.clone()));
+
+        let data = session.query(ctx, OP, vars, &referer).await?;
+        let conn = data
+            .pointer("/data/xdt_api__v1__clips__user__connection_v2")
+            .or_else(|| data.pointer("/data/fetch__XDTUserDict/clips_connection"))
+            .ok_or_else(|| anyhow!("instagram reels connection missing in GraphQL response"))?;
+
+        let edges = conn
+            .get("edges")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
+        for edge in edges {
+            let Some(node) = edge.get("node") else { continue };
+            let media = node.get("media").unwrap_or(node);
+            posts_seen += 1;
+
+            let has_video = media
+                .get("video_versions")
+                .and_then(Value::as_array)
+                .is_some_and(|v| !v.is_empty());
+            if has_video {
+                push_rest_media(media, username, &mut items);
+            } else {
+                let pk = media
+                    .get("pk")
+                    .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                    .or_else(|| {
+                        media
+                            .get("code")
+                            .and_then(Value::as_str)
+                            .and_then(id_from_shortcode)
+                            .map(|n| n.to_string())
+                    });
+                let mut resolved = false;
+                if let Some(ref mid) = pk {
+                    if let Some(arr) = api_get_json(ctx, &format!("/v1/media/{mid}/info/"))
+                        .await
+                        .ok()
+                        .and_then(|info| info.get("items").and_then(Value::as_array).cloned())
+                    {
+                        for entry in &arr {
+                            push_rest_media(entry, username, &mut items);
+                            resolved = true;
+                        }
+                    }
+                }
+                if !resolved {
+                    push_rest_media(media, username, &mut items);
+                }
+            }
+
+            if item_cap.is_some_and(|cap| items.len() >= cap)
+                || post_cap.is_some_and(|cap| posts_seen >= cap)
+            {
+                qualify_carousel_ids(&mut items);
+                return Ok(items);
+            }
+        }
+
+        let has_next = conn
+            .pointer("/page_info/has_next_page")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let next_cursor = conn
+            .pointer("/page_info/end_cursor")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        match (has_next, next_cursor) {
+            (true, Some(c)) if Some(&c) != after.as_ref() => after = Some(c),
             _ => break,
         }
     }
@@ -913,7 +1057,13 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
             .unwrap_or_else(|| shortcode.clone());
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "instagram".into());
-        fields.insert("id".into(), if shortcode.is_empty() { stem.clone() } else { shortcode.clone() });
+        let resolved_id = if shortcode.is_empty() {
+            stem.clone()
+        } else {
+            shortcode.clone()
+        };
+        fields.insert("id".into(), resolved_id.clone());
+        fields.insert("post_id".into(), resolved_id);
         fields.insert("shortcode".into(), shortcode.clone());
         fields.insert("user".into(), username.clone());
         fields.insert("username".into(), username.clone());
@@ -1098,22 +1248,45 @@ impl Extractor for InstagramExtractor {
                 Ok(Extraction { items: Vec::new(), queue })
             }
             Mode::Posts { username } => {
-                if let Some(items) = polaris_profile_posts(ctx, &username)
-                    .await
-                    .ok()
-                    .filter(|v| !v.is_empty())
-                {
-                    return Ok(Extraction { items, queue: Vec::new() });
+                let mut polaris_err: Option<anyhow::Error> = None;
+                match polaris_profile_posts(ctx, &username).await {
+                    Ok(items) if !items.is_empty() => {
+                        return Ok(Extraction { items, queue: Vec::new() });
+                    }
+                    Ok(_) => {}
+                    Err(e) => polaris_err = Some(e),
                 }
-                let (uid, _) = resolve_user(ctx, &username).await?;
-                let mut items =
-                    paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false)
-                        .await?;
-                qualify_carousel_ids(&mut items);
-                Ok(Extraction { items, queue: Vec::new() })
+                match resolve_user(ctx, &username).await {
+                    Ok((uid, _)) => match paginate_rest_feed(
+                        ctx,
+                        &format!("/v1/feed/user/{uid}/?count=30"),
+                        &username,
+                        false,
+                    )
+                    .await
+                    {
+                        Ok(mut items) => {
+                            qualify_carousel_ids(&mut items);
+                            return Ok(Extraction { items, queue: Vec::new() });
+                        }
+                        Err(err) => return Err(polaris_err.unwrap_or(err)),
+                    },
+                    Err(err) => return Err(polaris_err.unwrap_or(err)),
+                }
             }
             Mode::Reels { username } => {
-                let (uid, _) = resolve_user(ctx, &username).await?;
+                let mut polaris_err: Option<anyhow::Error> = None;
+                match polaris_profile_reels(ctx, &username).await {
+                    Ok(items) if !items.is_empty() => {
+                        return Ok(Extraction { items, queue: Vec::new() });
+                    }
+                    Ok(_) => {}
+                    Err(e) => polaris_err = Some(e),
+                }
+                let uid = match resolve_user(ctx, &username).await {
+                    Ok((uid, _)) => uid,
+                    Err(err) => return Err(polaris_err.unwrap_or(err)),
+                };
                 let mut items = Vec::new();
                 let mut max_id = String::new();
                 for _ in 0..100 {
@@ -1125,7 +1298,15 @@ impl Extractor for InstagramExtractor {
                     if !max_id.is_empty() {
                         form.push(("max_id", &max_id));
                     }
-                    let data = api_post_form_json(ctx, "/v1/clips/user/", &form).await?;
+                    let data = match api_post_form_json(ctx, "/v1/clips/user/", &form).await {
+                        Ok(d) => d,
+                        Err(err) => {
+                            if !items.is_empty() {
+                                break;
+                            }
+                            return Err(polaris_err.unwrap_or(err));
+                        }
+                    };
                     if let Some(arr) = data.get("items").and_then(Value::as_array) {
                         for entry in arr {
                             push_rest_media(entry.get("media").unwrap_or(entry), &username, &mut items);
@@ -1383,11 +1564,32 @@ impl Extractor for InstagramExtractor {
                 })
             }
             Mode::Post { shortcode } => {
+                let mut api_err: Option<anyhow::Error> = None;
+                if let Some(mid) = id_from_shortcode(&shortcode) {
+                    match api_get_json(ctx, &format!("/v1/media/{mid}/info/")).await {
+                        Ok(data) => {
+                            let mut items = Vec::new();
+                            if let Some(arr) = data.get("items").and_then(Value::as_array) {
+                                for entry in arr {
+                                    push_rest_media(entry, "", &mut items);
+                                }
+                            }
+                            if !items.is_empty() {
+                                qualify_carousel_ids(&mut items);
+                                return Ok(Extraction { items, queue: Vec::new() });
+                            }
+                        }
+                        Err(err) => api_err = Some(err),
+                    }
+                }
                 let embed_url = format!("{ROOT}/p/{shortcode}/embed/captioned/");
-                let html = ctx.client.get_text(&embed_url, &[]).await?;
+                let html = ctx.client.get_text(&embed_url, &doc_headers()).await?;
                 let media_url = og_value(&html, "og:video")
                     .or_else(|| og_value(&html, "og:image"));
                 let Some(media_url) = media_url else {
+                    if let Some(err) = api_err {
+                        return Err(err);
+                    }
                     return Ok(Extraction::default());
                 };
                 let stem = media_url
@@ -1402,6 +1604,7 @@ impl Extractor for InstagramExtractor {
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "instagram".into());
                 fields.insert("id".into(), shortcode.clone());
+                fields.insert("post_id".into(), shortcode.clone());
                 fields.insert("shortcode".into(), shortcode);
                 fields.insert("filename".into(), stem);
                 fields.insert(
@@ -1567,6 +1770,11 @@ mod tests {
         assert_eq!(items[1].url, "https://cdn.example/2.jpg");
         assert_eq!(items[0].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_1"));
         assert_eq!(items[1].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_2"));
+        assert_eq!(items[0].fields.get("post_id").map(String::as_str), Some("DhAxkrzmlYO"));
         assert_eq!(next.as_deref(), Some("CUR_NEXT"));
+
+        assert_eq!(id_from_shortcode("DhAxkrzmlYO"), Some(4053457689850304014));
+        assert_eq!(id_from_shortcode("DguN0-7IA3X"), Some(4048233930634038743));
+        assert_eq!(id_from_shortcode(""), None);
     }
 }
