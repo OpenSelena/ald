@@ -658,6 +658,45 @@ fn parse_polaris_posts_connection(
     (posts_count, if has_next { end_cursor } else { None })
 }
 
+fn qualify_carousel_ids(items: &mut [MediaItem]) {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for item in items.iter() {
+        if let Some(id) = item.fields.get("id") {
+            *counts.entry(id.clone()).or_default() += 1;
+        }
+    }
+    let mut seen_per_id: BTreeMap<String, usize> = BTreeMap::new();
+    let mut used: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for item in items.iter_mut() {
+        let Some(id) = item.fields.get("id").cloned() else {
+            continue;
+        };
+        if counts.get(&id).copied().unwrap_or(0) > 1 {
+            let idx = *seen_per_id
+                .entry(id.clone())
+                .and_modify(|n| *n += 1)
+                .or_insert(1);
+            let suffix = item
+                .fields
+                .get("num")
+                .filter(|n| !n.is_empty())
+                .cloned()
+                .unwrap_or_else(|| idx.to_string());
+            let candidate = format!("{id}_{suffix}");
+            let unique = if used.insert(candidate.clone()) {
+                candidate
+            } else {
+                let alt = format!("{id}_{idx}");
+                used.insert(alt.clone());
+                alt
+            };
+            item.fields.insert("id".into(), unique);
+        } else {
+            used.insert(id);
+        }
+    }
+}
+
 async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
     const OP: &str = "PolarisProfilePostsTabContentQuery_connection";
     let referer = format!("{ROOT}/{username}/");
@@ -718,6 +757,7 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
         }
     }
 
+    qualify_carousel_ids(&mut items);
     Ok(items)
 }
 
@@ -1014,7 +1054,8 @@ impl Extractor for InstagramExtractor {
                 }
                 if let Ok((uid, _)) = resolve_user(ctx, &username).await {
                     match paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false).await {
-                        Ok(items) if !items.is_empty() => {
+                        Ok(mut items) if !items.is_empty() => {
+                            qualify_carousel_ids(&mut items);
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
@@ -1022,11 +1063,12 @@ impl Extractor for InstagramExtractor {
                         Err(_) => {}
                     }
                 }
-                if let Some(items) = fetch_profile_api(ctx, &username)
+                if let Some(mut items) = fetch_profile_api(ctx, &username)
                     .await
                     .ok()
                     .filter(|v| !v.is_empty())
                 {
+                    qualify_carousel_ids(&mut items);
                     return Ok(Extraction { items, queue: Vec::new() });
                 }
                 let html = ctx
@@ -1064,9 +1106,10 @@ impl Extractor for InstagramExtractor {
                     return Ok(Extraction { items, queue: Vec::new() });
                 }
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let items =
+                let mut items =
                     paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false)
                         .await?;
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Reels { username } => {
@@ -1102,13 +1145,15 @@ impl Extractor for InstagramExtractor {
                     }
                     max_id = next;
                 }
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Tagged { username } => {
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let items =
+                let mut items =
                     paginate_rest_feed(ctx, &format!("/v1/usertags/{uid}/feed/?count=20"), &username, false)
                         .await?;
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Guide { id } => {
@@ -1140,21 +1185,24 @@ impl Extractor for InstagramExtractor {
                     }
                     max_id = next;
                 }
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Saved => {
-                let items =
+                let mut items =
                     paginate_rest_feed(ctx, "/v1/feed/saved/posts/?count=50", "saved", true).await?;
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Collection { id, name } => {
-                let items = paginate_rest_feed(
+                let mut items = paginate_rest_feed(
                     ctx,
                     &format!("/v1/feed/collection/{id}/posts/?count=50"),
                     &name,
                     true,
                 )
                 .await?;
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::StoriesTray => {
@@ -1204,6 +1252,7 @@ impl Extractor for InstagramExtractor {
                         }
                     }
                 }
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Highlights { username } => {
@@ -1238,6 +1287,7 @@ impl Extractor for InstagramExtractor {
                         }
                     }
                 }
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Followers { username } => {
@@ -1295,6 +1345,7 @@ impl Extractor for InstagramExtractor {
                         .map(|n| n.to_string())
                         .unwrap_or_default();
                 }
+                qualify_carousel_ids(&mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Info { username } => {
@@ -1509,10 +1560,13 @@ mod tests {
         });
         let mut items = Vec::new();
         let (posts, next) = parse_polaris_posts_connection(&data, "momo", &mut items);
+        qualify_carousel_ids(&mut items);
         assert_eq!(posts, 1);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://cdn.example/1.jpg");
         assert_eq!(items[1].url, "https://cdn.example/2.jpg");
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_1"));
+        assert_eq!(items[1].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_2"));
         assert_eq!(next.as_deref(), Some("CUR_NEXT"));
     }
 }
