@@ -2048,5 +2048,4 @@ mod tests {
         assert_eq!(shorten_eaw("日本語テストABC", 7), "日本…BC");
         assert_eq!(extra_cfg.extractor_actions("pixiv").len(), 1);
     }
-    }
 }
