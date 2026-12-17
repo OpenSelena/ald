@@ -15,7 +15,17 @@ const PAGE_SIZE: usize = 50;
 
 enum Mode {
     Blog { blog: String },
+    Day { blog: String, day_start: i64 },
+    Likes { blog: String },
+    Following { blog: String },
+    Followers { blog: String },
     Tag { blog: String, tag: String },
+    Search {
+        query: String,
+        mode: String,
+        post_type: Option<String>,
+        params: Vec<(String, String)>,
+    },
     Post { blog: String, id: String },
 }
 
@@ -34,6 +44,21 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
         let blog = host.trim_end_matches(".tumblr.com").to_string();
         return Some(match refs.as_slice() {
             [] | ["archive"] | ["page", _] => (blog.clone(), Mode::Blog { blog }),
+            ["day", y, m, d]
+                if y.len() == 4
+                    && m.len() == 2
+                    && d.len() == 2
+                    && y.chars().chain(m.chars()).chain(d.chars()).all(|c| c.is_ascii_digit()) =>
+            {
+                let yr = y.parse::<i32>().ok()?;
+                let mo = m.parse::<u32>().ok()?;
+                let da = d.parse::<u32>().ok()?;
+                let day_start = crate::template::days_from_civil(yr, mo, da) * 86400;
+                (blog.clone(), Mode::Day { blog, day_start })
+            }
+            ["likes"] => (blog.clone(), Mode::Likes { blog }),
+            ["following"] => (blog.clone(), Mode::Following { blog }),
+            ["followers"] => (blog.clone(), Mode::Followers { blog }),
             ["post", id] | ["image", id] => {
                 (blog.clone(), Mode::Post { blog, id: id.to_string() })
             }
@@ -42,17 +67,80 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
         });
     }
     if host == "tumblr.com" || host == "www.tumblr.com" {
+        let query_pairs: Vec<(String, String)> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
         return match refs.as_slice() {
             [blog] if !matches!(*blog, "search" | "explore" | "tagged" | "trending") => {
                 Some((blog.to_string(), Mode::Blog { blog: blog.to_string() }))
             }
             ["search", query] => Some((
                 "www.tumblr.com".into(),
-                Mode::Tag { blog: "www.tumblr.com".into(), tag: query.to_string() },
+                Mode::Search {
+                    query: (*query).to_string(),
+                    mode: "top".into(),
+                    post_type: None,
+                    params: query_pairs,
+                },
+            )),
+            ["search", query, smode] => Some((
+                "www.tumblr.com".into(),
+                Mode::Search {
+                    query: (*query).to_string(),
+                    mode: (*smode).to_string(),
+                    post_type: None,
+                    params: query_pairs,
+                },
+            )),
+            ["search", query, smode, post_type] => Some((
+                "www.tumblr.com".into(),
+                Mode::Search {
+                    query: (*query).to_string(),
+                    mode: (*smode).to_string(),
+                    post_type: Some((*post_type).to_string()),
+                    params: query_pairs,
+                },
             )),
             ["tagged", tag] => Some((
                 "www.tumblr.com".into(),
                 Mode::Tag { blog: "www.tumblr.com".into(), tag: tag.to_string() },
+            )),
+            [blog, "day", y, m, d]
+                if y.len() == 4
+                    && m.len() == 2
+                    && d.len() == 2
+                    && y.chars().chain(m.chars()).chain(d.chars()).all(|c| c.is_ascii_digit()) =>
+            {
+                let yr = y.parse::<i32>().ok()?;
+                let mo = m.parse::<u32>().ok()?;
+                let da = d.parse::<u32>().ok()?;
+                let day_start = crate::template::days_from_civil(yr, mo, da) * 86400;
+                Some((
+                    blog.to_string(),
+                    Mode::Day {
+                        blog: blog.to_string(),
+                        day_start,
+                    },
+                ))
+            }
+            [blog, "likes"] => Some((
+                blog.to_string(),
+                Mode::Likes {
+                    blog: blog.to_string(),
+                },
+            )),
+            [blog, "following"] => Some((
+                blog.to_string(),
+                Mode::Following {
+                    blog: blog.to_string(),
+                },
+            )),
+            [blog, "followers"] => Some((
+                blog.to_string(),
+                Mode::Followers {
+                    blog: blog.to_string(),
+                },
             )),
             [blog, "post", id] => Some((
                 blog.to_string(),
@@ -326,9 +414,14 @@ impl Extractor for TumblrExtractor {
         let (host_for_api, mode) =
             resolve_blog(&url).ok_or_else(|| anyhow::anyhow!("unsupported tumblr URL"))?;
         let blog_name = match &mode {
-            Mode::Blog { blog } => blog.clone(),
-            Mode::Tag { blog, .. } => blog.clone(),
-            Mode::Post { blog, .. } => blog.clone(),
+            Mode::Blog { blog }
+            | Mode::Day { blog, .. }
+            | Mode::Likes { blog }
+            | Mode::Following { blog }
+            | Mode::Followers { blog }
+            | Mode::Tag { blog, .. }
+            | Mode::Post { blog, .. } => blog.clone(),
+            Mode::Search { .. } => "www.tumblr.com".to_string(),
         };
         let api_host = if host_for_api == "www.tumblr.com" {
             "www.tumblr.com".to_string()
@@ -342,6 +435,202 @@ impl Extractor for TumblrExtractor {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .unwrap_or(TUMBLR_DEFAULT_API_KEY);
+
+        if let Mode::Likes { .. } = &mode {
+            let mut items = Vec::new();
+            let mut before: Option<i64> = None;
+            loop {
+                let endpoint = {
+                    let mut serializer = Serializer::new(String::new());
+                    serializer.append_pair("api_key", api_key);
+                    serializer.append_pair("limit", "50");
+                    serializer.append_pair("npf", "true");
+                    if let Some(b) = before {
+                        serializer.append_pair("before", &b.to_string());
+                    }
+                    format!(
+                        "https://api.tumblr.com/v2/blog/{api_host}/likes?{}",
+                        serializer.finish()
+                    )
+                };
+                let auth = oauth1_header_for_config(
+                    ctx.config,
+                    "tumblr",
+                    api_key,
+                    TUMBLR_DEFAULT_API_KEY,
+                    TUMBLR_DEFAULT_API_SECRET,
+                    &endpoint,
+                )?;
+                let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+                if let Some(ref a) = auth {
+                    headers.push(("Authorization", a.as_str()));
+                }
+                let data = ctx.client.get_json(&endpoint, &headers).await?;
+                let posts = data
+                    .pointer("/response/liked_posts")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if posts.is_empty() {
+                    break;
+                }
+                for post in &posts {
+                    items.extend(v2_post_items(post, &blog_name));
+                }
+                let next_before = posts
+                    .last()
+                    .and_then(|p| p.get("liked_timestamp"))
+                    .and_then(Value::as_i64);
+                match next_before {
+                    Some(b) if Some(b) != before => before = Some(b),
+                    _ => break,
+                }
+            }
+            return Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            });
+        }
+
+        if let Mode::Following { .. } | Mode::Followers { .. } = &mode {
+            let sub_ep = if matches!(mode, Mode::Following { .. }) {
+                "following"
+            } else {
+                "followers"
+            };
+            let mut queue = Vec::new();
+            let mut offset = 0usize;
+            loop {
+                let endpoint = {
+                    let mut serializer = Serializer::new(String::new());
+                    serializer.append_pair("api_key", api_key);
+                    serializer.append_pair("limit", "20");
+                    serializer.append_pair("offset", &offset.to_string());
+                    format!(
+                        "https://api.tumblr.com/v2/blog/{api_host}/{sub_ep}?{}",
+                        serializer.finish()
+                    )
+                };
+                let auth = oauth1_header_for_config(
+                    ctx.config,
+                    "tumblr",
+                    api_key,
+                    TUMBLR_DEFAULT_API_KEY,
+                    TUMBLR_DEFAULT_API_SECRET,
+                    &endpoint,
+                )?;
+                let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+                if let Some(ref a) = auth {
+                    headers.push(("Authorization", a.as_str()));
+                }
+                let data = ctx.client.get_json(&endpoint, &headers).await?;
+                let blogs = data
+                    .pointer("/response/blogs")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if blogs.is_empty() {
+                    break;
+                }
+                for b in &blogs {
+                    if let Some(u) = b.get("url").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                        queue.push(u.to_string());
+                    } else if let Some(name) = b.get("name").and_then(Value::as_str) {
+                        queue.push(format!("https://www.tumblr.com/{name}"));
+                    }
+                }
+                offset += blogs.len();
+                let total = data
+                    .pointer("/response/total_blogs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as usize;
+                if offset >= total || offset >= 100_000 {
+                    break;
+                }
+            }
+            return Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            });
+        }
+
+        if let Mode::Search {
+            query,
+            mode: smode,
+            post_type,
+            params,
+        } = &mode
+        {
+            let mut items = Vec::new();
+            let mut next_href: Option<String> = None;
+            for _ in 0..100 {
+                let endpoint = match &next_href {
+                    Some(href) => format!("https://api.tumblr.com{href}"),
+                    None => {
+                        let mut serializer = Serializer::new(String::new());
+                        serializer.append_pair("api_key", api_key);
+                        serializer.append_pair("limit", "50");
+                        serializer.append_pair("query", query);
+                        serializer.append_pair("mode", smode);
+                        serializer.append_pair("npf", "true");
+                        if let Some(pt) = post_type {
+                            serializer.append_pair("post_type_filter", pt);
+                        }
+                        for (k, v) in params {
+                            if k == "t" {
+                                serializer.append_pair("days", v);
+                            } else if !matches!(k.as_str(), "query" | "mode" | "limit") {
+                                serializer.append_pair(k, v);
+                            }
+                        }
+                        format!(
+                            "https://api.tumblr.com/v2/timeline/search?{}",
+                            serializer.finish()
+                        )
+                    }
+                };
+                let auth = oauth1_header_for_config(
+                    ctx.config,
+                    "tumblr",
+                    api_key,
+                    TUMBLR_DEFAULT_API_KEY,
+                    TUMBLR_DEFAULT_API_SECRET,
+                    &endpoint,
+                )?;
+                let mut headers: Vec<(&str, &str)> = vec![("Accept", "application/json")];
+                if let Some(ref a) = auth {
+                    headers.push(("Authorization", a.as_str()));
+                }
+                let data = ctx.client.get_json(&endpoint, &headers).await?;
+                let tl = data
+                    .pointer("/response/timeline")
+                    .or_else(|| data.get("response"));
+                let elements = tl
+                    .and_then(|t| t.get("elements").or_else(|| t.get("posts")))
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                if elements.is_empty() {
+                    break;
+                }
+                for post in &elements {
+                    items.extend(v2_post_items(post, &blog_name));
+                }
+                next_href = tl
+                    .and_then(|t| t.pointer("/_links/next/href"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                if next_href.is_none() {
+                    break;
+                }
+            }
+            return Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            });
+        }
+
         if resolve_oauth1_tokens(ctx.config, "tumblr", api_key).is_some() {
             let mut items = Vec::new();
             let mut offset = 0usize;
@@ -359,7 +648,10 @@ impl Extractor for TumblrExtractor {
                         Mode::Tag { tag, .. } => {
                             serializer.append_pair("tag", tag);
                         }
-                        Mode::Blog { .. } => {}
+                        Mode::Day { day_start, .. } => {
+                            serializer.append_pair("before", &(day_start + 86400).to_string());
+                        }
+                        _ => {}
                     }
                     format!(
                         "https://api.tumblr.com/v2/blog/{api_host}/posts?{}",
@@ -388,10 +680,21 @@ impl Extractor for TumblrExtractor {
                     break;
                 }
                 let count = posts.len();
+                let mut past_day = false;
                 for post in &posts {
+                    if let Mode::Day { day_start, .. } = mode {
+                        let ts = post.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
+                        if ts < day_start {
+                            past_day = true;
+                            continue;
+                        }
+                        if ts >= day_start + 86400 {
+                            continue;
+                        }
+                    }
                     items.extend(v2_post_items(post, &blog_name));
                 }
-                if matches!(mode, Mode::Post { .. }) || count < 20 {
+                if past_day || matches!(mode, Mode::Post { .. }) || count < 20 {
                     break;
                 }
                 offset += count;
@@ -420,7 +723,7 @@ impl Extractor for TumblrExtractor {
                     Mode::Tag { tag, .. } => {
                         serializer.append_pair("tagged", tag);
                     }
-                    Mode::Blog { .. } => {}
+                    _ => {}
                 }
                 format!(
                     "https://{api_host}/api/read/json?{}",
@@ -438,10 +741,25 @@ impl Extractor for TumblrExtractor {
                 break;
             }
             let count = posts.len();
+            let mut past_day = false;
             for post in &posts {
+                if let Mode::Day { day_start, .. } = mode {
+                    let ts = post
+                        .get("unix-timestamp")
+                        .or_else(|| post.get("timestamp"))
+                        .and_then(Value::as_i64)
+                        .unwrap_or(0);
+                    if ts < day_start {
+                        past_day = true;
+                        continue;
+                    }
+                    if ts >= day_start + 86400 {
+                        continue;
+                    }
+                }
                 items.extend(post_items(post, &blog_name));
             }
-            if matches!(mode, Mode::Post { .. }) || count < PAGE_SIZE {
+            if past_day || matches!(mode, Mode::Post { .. }) || count < PAGE_SIZE {
                 break;
             }
             start += count;
@@ -483,7 +801,23 @@ mod tests {
         ));
         assert!(matches!(
             resolve_blog(&Url::parse("https://www.tumblr.com/search/wolves").unwrap()),
-            Some((_, Mode::Tag { .. }))
+            Some((_, Mode::Search { query, .. })) if query == "wolves"
+        ));
+        assert!(matches!(
+            resolve_blog(&Url::parse("https://www.tumblr.com/artist/day/2026/01/02").unwrap()),
+            Some((_, Mode::Day { blog, .. })) if blog == "artist"
+        ));
+        assert!(matches!(
+            resolve_blog(&Url::parse("https://artist.tumblr.com/likes").unwrap()),
+            Some((_, Mode::Likes { blog })) if blog == "artist"
+        ));
+        assert!(matches!(
+            resolve_blog(&Url::parse("https://www.tumblr.com/artist/following").unwrap()),
+            Some((_, Mode::Following { blog })) if blog == "artist"
+        ));
+        assert!(matches!(
+            resolve_blog(&Url::parse("https://artist.tumblr.com/followers").unwrap()),
+            Some((_, Mode::Followers { blog })) if blog == "artist"
         ));
         assert!(resolve_blog(&Url::parse("https://example.com/post/1").unwrap()).is_none());
     }

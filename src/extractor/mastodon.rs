@@ -22,6 +22,10 @@ const INSTANCES: &[Instance] = &[
 
 enum Mode {
     User { username: String },
+    Bookmarks,
+    Favorites,
+    List { id: String },
+    Following { username: String },
     Tag { tag: String },
     Status { id: String },
 }
@@ -46,13 +50,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
+        ["bookmarks"] => Some(Mode::Bookmarks),
+        ["favourites"] | ["favorites"] => Some(Mode::Favorites),
+        ["lists", id] => Some(Mode::List { id: (*id).to_string() }),
         [user] if user.starts_with('@') => Some(Mode::User {
             username: user[1..].to_string(),
         }),
         [user, "media"] if user.starts_with('@') => Some(Mode::User {
             username: user[1..].to_string(),
         }),
+        [user, "following"] if user.starts_with('@') => Some(Mode::Following {
+            username: user[1..].to_string(),
+        }),
         ["users", user] | ["users", user, "media"] => Some(Mode::User {
+            username: (*user).to_string(),
+        }),
+        ["users", user, "following"] => Some(Mode::Following {
             username: (*user).to_string(),
         }),
         ["tags", tag] => Some(Mode::Tag { tag: (*tag).to_string() }),
@@ -129,6 +142,60 @@ fn status_items(status: &Value, inst: &Instance) -> Vec<MediaItem> {
     items
 }
 
+async fn resolve_account_id(
+    ctx: &Ctx<'_>,
+    inst: &Instance,
+    username: &str,
+    headers: &[(&str, &str)],
+) -> Result<String> {
+    if let Some(uid) = username.strip_prefix("id:") {
+        return Ok(uid.to_string());
+    }
+    let lookup = ctx
+        .client
+        .get_json(
+            &format!("{}/api/v1/accounts/lookup?acct={username}", inst.root),
+            headers,
+        )
+        .await?;
+    Ok(lookup
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string())
+}
+
+async fn paginate_linked_statuses(
+    ctx: &Ctx<'_>,
+    first_url: String,
+    inst: &Instance,
+    headers: &[(&str, &str)],
+    items: &mut Vec<MediaItem>,
+) -> Result<()> {
+    let mut next_url = Some(first_url);
+    for _ in 0..100 {
+        let Some(endpoint) = next_url.take() else {
+            break;
+        };
+        let (data, link_next) = ctx.client.get_json_and_next_link(&endpoint, headers).await?;
+        let Value::Array(list) = data else {
+            break;
+        };
+        if list.is_empty() {
+            break;
+        }
+        for status in &list {
+            items.extend(status_items(status, inst));
+        }
+        next_url = link_next;
+        if next_url.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl Extractor for MastodonExtractor {
     fn name(&self) -> &'static str {
@@ -159,6 +226,7 @@ impl Extractor for MastodonExtractor {
             headers.push(("Authorization", auth.as_str()));
         }
         let mut items = Vec::new();
+        let mut queue = Vec::new();
 
         match mode {
             Mode::Status { id } => {
@@ -168,15 +236,70 @@ impl Extractor for MastodonExtractor {
                     .await?;
                 items.extend(status_items(&data, &inst));
             }
+            Mode::Bookmarks => {
+                paginate_linked_statuses(
+                    ctx,
+                    format!("{}/api/v1/bookmarks", inst.root),
+                    &inst,
+                    &headers,
+                    &mut items,
+                )
+                .await?;
+            }
+            Mode::Favorites => {
+                paginate_linked_statuses(
+                    ctx,
+                    format!("{}/api/v1/favourites", inst.root),
+                    &inst,
+                    &headers,
+                    &mut items,
+                )
+                .await?;
+            }
+            Mode::List { id } => {
+                paginate_linked_statuses(
+                    ctx,
+                    format!("{}/api/v1/timelines/list/{id}", inst.root),
+                    &inst,
+                    &headers,
+                    &mut items,
+                )
+                .await?;
+            }
+            Mode::Following { username } => {
+                let account_id = resolve_account_id(ctx, &inst, &username, &headers).await?;
+                if !account_id.is_empty() {
+                    let mut next_url = Some(format!(
+                        "{}/api/v1/accounts/{account_id}/following",
+                        inst.root
+                    ));
+                    for _ in 0..100 {
+                        let Some(endpoint) = next_url.take() else {
+                            break;
+                        };
+                        let (data, link_next) =
+                            ctx.client.get_json_and_next_link(&endpoint, &headers).await?;
+                        let Value::Array(accounts) = data else {
+                            break;
+                        };
+                        if accounts.is_empty() {
+                            break;
+                        }
+                        for acc in accounts {
+                            if let Some(acc_url) = acc.get("url").and_then(Value::as_str) {
+                                queue.push(acc_url.to_string());
+                            }
+                        }
+                        next_url = link_next;
+                        if next_url.is_none() {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                }
+            }
             Mode::User { username } => {
-                let lookup = ctx
-                    .client
-                    .get_json(
-                        &format!("{}/api/v1/accounts/lookup?acct={username}", inst.root),
-                        &headers,
-                    )
-                    .await?;
-                let account_id = lookup.get("id").and_then(Value::as_str).unwrap_or("");
+                let account_id = resolve_account_id(ctx, &inst, &username, &headers).await?;
                 if account_id.is_empty() {
                     return Ok(Extraction::default());
                 }
@@ -244,7 +367,7 @@ impl Extractor for MastodonExtractor {
                 }
             }
         }
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(Extraction { items, queue })
     }
 
     fn directory_format(&self) -> &'static str {
@@ -282,6 +405,22 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://mastodon.social/@alice/12345").unwrap()),
             Some(Mode::Status { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/bookmarks").unwrap()),
+            Some(Mode::Bookmarks)
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/favourites").unwrap()),
+            Some(Mode::Favorites)
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/lists/42").unwrap()),
+            Some(Mode::List { id }) if id == "42"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://mastodon.social/@alice/following").unwrap()),
+            Some(Mode::Following { username }) if username == "alice"
         ));
         assert!(parse_mode(&Url::parse("https://example.org/@alice").unwrap()).is_none());
     }

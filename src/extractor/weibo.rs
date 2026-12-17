@@ -372,6 +372,188 @@ impl Extractor for WeiboExtractor {
             }
             Mode::Tab { prefix, user, tab } => {
                 let uid = resolve_uid(ctx, &prefix, &user).await?;
+                let referer = format!("{ROOT}/u/{uid}");
+                let xsrf = ctx.client.cookie_value(ROOT, "XSRF-TOKEN").unwrap_or_default();
+                let mut seen_ids = HashSet::new();
+
+                if tab == "album" || tab.starts_with("album:") || tab.starts_with("album_") || tab.starts_with("album-") {
+                    let subalbum = tab
+                        .strip_prefix("album")
+                        .and_then(|s| s.strip_prefix(':').or_else(|| s.strip_prefix('_')).or_else(|| s.strip_prefix('-')))
+                        .filter(|s| !s.is_empty());
+                    let use_subalbums = subalbum.is_some()
+                        || ctx
+                            .config
+                            .extractor_value("weibo", "subalbums")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                    if use_subalbums {
+                        let first = ctx
+                            .client
+                            .get_json(
+                                &format!("{ROOT}/ajax/profile/getImageWall?uid={uid}&sinceid=0&has_album=true"),
+                                &[
+                                    ("Accept", "application/json, text/plain, */*"),
+                                    ("X-Requested-With", "XMLHttpRequest"),
+                                    ("Referer", referer.as_str()),
+                                    ("X-XSRF-TOKEN", xsrf.as_str()),
+                                ],
+                            )
+                            .await?;
+                        let subalbums = first
+                            .pointer("/data/album_list")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        let targets: Vec<Value> = match subalbum {
+                            Some("all") | Some("only") | None => subalbums,
+                            Some(sel) if sel.chars().all(|c| c.is_ascii_digit()) => {
+                                let idx = sel.parse::<usize>().unwrap_or(0);
+                                if idx == 0 {
+                                    Vec::new()
+                                } else {
+                                    subalbums.get(idx - 1).cloned().into_iter().collect()
+                                }
+                            }
+                            Some(title) => subalbums
+                                .into_iter()
+                                .filter(|a| a.get("pic_title").and_then(Value::as_str) == Some(title))
+                                .collect(),
+                        };
+                        for alb in &targets {
+                            let Some(cid) = alb.get("containerid").and_then(Value::as_str) else {
+                                continue;
+                            };
+                            let mut since_id = String::new();
+                            for _ in 0..100 {
+                                let qs = {
+                                    let mut ser = Serializer::new(String::new());
+                                    ser.append_pair("uid", &uid);
+                                    ser.append_pair("containerid", cid);
+                                    if !since_id.is_empty() {
+                                        ser.append_pair("since_id", &since_id);
+                                    }
+                                    ser.finish()
+                                };
+                                let resp = ctx
+                                    .client
+                                    .get_json(
+                                        &format!("{ROOT}/ajax/profile/getAlbumDetail?{qs}"),
+                                        &[
+                                            ("Accept", "application/json, text/plain, */*"),
+                                            ("X-Requested-With", "XMLHttpRequest"),
+                                            ("Referer", referer.as_str()),
+                                            ("X-XSRF-TOKEN", xsrf.as_str()),
+                                        ],
+                                    )
+                                    .await?;
+                                let list = resp.pointer("/data/list").and_then(Value::as_array).cloned().unwrap_or_default();
+                                if list.is_empty() {
+                                    break;
+                                }
+                                for entry in &list {
+                                    if let Some(pid) = entry.get("pid").and_then(Value::as_str) {
+                                        let mut fields = BTreeMap::new();
+                                        fields.insert("category".into(), "weibo".into());
+                                        fields.insert("id".into(), pid.to_string());
+                                        fields.insert("user".into(), user.clone());
+                                        fields.insert("filename".into(), pid.to_string());
+                                        fields.insert("extension".into(), "jpg".into());
+                                        items.push(MediaItem {
+                                            url: format!("{ROOT}/ajax/common/download?pid={pid}"),
+                                            fields,
+                                            referer: Some(referer.clone()),
+                                        });
+                                    } else if let Some(mid) = entry.get("mid").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))) {
+                                        if let Ok(st) = ctx
+                                            .client
+                                            .get_json(
+                                                &format!("{ROOT}/ajax/statuses/show?id={mid}&isGetLongText=true"),
+                                                &[("Referer", referer.as_str())],
+                                            )
+                                            .await
+                                        {
+                                            if st.get("ok").and_then(Value::as_i64) == Some(1) {
+                                                items.extend(status_to_items(&st, opts));
+                                            }
+                                        }
+                                    }
+                                }
+                                let next = resp
+                                    .pointer("/data/since_id")
+                                    .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                                    .filter(|s| !s.is_empty() && s != "0");
+                                match next {
+                                    Some(n) if n != since_id => since_id = n,
+                                    _ => break,
+                                }
+                            }
+                        }
+                    } else {
+                        let mut since_id = String::new();
+                        for _ in 0..100 {
+                            let qs = {
+                                let mut ser = Serializer::new(String::new());
+                                ser.append_pair("uid", &uid);
+                                if !since_id.is_empty() {
+                                    ser.append_pair("since_id", &since_id);
+                                }
+                                ser.finish()
+                            };
+                            let resp = ctx
+                                .client
+                                .get_json(
+                                    &format!("{ROOT}/ajax/profile/getImageWall?{qs}"),
+                                    &[
+                                        ("Accept", "application/json, text/plain, */*"),
+                                        ("X-Requested-With", "XMLHttpRequest"),
+                                        ("Referer", referer.as_str()),
+                                        ("X-XSRF-TOKEN", xsrf.as_str()),
+                                    ],
+                                )
+                                .await?;
+                            let list = resp.pointer("/data/list").and_then(Value::as_array).cloned().unwrap_or_default();
+                            if list.is_empty() {
+                                break;
+                            }
+                            for entry in &list {
+                                let mid = entry.get("mid").and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))).unwrap_or_default();
+                                if mid.is_empty() {
+                                    continue;
+                                }
+                                let numeric_id = mid.parse::<u64>().unwrap_or(0);
+                                if numeric_id != 0 && !seen_ids.insert(numeric_id) {
+                                    continue;
+                                }
+                                if let Ok(st) = ctx
+                                    .client
+                                    .get_json(
+                                        &format!("{ROOT}/ajax/statuses/show?id={mid}&isGetLongText=true"),
+                                        &[("Referer", referer.as_str())],
+                                    )
+                                    .await
+                                {
+                                    if st.get("ok").and_then(Value::as_i64) == Some(1) {
+                                        items.extend(status_to_items(&st, opts));
+                                    }
+                                }
+                            }
+                            let next = resp
+                                .pointer("/data/since_id")
+                                .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                                .filter(|s| !s.is_empty() && s != "0");
+                            match next {
+                                Some(n) if n != since_id => since_id = n,
+                                _ => break,
+                            }
+                        }
+                    }
+                    return Ok(Extraction {
+                        items,
+                        queue: Vec::new(),
+                    });
+                }
+
                 let (endpoint, base_params): (&str, Vec<(&str, &str)>) = match tab.as_str() {
                     "home" => ("/profile/myhot", vec![("uid", &uid), ("feature", "2")]),
                     "video" => ("/profile/getprofilevideolist", vec![("uid", &uid)]),
@@ -379,7 +561,6 @@ impl Extractor for WeiboExtractor {
                     "article" => ("/statuses/mymblog", vec![("uid", &uid), ("feature", "10")]),
                     _ => ("/statuses/mymblog", vec![("uid", &uid), ("feature", "0")]),
                 };
-                let referer = format!("{ROOT}/u/{uid}");
                 let mut page = if matches!(tab.as_str(), "home" | "article") {
                     Some(1u64)
                 } else {
@@ -387,7 +568,6 @@ impl Extractor for WeiboExtractor {
                 };
                 let mut since_id = String::new();
                 let mut cursor = String::new();
-                let mut seen_ids = HashSet::new();
 
                 for _ in 0..100 {
                     let qs = {
@@ -484,6 +664,9 @@ mod tests {
             "https://weibo.com/detail/4900000000000001",
             "https://weibo.com/1234567890/Nabc123",
             "https://weibo.com/u/1234567890?tabtype=feed",
+            "https://weibo.com/u/1234567890?tabtype=home",
+            "https://weibo.com/u/1234567890?tabtype=video",
+            "https://weibo.com/u/1234567890?tabtype=album",
             "https://weibo.com/n/alice",
         ] {
             assert!(WeiboExtractor.matches(&Url::parse(raw).unwrap()), "failed {raw}");

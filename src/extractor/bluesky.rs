@@ -44,6 +44,7 @@ enum Target {
     Banner { actor: String },
     Search { query: String },
     Hashtag { tag: String },
+    Bookmark,
 }
 
 fn encode(value: &str) -> String {
@@ -74,6 +75,9 @@ fn parse_target(url: &Url) -> Option<Target> {
         .filter(|s| !s.is_empty())
         .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
         .collect();
+    if segments.first().map(String::as_str) == Some("saved") && segments.len() == 1 {
+        return Some(Target::Bookmark);
+    }
     if segments.first().map(String::as_str) == Some("search") {
         let q = url
             .query_pairs()
@@ -144,6 +148,47 @@ async fn get_profile(ctx: &Ctx<'_>, actor: &str) -> Result<Profile> {
         .unwrap_or(actor)
         .to_string();
     Ok(Profile { did, handle })
+}
+
+async fn bluesky_auth_bearer(ctx: &Ctx<'_>) -> Result<String> {
+    if let Some(tok) = ctx
+        .config
+        .extractor_value("bluesky", "access-token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok(if tok.starts_with("Bearer ") {
+            tok.to_string()
+        } else {
+            format!("Bearer {tok}")
+        });
+    }
+    let username = ctx
+        .config
+        .extractor_value("bluesky", "username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("bluesky bookmarks require username/password or access-token"))?;
+    let password = ctx
+        .config
+        .extractor_value("bluesky", "password")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("bluesky bookmarks require username/password or access-token"))?;
+    let resp = ctx
+        .client
+        .post_json(
+            "https://bsky.social/xrpc/com.atproto.server.createSession",
+            &serde_json::json!({ "identifier": username, "password": password }),
+            &[],
+        )
+        .await?;
+    let jwt = resp
+        .get("accessJwt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("bluesky login failed: missing accessJwt"))?;
+    Ok(format!("Bearer {jwt}"))
 }
 
 impl BlueskyExtractor {
@@ -422,6 +467,48 @@ impl Extractor for BlueskyExtractor {
                     }
                 }
             }
+            Target::Bookmark => {
+                let bearer = bluesky_auth_bearer(ctx).await?;
+                let mut cursor: Option<String> = None;
+                let mut seen_cursors: HashSet<String> = HashSet::new();
+                for _ in 0..50 {
+                    let api_url = match &cursor {
+                        Some(c) => format!(
+                            "https://bsky.social/xrpc/app.bsky.bookmark.getBookmarks?cursor={}",
+                            encode(c)
+                        ),
+                        None => "https://bsky.social/xrpc/app.bsky.bookmark.getBookmarks".to_string(),
+                    };
+                    let data = ctx
+                        .client
+                        .get_json(
+                            &api_url,
+                            &[
+                                ("Accept", "application/json"),
+                                ("Authorization", bearer.as_str()),
+                            ],
+                        )
+                        .await?;
+                    let list = data
+                        .get("bookmarks")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if list.is_empty() {
+                        break;
+                    }
+                    for entry in &list {
+                        let post = entry.get("item").unwrap_or(entry);
+                        items.extend(self.parse_post(ctx, post, "saved", None).await?);
+                    }
+                    match data.get("cursor").and_then(Value::as_str) {
+                        Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                            cursor = Some(next.to_string());
+                        }
+                        _ => break,
+                    }
+                }
+            }
             Target::Follows { actor } => {
                 let profile = get_profile(ctx, &actor).await?;
                 let data = ctx
@@ -596,6 +683,10 @@ mod tests {
         assert!(parse_target(&Url::parse("https://fxbsky.app/profile/alice/post/xyz").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://bsky.app/search?q=art").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://bsky.app/hashtag/illustration").unwrap()).is_some());
+        assert!(matches!(
+            parse_target(&Url::parse("https://bsky.app/saved").unwrap()),
+            Some(Target::Bookmark)
+        ));
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app/unknown").unwrap()).is_none());
         assert!(parse_target(&Url::parse("https://example.com/profile/bsky.app").unwrap()).is_none());
     }

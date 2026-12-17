@@ -18,7 +18,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 
 Supported sites so far:
 
-- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, feeds, lists, follows, avatars, banners, search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
+- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, feeds, lists, follows, avatars, banners, bookmarks (`/saved`), search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
 - `e621`, `e926`, `e6ai`: tag searches, pools, popular, favorites, artist lookup/search, and single posts (`e621.net`, `e621.cc`, `e621.anthro.fr`)
 - `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, media assets, popular, pools, random, artist lookup/search
 - `gelbooru` (`gelbooru.com`), `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2.5 / 0.2 listings, pools, favorites, redirects, and single posts
@@ -29,24 +29,24 @@ Supported sites so far:
 - `3dbooru`: tag searches, single posts, pools, and popular pages on `behoimi.org` via `/post/index.json`
 - `scatbooru`: tag searches, favorites, and single posts on `scatbooru.co.uk`
 - `reddit`: subreddit/user/search listings, single submissions, galleries
-- `tumblr`: blogs, tags, single posts (legacy read API)
+- `tumblr`: blogs, day archives, likes, following/followers, tags, search, single posts (legacy read + v2 API)
 - `mangadex`: manga chapter queues, chapters, covers, authors, lists/list feeds, updates feed, following
 - XenForo forums (SimpCity, CelebForum, NudoStar, ATF forum, TitsInTops, …): threads, forums (queued), media albums/categories/items/users, members
 - Image hosts: Postimg, Pixhost, Imagetwist, TurboImageHost, Imx.to, and more
 - Chevereto hosts (`jpgfish`, `imglike`, `putmega`): files, albums, categories, users
 - `sankaku`, `sankakucomplex`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2, `sankaku.app`) and `news.sankakucomplex.com` articles
-- `pixiv`, `pixiv-novel`: artworks (incl. multi-page), users, search, ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
+- `pixiv`, `pixiv-novel`: artworks (incl. multi-page & unlisted), users, avatars, backgrounds, series, search, ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
 - `dynastyscans`: series → chapters, chapters, images, search
 - `comick`: manga → chapters, chapters
 - `bunkr`: albums (queued files), file pages
 - `catbox`: albums
 - `sizebooru`, `twibooru`: posts, searches, galleries
-- `misskey`: user notes and single notes (Misskey instances)
-- `mastodon`: user statuses, tags, single statuses (Mastodon instances)
+- `misskey`: user notes, info/avatars/backgrounds, following, favorites, and single notes (Misskey instances)
+- `mastodon`: user statuses, bookmarks, favorites, lists, following, tags, and single statuses (Mastodon instances)
 - `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters
 - `twitter`: single tweets, quotes, user timelines (`tweets`/`with_replies`/`media`/`likes`/`highlights`), search, hashtags, home, bookmarks, lists & list members, communities, events, followers/following, avatars, banners via GraphQL/syndication
 - `instagram`: single posts/reels, user feeds/posts/reels/tagged/highlights/saved/collections, guides, stories & stories tray, tags, followers/following, info, avatars via REST/GraphQL/embed
-- `tiktok`: single video/photo posts, `vm.tiktok.com`/`vt.tiktok.com` shortlinks, and paginated user feeds
+- `tiktok`: single video/photo posts, `vm.tiktok.com`/`vt.tiktok.com` shortlinks, and paginated user posts, avatars, reposts, stories, likes, saved, and following feeds
 - `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
 - `mangafox` (FanFox): manga pages queue chapters (`fanfox.net`, `m.fanfox.net`, `mangafox.me`); multi-page chapter reader images
 - `mangahere`: manga pages queue chapters; mobile chapter reader images
@@ -58,7 +58,7 @@ Supported sites so far:
 - `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
 - `kemono` / `coomer`: posts, creator archives, search, Discord channels via `/api/v1`
 - `fanbox`: Pixiv Fanbox posts, creators, tags, home/supporting feeds, and `pixiv.net/fanbox/creator` redirects
-- `artstation`: artworks (`4k`), user portfolios/albums/likes/collections/following, search, `artstn.co` links
+- `artstation`: artworks (`4k`), user portfolios/albums/likes/collections/following, challenges, search, `artstn.co` links
 - `wallhaven`: wallpapers, searches, user uploads, favorites/collections (`extractor.wallhaven.api-key`)
 - `imgur`: images, albums, galleries (incl. animated `.mp4`), subreddits, tags, user submissions/favorites/folders, `/user/me`, search
 - `redgifs`: single GIFs/videos, galleries, user profiles, collections, niches, search
@@ -72,7 +72,7 @@ Supported sites so far:
 - `subscribestar`: `.com` and `.adult` posts and infinite-scroll user timelines
 - `newgrounds`: art, audio, portal movies, user tabs/favorites, search
 - `pinterest`: pins, related pins/boards (`#related`), carousels, story pins, videos, boards, board sections, search, `pin.it` short links
-- `civitai`: images, posts, models (incl. modelVersionId), collections, user collections, reactions, Meilisearch search, tags, user galleries via tRPC (`original=true`)
+- `civitai`: images, posts, models (incl. modelVersionId), collections, user collections, reactions, generated images (`/generate`), Meilisearch search, tags, user galleries via tRPC (`original=true`)
 - `unsplash`: photos, user uploads/likes, collections, search via `/napi/`
 - `pexels`: photos (`__NEXT_DATA__`), collections, user media, search via `/en-us/api/v3`
 - `inkbunny`: submissions, user galleries/scraps, pools, favorites, search with guest/account `api_login.php` session
@@ -163,10 +163,10 @@ Supported sites so far:
 - `lensdump`: single images, albums (`data-object`), and user album lists on `lensdump.com` / `*.l3n.co`
 - `issuu`: magazine/document page extraction (`image.isu.pub`) and publisher queues on `issuu.com`
 - `vk`: user photos, albums, tagged photos, and wall posts (`al_photos.php` + `/imp[fg]/` full-res rewrite)
-- `weibo`: status posts, feeds, home/video/article tabs with Sina Visitor System cookie bootstrap
+- `weibo`: status posts, feeds, home/video/album/article tabs with Sina Visitor System cookie bootstrap
 - `plurk`: single posts and paginated timelines (queued external media + optional comment replies) on `plurk.com`
 - `lofter`: single posts and paginated blog home feeds (article, photo, video, answer types) on `lofter.com`
-- `ao3`: works (`pdf`/`epub`/`mobi`/`azw3`/`html` formats), series, tags, searches, bookmarks, and login support on `archiveofourown.org`
+- `ao3`: works (`pdf`/`epub`/`mobi`/`azw3`/`html` formats), series, tags, searches, bookmarks, subscriptions, and login support on `archiveofourown.org`
 - `arena`: channels (attachments and original/display/large images) via `api.are.na/v2`
 - `blogger`: `*.blogspot.com` blogs, posts, labels, and search via Blogger API v3 (`s0` original images + `VIDEO_CONFIG` streams)
 - `livedoor`: blog feeds and archive posts on `blog.livedoor.jp` (`livedoor.blogimg.jp` full-res upgrade)
@@ -185,7 +185,7 @@ Supported sites so far:
 - `turbo`: albums and media files on `turbo.cr`, `turbovid.cr`, and `saint*` hosts
 - `facebook`: photos, paginated sets/posts, HD videos/audio, user photos, albums, avatars, and profile info
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
-- `deviantart`: galleries via RSS or DeviantArt OAuth2 `/api/v1/oauth2/gallery/all` (`mature_content=true`), `sta.sh` links, single deviations via OpenGraph
+- `deviantart`: galleries/folders via RSS or DeviantArt OAuth2 (`mature_content=true`), favorites/collections, scraps, journals, statuses, tags, search/gallery-search, watched deviations/posts, avatars, backgrounds/banners, following (`watching`), `sta.sh` links, single deviations via OpenGraph
 - `oauth`: interactive OAuth setup (`oauth:pixiv`, `oauth:reddit`, `oauth:deviantart`, `oauth:flickr`, `oauth:tumblr`, `oauth:smugmug`, `oauth:mastodon:<instance>`); caches tokens under `~/.cache/ald/tokens.json` (`extractor.<site>.refresh-token` / `access-token` / `access-token-secret` also accept explicit values or `"cache"`)
 - `urlshortener`: shortlink expansion (`bit.ly`, `t.co`) into the URL queue
 - `recursive`: link extraction crawler for `recursive:<url>` / `r:<url>` and local `r:file:///path` lists

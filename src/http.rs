@@ -516,6 +516,37 @@ impl Client {
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
     }
 
+    pub async fn get_json_and_next_link(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(serde_json::Value, Option<String>)> {
+        let resp = self.get_response(url, headers).await?;
+        let next = resp
+            .headers()
+            .get_all(reqwest::header::LINK)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|s| s.split(','))
+            .find_map(|part| {
+                let mut segs = part.split(';').map(str::trim);
+                let link = segs.next()?;
+                let is_next = segs.any(|p| p.eq_ignore_ascii_case("rel=\"next\"") || p == "rel=next");
+                if is_next && link.starts_with('<') && link.ends_with('>') {
+                    Some(link[1..link.len() - 1].to_string())
+                } else {
+                    None
+                }
+            });
+        let bytes = resp
+            .bytes()
+            .await
+            .with_context(|| format!("failed to read body of {url}"))?;
+        self.maybe_dump_page(url, "json", &bytes);
+        let json = serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))?;
+        Ok((json, next))
+    }
+
     /// POST a JSON body and parse the JSON response.
     pub async fn post_json(
         &self,

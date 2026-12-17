@@ -19,7 +19,11 @@ const ROOT: &str = "https://www.pixiv.net";
 
 enum Mode {
     Artwork { id: String },
+    Unlisted { id: String },
     User { id: String },
+    Avatar { id: String },
+    Background { id: String },
+    Series { id: String },
     Search { word: String },
     Ranking,
     ShortLink { code: String },
@@ -79,12 +83,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         _ => segments,
     };
     match segments.as_slice() {
-        ["artworks", id] | ["artworks", "unlisted", id] => {
-            Some(Mode::Artwork { id: (*id).to_string() })
-        }
+        ["artworks", "unlisted", id] => Some(Mode::Unlisted {
+            id: (*id).to_string(),
+        }),
+        ["artworks", id] => Some(Mode::Artwork { id: (*id).to_string() }),
         ["users", id] | ["users", id, "artworks"] | ["users", id, "illustrations"] => {
             Some(Mode::User { id: (*id).to_string() })
         }
+        ["users", id, "avatar"] => Some(Mode::Avatar { id: (*id).to_string() }),
+        ["users", id, "background"] => Some(Mode::Background { id: (*id).to_string() }),
+        ["user" | "users", _uid, "series", sid] => Some(Mode::Series {
+            id: (*sid).to_string(),
+        }),
         ["search.php"] => url
             .query_pairs()
             .find(|(k, _)| k == "word")
@@ -105,6 +115,46 @@ fn extract_preload(html: &str) -> Option<Value> {
 fn artwork_id_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"/artworks/(\d+)"#).unwrap())
+}
+
+fn clean_background_url(raw: &str) -> String {
+    let mut url = raw.to_string();
+    if let Some(pos) = url.find("/c/") {
+        let prefix = &url[..pos];
+        let rest = &url[pos + 3..];
+        let mut parts = rest.splitn(3, '/');
+        let _w = parts.next();
+        let _h = parts.next();
+        if let Some(tail) = parts.next() {
+            url = format!("{prefix}/{tail}");
+        }
+    }
+    url.replace("_master1200.", ".")
+}
+
+fn profile_asset_item(kind: &str, url: String, user_id: &str, user_name: &str) -> MediaItem {
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "pixiv".into());
+    fields.insert("id".into(), kind.to_string());
+    fields.insert("user_id".into(), user_id.to_string());
+    fields.insert("user_name".into(), user_name.to_string());
+    fields.insert("filename".into(), kind.to_string());
+    fields.insert(
+        "extension".into(),
+        extension_from_url(&url).unwrap_or_else(|| "jpg".into()),
+    );
+    MediaItem {
+        url,
+        fields,
+        referer: Some(format!("{ROOT}/")),
+    }
+}
+
+fn ajax_illust_to_items(body: &Value, fallback_id: &str) -> Vec<MediaItem> {
+    let id = value_to_id(body.get("illustId"));
+    let key = if id.is_empty() { fallback_id } else { id.as_str() };
+    let wrapped = serde_json::json!({ "artworks": { key: body } });
+    artwork_items(&wrapped, fallback_id)
 }
 
 fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
@@ -538,6 +588,16 @@ impl Extractor for PixivExtractor {
             }
         }
 
+        if let Mode::Unlisted { id } = &mode {
+            let data = ctx
+                .client
+                .get_json(&format!("{ROOT}/ajax/illust/unlisted/{id}"), &[])
+                .await?;
+            let body = data.get("body").unwrap_or(&data);
+            items.extend(ajax_illust_to_items(body, id));
+            return Ok(Extraction { items, queue });
+        }
+
         if let Some(rt) = resolve_refresh_token(ctx) {
             let bearer = app_api_bearer(ctx, &rt).await?;
             match mode {
@@ -563,6 +623,63 @@ impl Extractor for PixivExtractor {
                     )
                     .await?;
                 }
+                Mode::Avatar { id } => {
+                    let detail = app_api_get(
+                        ctx,
+                        &bearer,
+                        &format!("https://app-api.pixiv.net/v1/user/detail?user_id={id}"),
+                    )
+                    .await?;
+                    let uname = detail
+                        .pointer("/user/account")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if let Some(raw) = detail
+                        .pointer("/user/profile_image_urls/medium")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        items.push(profile_asset_item(
+                            "avatar",
+                            raw.replace("_170.", "."),
+                            &id,
+                            uname,
+                        ));
+                    }
+                }
+                Mode::Background { id } => {
+                    let detail = app_api_get(
+                        ctx,
+                        &bearer,
+                        &format!("https://app-api.pixiv.net/v1/user/detail?user_id={id}"),
+                    )
+                    .await?;
+                    let uname = detail
+                        .pointer("/user/account")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if let Some(raw) = detail
+                        .pointer("/profile/background_image_url")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    {
+                        items.push(profile_asset_item(
+                            "background",
+                            clean_background_url(raw),
+                            &id,
+                            uname,
+                        ));
+                    }
+                }
+                Mode::Series { id } => {
+                    collect_app_illusts(
+                        ctx,
+                        &bearer,
+                        format!("https://app-api.pixiv.net/v1/illust/series?series_id={id}"),
+                        &mut items,
+                    )
+                    .await?;
+                }
                 Mode::Search { word } => {
                     let encoded =
                         url::form_urlencoded::byte_serialize(word.as_bytes()).collect::<String>();
@@ -583,13 +700,77 @@ impl Extractor for PixivExtractor {
                     )
                     .await?;
                 }
-                Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => {}
+                Mode::Unlisted { .. } | Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => {}
             }
             return Ok(Extraction { items, queue });
         }
 
         match mode {
-            Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => unreachable!(),
+            Mode::Unlisted { .. } | Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => unreachable!(),
+            Mode::Avatar { id } => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{ROOT}/ajax/user/{id}?full=1"), &[])
+                    .await?;
+                let body = data.get("body").unwrap_or(&data);
+                let uname = body.get("name").and_then(Value::as_str).unwrap_or("");
+                if let Some(raw) = body
+                    .get("imageBig")
+                    .or_else(|| body.get("image"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    items.push(profile_asset_item(
+                        "avatar",
+                        raw.replace("_170.", "."),
+                        &id,
+                        uname,
+                    ));
+                }
+            }
+            Mode::Background { id } => {
+                let data = ctx
+                    .client
+                    .get_json(&format!("{ROOT}/ajax/user/{id}?full=1"), &[])
+                    .await?;
+                let body = data.get("body").unwrap_or(&data);
+                let uname = body.get("name").and_then(Value::as_str).unwrap_or("");
+                if let Some(raw) = body
+                    .pointer("/background/url")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    items.push(profile_asset_item(
+                        "background",
+                        clean_background_url(raw),
+                        &id,
+                        uname,
+                    ));
+                }
+            }
+            Mode::Series { id } => {
+                let mut seen = HashSet::new();
+                for page in 1..=50u32 {
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{ROOT}/ajax/series/{id}?p={page}"), &[])
+                        .await?;
+                    let works = data
+                        .pointer("/body/page/series")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if works.is_empty() {
+                        break;
+                    }
+                    for w in &works {
+                        let wid = value_to_id(w.get("workId"));
+                        if !wid.is_empty() && seen.insert(wid.clone()) {
+                            queue.push(format!("{ROOT}/artworks/{wid}"));
+                        }
+                    }
+                }
+            }
             Mode::Artwork { id } => {
                 let page_url = format!("{ROOT}/artworks/{id}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
@@ -1188,5 +1369,25 @@ mod tests {
             parse_novel_mode(&Url::parse("https://www.pixiv.net/users/55/bookmarks/novels").unwrap()),
             Some(NovelMode::Bookmark { id, .. }) if id == "55"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/en/users/55/avatar").unwrap()),
+            Some(Mode::Avatar { id }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/users/55/background").unwrap()),
+            Some(Mode::Background { id }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/en/artworks/unlisted/a1b2c3").unwrap()),
+            Some(Mode::Unlisted { id }) if id == "a1b2c3"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pixiv.net/user/55/series/99").unwrap()),
+            Some(Mode::Series { id }) if id == "99"
+        ));
+        assert_eq!(
+            clean_background_url("https://i.pximg.net/c/1200x600/img-master/bg_master1200.jpg"),
+            "https://i.pximg.net/img-master/bg.jpg"
+        );
     }
 }

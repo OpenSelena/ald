@@ -15,6 +15,7 @@ enum Mode {
     Collection { id: String },
     Collections { user: String },
     Following { user: String },
+    Challenge { id: String, sorting: String },
     Search { query: String, sorting: String },
 }
 
@@ -112,6 +113,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         [user, "following"] => Some(Mode::Following {
             user: (*user).to_string(),
         }),
+        [kind, _slug, sub_kind, cid]
+            if matches!(*kind, "challenges" | "contests")
+                && matches!(*sub_kind, "categories" | "challenges")
+                && cid.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            let sorting = url
+                .query_pairs()
+                .find(|(k, _)| k == "sorting")
+                .map(|(_, v)| v.into_owned())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "popular".into());
+            Some(Mode::Challenge {
+                id: (*cid).to_string(),
+                sorting,
+            })
+        }
         _ => None,
     }
 }
@@ -418,6 +435,88 @@ impl Extractor for ArtstationExtractor {
                     queue,
                 })
             }
+            Mode::Challenge { id, sorting } => {
+                let comp_root = format!("{ROOT}/api/v2/competition");
+                let _challenge = ctx
+                    .client
+                    .get_json(&format!("{comp_root}/challenges/{id}.json"), &[])
+                    .await?;
+                let mut items = Vec::new();
+                let mut seen_urls = std::collections::HashSet::new();
+                for sub_page in 1..=100u32 {
+                    let sub_url = format!(
+                        "{comp_root}/submissions.json?page={sub_page}&per_page=50&challenge_id={id}&sort_by={sorting}"
+                    );
+                    let resp = ctx.client.get_json(&sub_url, &[]).await?;
+                    let subs = resp.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+                    if subs.is_empty() {
+                        break;
+                    }
+                    for sub in &subs {
+                        let Some(sid) = sub.get("id").and_then(Value::as_u64) else {
+                            continue;
+                        };
+                        for up_page in 1..=50u32 {
+                            let up_url = format!(
+                                "{comp_root}/submissions/{sid}/submission_updates.json?page={up_page}&per_page=50"
+                            );
+                            let up_resp = ctx.client.get_json(&up_url, &[]).await?;
+                            let updates = up_resp.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+                            if updates.is_empty() {
+                                break;
+                            }
+                            for update in &updates {
+                                let body = update.get("body").and_then(Value::as_str).unwrap_or("");
+                                let mut rest = body;
+                                while let Some(pos) = rest.find(" href=\"") {
+                                    let after = &rest[pos + " href=\"".len()..];
+                                    let Some(end) = after.find('"') else { break };
+                                    let asset_url = after[..end].to_string();
+                                    rest = &after[end..];
+                                    if !asset_url.starts_with("http") || !seen_urls.insert(asset_url.clone()) {
+                                        continue;
+                                    }
+                                    let no_query = asset_url.split('?').next().unwrap_or(&asset_url).to_string();
+                                    let stem = no_query
+                                        .rsplit('/')
+                                        .next()
+                                        .and_then(|n| n.rsplit_once('.'))
+                                        .map(|(s, _)| s.to_string())
+                                        .unwrap_or_else(|| sid.to_string());
+                                    let ext = extension_from_url(&no_query).unwrap_or_else(|| "jpg".into());
+                                    let num = items.len() + 1;
+                                    let mut fields = BTreeMap::new();
+                                    fields.insert("category".into(), "artstation".into());
+                                    fields.insert("id".into(), sid.to_string());
+                                    fields.insert("asset_id".into(), format!("{sid}_{num}"));
+                                    fields.insert("challenge_id".into(), id.clone());
+                                    fields.insert("username".into(), format!("challenge_{id}"));
+                                    fields.insert("num".into(), num.to_string());
+                                    fields.insert("filename".into(), stem);
+                                    fields.insert("extension".into(), ext);
+                                    items.push(MediaItem {
+                                        url: no_query,
+                                        fields,
+                                        referer: Some(format!("{ROOT}/")),
+                                    });
+                                }
+                            }
+                            let up_total = up_resp.get("total_count").and_then(Value::as_u64).unwrap_or(0) as usize;
+                            if updates.len() < 50 || up_total <= (up_page as usize) * 50 {
+                                break;
+                            }
+                        }
+                    }
+                    let total = resp.get("total_count").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    if subs.len() < 50 || total <= (sub_page as usize) * 50 {
+                        break;
+                    }
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
         }
     }
 
@@ -452,6 +551,10 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://artstn.co/p/xyz99").unwrap()),
             Some(Mode::Project { hash_id }) if hash_id == "xyz99"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.artstation.com/challenges/medieval/categories/123?sorting=latest").unwrap()),
+            Some(Mode::Challenge { id, sorting }) if id == "123" && sorting == "latest"
         ));
     }
 

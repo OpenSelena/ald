@@ -24,6 +24,7 @@ enum Mode {
     User { user: String, kind: &'static str },
     UserReactions { user: String, kind: &'static str, reactions: Vec<String> },
     UserCollections { user: String },
+    Generated,
     Listing { kind: &'static str, query: Vec<(String, String)> },
 }
 
@@ -124,6 +125,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["user", user, "collections"] => Some(Mode::UserCollections {
             user: (*user).to_string(),
         }),
+        ["generate"] => Some(Mode::Generated),
         ["images"] => Some(Mode::Listing { kind: "images", query }),
         ["videos"] => Some(Mode::Listing { kind: "videos", query }),
         ["posts"] => Some(Mode::Listing { kind: "posts", query }),
@@ -759,6 +761,44 @@ impl Extractor for CivitaiExtractor {
                     }
                 }
             }
+            Mode::Generated => {
+                let has_cookie = ctx
+                    .client
+                    .cookie_value(ROOT, "__Secure-civitai-token")
+                    .is_some();
+                if auth.is_none() && !has_cookie {
+                    return Err(anyhow!(
+                        "civitai generated feed requires api-key or __Secure-civitai-token cookie"
+                    ));
+                }
+                let gens = trpc_paginate(
+                    ctx,
+                    "orchestrator.queryGeneratedImages",
+                    json!({
+                        "ascending": false,
+                        "tags": ["gen"],
+                        "authed": true,
+                    }),
+                    auth,
+                )
+                .await?;
+                let mut items = Vec::new();
+                for gen in &gens {
+                    if let Some(steps) = gen.get("steps").and_then(Value::as_array) {
+                        for step in steps {
+                            if let Some(images) = step.get("images").and_then(Value::as_array) {
+                                for img in images {
+                                    push_image_item(img, "generated", img_q, vid_q, &mut items);
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                })
+            }
         }
     }
 
@@ -808,6 +848,10 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://civitai.com/user/alice/collections").unwrap()),
             Some(Mode::UserCollections { user }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.com/generate").unwrap()),
+            Some(Mode::Generated)
         ));
         assert_eq!(meilisearch_filter(31), "(nsfwLevel=1 OR nsfwLevel=2 OR nsfwLevel=4 OR nsfwLevel=8 OR nsfwLevel=16)");
     }

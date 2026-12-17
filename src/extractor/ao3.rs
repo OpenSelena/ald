@@ -363,6 +363,7 @@ mod tests {
             "https://archiveofourown.org/series/999",
             "https://archiveofourown.org/tags/Sample/works",
             "https://archiveofourown.org/users/alice/bookmarks",
+            "https://archiveofourown.org/users/alice/subscriptions",
             "https://ao3.org/works/search?work_search[query]=test",
         ] {
             assert!(Ao3Extractor.matches(&Url::parse(raw).unwrap()), "failed {raw}");
@@ -394,5 +395,9 @@ mod tests {
             ]
         );
         assert_eq!(next.as_deref(), Some("/series/99?page=2"));
+
+        let sub_html = "<dl><dt>\n<a href=\"/works/555\">My Sub</a></dt></dl>";
+        let (sub_links, _) = extract_listing_urls(sub_html, ListKind::Subscriptions);
+        assert_eq!(sub_links, vec!["https://archiveofourown.org/works/555"]);
     }
 }

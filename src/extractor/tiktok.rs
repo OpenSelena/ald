@@ -1,15 +1,23 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use regex::Regex;
-use std::collections::BTreeMap;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
+use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{between, extension_from_url, Ctx, Extraction, Extractor, MediaItem};
 
 enum Mode {
     Post { user: String, id: String },
     User { user: String },
+    Avatar { user: String },
+    Reposts { user: String },
+    Stories { user: String },
+    Likes { user: String },
+    Saved { user: String },
+    Following,
     ShortLink { url: String },
 }
 
@@ -46,6 +54,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["t", code, ..] if !code.is_empty() => Some(Mode::ShortLink {
             url: url.to_string(),
         }),
+        ["following"] => Some(Mode::Following),
         [user, kind, id]
             if (user.starts_with('@') || *user == "share")
                 && matches!(*kind, "video" | "photo") =>
@@ -58,6 +67,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 },
                 id: (*id).to_string(),
             })
+        }
+        [user, tab] if user.starts_with('@') && user.len() > 1 => {
+            let clean = user.trim_start_matches('@').to_string();
+            match *tab {
+                "posts" => Some(Mode::User { user: clean }),
+                "avatar" => Some(Mode::Avatar { user: clean }),
+                "reposts" => Some(Mode::Reposts { user: clean }),
+                "stories" => Some(Mode::Stories { user: clean }),
+                "likes" | "liked" => Some(Mode::Likes { user: clean }),
+                "saved" => Some(Mode::Saved { user: clean }),
+                _ => None,
+            }
         }
         [user] if user.starts_with('@') && user.len() > 1 => Some(Mode::User {
             user: user.trim_start_matches('@').to_string(),
@@ -85,49 +106,103 @@ fn unescape_json(value: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn parse_item_list(data: &serde_json::Value, user: &str) -> Vec<MediaItem> {
-    use serde_json::Value;
+fn json_id_string(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn best_video_urls(video: &Value) -> Vec<String> {
+    let mut ranked: Vec<(u64, String)> = Vec::new();
+    if let Some(bitrates) = video.get("bitrateInfo").and_then(Value::as_array) {
+        for entry in bitrates {
+            let Some(play_addr) = entry.get("PlayAddr") else {
+                continue;
+            };
+            let w = play_addr.get("Width").and_then(Value::as_u64).unwrap_or(0);
+            let h = play_addr.get("Height").and_then(Value::as_u64).unwrap_or(0);
+            if let Some(u) = play_addr
+                .pointer("/UrlList/0")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                ranked.push((w.saturating_mul(h), u.to_string()));
+            }
+        }
+    }
+    ranked.sort_by(|a, b| b.0.cmp(&a.0));
+    if let Some((_, top)) = ranked.into_iter().next() {
+        return vec![top];
+    }
+    if let Some(play) = video
+        .get("playAddr")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return vec![play.to_string()];
+    }
+    if let Some(dl) = video
+        .get("downloadAddr")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return vec![dl.to_string()];
+    }
+    Vec::new()
+}
+
+fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
     let mut items = Vec::new();
-    let Some(list) = data.get("items").and_then(Value::as_array) else {
+    let Some(list) = data
+        .get("itemList")
+        .or_else(|| data.get("items"))
+        .and_then(Value::as_array)
+    else {
         return items;
     };
     for item in list {
-        let id = item
-            .get("id")
-            .map(|v| v.to_string())
-            .unwrap_or_default();
+        let id = json_id_string(item.get("id"));
         if id.is_empty() {
             continue;
         }
         let author = item
             .pointer("/author/uniqueId")
             .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .unwrap_or(user)
             .to_string();
-        let created = item
-            .get("createTime")
+        let created = json_id_string(item.get("createTime"));
+        let title = item
+            .get("desc")
             .and_then(Value::as_str)
-            .or_else(|| item.get("createTime").and_then(Value::as_str))
             .unwrap_or("")
             .to_string();
-        let mut urls: Vec<String> = Vec::new();
-        if let Some(play) = item.pointer("/video/playAddr").and_then(Value::as_str) {
-            if !play.is_empty() {
-                urls.push(play.to_string());
-            }
-        }
+        let mut urls: Vec<String> = item
+            .get("video")
+            .map(best_video_urls)
+            .unwrap_or_default();
         if urls.is_empty() {
             if let Some(images) = item.pointer("/imagePost/images").and_then(Value::as_array) {
                 for image in images {
                     if let Some(url) = image
-                        .pointer("/imageURL/urlList")
-                        .and_then(Value::as_array)
-                        .and_then(|list| list.first())
+                        .pointer("/imageURL/urlList/0")
                         .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
                     {
                         urls.push(url.to_string());
                     }
                 }
+            }
+        }
+        if urls.is_empty() {
+            if let Some(audio_url) = item
+                .pointer("/music/playUrl")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                urls.push(audio_url.to_string());
             }
         }
         for (index, media_url) in urls.iter().enumerate() {
@@ -146,6 +221,9 @@ fn parse_item_list(data: &serde_json::Value, user: &str) -> Vec<MediaItem> {
             fields.insert("user".into(), author.clone());
             fields.insert("username".into(), author.clone());
             fields.insert("date".into(), created.clone());
+            if !title.is_empty() {
+                fields.insert("title".into(), title.clone());
+            }
             fields.insert("num".into(), (index + 1).to_string());
             fields.insert("filename".into(), stem);
             fields.insert(
@@ -162,48 +240,374 @@ fn parse_item_list(data: &serde_json::Value, user: &str) -> Vec<MediaItem> {
     items
 }
 
-async fn fetch_user_api(ctx: &Ctx<'_>, user: &str) -> Result<Vec<MediaItem>> {
-    let html = ctx
-        .client
-        .get_text(&format!("https://www.tiktok.com/@{user}"), &[])
-        .await?;
+fn extract_rehydration_scope(html: &str) -> Option<Value> {
+    let raw = between(
+        html,
+        r#"<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">"#,
+        "</script>",
+    );
+    let raw = if raw.is_empty() {
+        let marker = html.find(r#"id="__UNIVERSAL_DATA_FOR_REHYDRATION__""#)?;
+        let gt = html[marker..].find('>')?;
+        let after = &html[marker + gt + 1..];
+        let end = after.find("</script>")?;
+        &after[..end]
+    } else {
+        raw
+    };
+    let parsed: Value = serde_json::from_str(raw).ok()?;
+    parsed.get("__DEFAULT_SCOPE__").cloned().or(Some(parsed))
+}
+
+fn extract_user_detail(html: &str) -> Option<Value> {
+    extract_rehydration_scope(html)?
+        .pointer("/webapp.user-detail/userInfo/user")
+        .cloned()
+}
+
+fn extract_sec_uid_from_html(html: &str, user: &str) -> Option<String> {
+    if user.starts_with("MS4wLjABAAAA") && user.len() >= 32 {
+        return Some(user.to_string());
+    }
+    if let Some(sec) = extract_user_detail(html)
+        .as_ref()
+        .and_then(|u| u.get("secUid"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return Some(sec.to_string());
+    }
     static SEC_UID_RE: OnceLock<Regex> = OnceLock::new();
-    let re = SEC_UID_RE
-        .get_or_init(|| Regex::new(r#""secUid":"([^"]+)""#).unwrap());
-    let sec_uid = re
-        .captures(&html)
-        .map(|cap| cap[1].to_string())
-        .ok_or_else(|| anyhow::anyhow!("secUid not found for @{user}"))?;
+    let re = SEC_UID_RE.get_or_init(|| Regex::new(r#""secUid":"([^"]+)""#).unwrap());
+    re.captures(html).map(|cap| cap[1].to_string())
+}
+
+fn extract_author_id_from_html(html: &str, user: &str) -> Option<String> {
+    if !user.is_empty() && user.chars().all(|c| c.is_ascii_digit()) {
+        return Some(user.to_string());
+    }
+    if let Some(uid) = extract_user_detail(html)
+        .as_ref()
+        .map(|u| json_id_string(u.get("id")))
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Some(uid);
+    }
+    static AUTHOR_ID_RE: OnceLock<Regex> = OnceLock::new();
+    let re = AUTHOR_ID_RE.get_or_init(|| {
+        Regex::new(r#""(?:user"\s*:\s*\{[^}]*"id"|authorId)"\s*:\s*"([0-9]+)""#).unwrap()
+    });
+    re.captures(html).map(|cap| cap[1].to_string())
+}
+
+fn parse_avatar_from_html(html: &str, fallback_user: &str) -> Option<MediaItem> {
+    let (avatar_url, unique_id, uid) = if let Some(user_obj) = extract_user_detail(html) {
+        let url = user_obj
+            .get("avatarLarger")
+            .or_else(|| user_obj.get("avatarMedium"))
+            .or_else(|| user_obj.get("avatarThumb"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())?
+            .to_string();
+        let unique = user_obj
+            .get("uniqueId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(fallback_user)
+            .to_string();
+        let uid = json_id_string(user_obj.get("id"));
+        (url, unique, uid)
+    } else {
+        static AVATAR_RE: OnceLock<Regex> = OnceLock::new();
+        let re = AVATAR_RE.get_or_init(|| {
+            Regex::new(r#""(?:avatarLarger|avatarMedium|avatarThumb)":"([^"]+)""#).unwrap()
+        });
+        let raw = re.captures(html)?.get(1)?.as_str();
+        let url = unescape_json(raw);
+        let uid = extract_author_id_from_html(html, fallback_user).unwrap_or_default();
+        (url, fallback_user.to_string(), uid)
+    };
+    let stem = avatar_url
+        .split('?')
+        .next()
+        .unwrap_or(&avatar_url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(s, _)| s.to_string())
+        .unwrap_or_else(|| format!("{unique_id}_avatar"));
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "tiktok".into());
+    fields.insert("type".into(), "avatar".into());
+    fields.insert("user".into(), unique_id.clone());
+    fields.insert("username".into(), unique_id.clone());
+    fields.insert("title".into(), format!("@{unique_id}"));
+    fields.insert(
+        "id".into(),
+        if uid.is_empty() { stem.clone() } else { uid },
+    );
+    fields.insert("num".into(), "0".into());
+    fields.insert("filename".into(), stem);
+    fields.insert(
+        "extension".into(),
+        extension_from_url(&avatar_url).unwrap_or_else(|| "jpeg".into()),
+    );
+    Some(MediaItem {
+        url: avatar_url,
+        fields,
+        referer: Some(format!("https://www.tiktok.com/@{unique_id}")),
+    })
+}
+
+fn build_api_url(endpoint: &str, extra: &[(&str, &str)]) -> String {
+    let query = {
+        let mut ser = Serializer::new(String::new());
+        ser.append_pair("aid", "1988")
+            .append_pair("app_language", "en")
+            .append_pair("app_name", "tiktok_web")
+            .append_pair("browser_language", "en-US")
+            .append_pair("browser_name", "Mozilla")
+            .append_pair("browser_online", "true")
+            .append_pair("browser_platform", "Win32")
+            .append_pair("channel", "tiktok_web")
+            .append_pair("cookie_enabled", "true")
+            .append_pair("device_id", "7285432198765432101")
+            .append_pair("device_platform", "web_pc")
+            .append_pair("focus_state", "true")
+            .append_pair("from_page", "user")
+            .append_pair("language", "en")
+            .append_pair("os", "windows")
+            .append_pair("region", "US")
+            .append_pair("screen_height", "1080")
+            .append_pair("screen_width", "1920")
+            .append_pair("tz_name", "UTC")
+            .append_pair("webcast_language", "en");
+        for (k, v) in extra {
+            ser.append_pair(k, v);
+        }
+        ser.finish()
+    };
+    format!("https://www.tiktok.com/api/{endpoint}/?{query}")
+}
+
+#[derive(Clone, Copy)]
+enum CursorKind {
+    ItemOffset,
+    FieldCursor {
+        cursor_key: &'static str,
+        has_more_key: &'static str,
+    },
+}
+
+async fn fetch_item_list_api(
+    ctx: &Ctx<'_>,
+    endpoint: &str,
+    extra: &[(&str, &str)],
+    cursor_kind: CursorKind,
+    user: &str,
+) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
-    let mut cursor = 0u64;
-    for _page in 0..100 {
-        let endpoint = format!(
-            "https://www.tiktok.com/api/post/item_list/?aid=1988&secUid={}&count=35&cursor={cursor}&publish_video_strategy_type=2",
-            url::form_urlencoded::byte_serialize(sec_uid.as_bytes()).collect::<String>()
-        );
+    let mut seen_ids = HashSet::new();
+    let mut cursor: i64 = 0;
+    for _ in 0..100 {
+        let cursor_str = cursor.to_string();
+        let mut params = Vec::with_capacity(extra.len() + 1);
+        params.extend_from_slice(extra);
+        params.push(("cursor", cursor_str.as_str()));
+        let url = build_api_url(endpoint, &params);
         let data = ctx
             .client
-            .get_json(&endpoint, &[("Accept", "application/json")])
+            .get_json(&url, &[("Accept", "application/json")])
             .await?;
-        let mut page_items = parse_item_list(&data, user);
-        if page_items.is_empty() {
+        let raw_count = data
+            .get("itemList")
+            .or_else(|| data.get("items"))
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
+        if raw_count == 0 {
             break;
         }
-        items.append(&mut page_items);
-        let next_cursor = data.get("cursor").and_then(serde_json::Value::as_u64);
-        let has_more = data
-            .get("hasMore")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        match next_cursor {
-            Some(next) if has_more && next != cursor => cursor = next,
-            _ => break,
+        let mut added = 0usize;
+        for item in parse_item_list(&data, user) {
+            let key = (
+                item.fields.get("id").cloned().unwrap_or_default(),
+                item.fields.get("num").cloned().unwrap_or_default(),
+            );
+            if seen_ids.insert(key) {
+                added += 1;
+                items.push(item);
+            }
+        }
+        if added == 0 {
+            break;
+        }
+        match cursor_kind {
+            CursorKind::ItemOffset => {
+                let has_more = data
+                    .get("hasMore")
+                    .and_then(Value::as_bool)
+                    .or_else(|| data.get("HasMoreAfter").and_then(Value::as_bool))
+                    .unwrap_or(false);
+                if !has_more {
+                    break;
+                }
+                cursor = cursor.saturating_add(raw_count as i64);
+            }
+            CursorKind::FieldCursor {
+                cursor_key,
+                has_more_key,
+            } => {
+                let has_more = data
+                    .get(has_more_key)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let next_cursor = data
+                    .get(cursor_key)
+                    .and_then(Value::as_i64)
+                    .or_else(|| {
+                        data.get(cursor_key)
+                            .and_then(Value::as_str)
+                            .and_then(|s| s.parse::<i64>().ok())
+                    });
+                match next_cursor {
+                    Some(next) if has_more && next != cursor => cursor = next,
+                    _ => break,
+                }
+            }
         }
         if items.len() >= 10_000 {
             break;
         }
     }
     Ok(items)
+}
+
+async fn fetch_sec_uid(ctx: &Ctx<'_>, user: &str) -> Result<String> {
+    if user.starts_with("MS4wLjABAAAA") && user.len() >= 32 {
+        return Ok(user.to_string());
+    }
+    let html = ctx
+        .client
+        .get_text(&format!("https://www.tiktok.com/@{user}"), &[])
+        .await?;
+    extract_sec_uid_from_html(&html, user)
+        .ok_or_else(|| anyhow::anyhow!("secUid not found for @{user}"))
+}
+
+async fn fetch_author_id(ctx: &Ctx<'_>, user: &str) -> Result<String> {
+    if !user.is_empty() && user.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(user.to_string());
+    }
+    let html = ctx
+        .client
+        .get_text(&format!("https://www.tiktok.com/@{user}"), &[])
+        .await?;
+    extract_author_id_from_html(&html, user)
+        .ok_or_else(|| anyhow::anyhow!("authorId not found for @{user}"))
+}
+
+fn parse_batch_stories(data: &Value) -> Vec<MediaItem> {
+    let mut items = Vec::new();
+    let Some(lists) = data.get("batchStoryItemLists").and_then(Value::as_array) else {
+        return items;
+    };
+    for user_stories in lists {
+        items.extend(parse_item_list(user_stories, ""));
+    }
+    items
+}
+
+async fn fetch_following_stories(ctx: &Ctx<'_>) -> Result<Vec<MediaItem>> {
+    let current_uid = match ctx.client.get_text("https://www.tiktok.com/", &[]).await {
+        Ok(home_html) => extract_rehydration_scope(&home_html)
+            .and_then(|s| s.pointer("/webapp.app-context/user/uid").cloned())
+            .map(|v| json_id_string(Some(&v)))
+            .unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    let mut author_ids = Vec::new();
+    let mut seen_uids = HashSet::new();
+    let mut cursor = 0usize;
+    for _ in 0..100 {
+        let cursor_str = cursor.to_string();
+        let url = build_api_url(
+            "story/user_list",
+            &[
+                ("storyFeedScene", "3"),
+                ("count", "15"),
+                ("cursor", &cursor_str),
+            ],
+        );
+        let data = ctx
+            .client
+            .get_json(&url, &[("Accept", "application/json")])
+            .await?;
+        let Some(users) = data.get("storyUsers").and_then(Value::as_array) else {
+            break;
+        };
+        if users.is_empty() {
+            break;
+        }
+        for entry in users {
+            let uid = json_id_string(entry.pointer("/user/id"));
+            if !uid.is_empty() && uid != current_uid && seen_uids.insert(uid.clone()) {
+                author_ids.push(uid);
+            }
+        }
+        let has_more = data
+            .get("hasMore")
+            .and_then(Value::as_bool)
+            .or_else(|| data.get("HasMoreAfter").and_then(Value::as_bool))
+            .unwrap_or(false);
+        if !has_more {
+            break;
+        }
+        cursor += users.len();
+    }
+
+    let mut items = Vec::new();
+    let mut seen_items = HashSet::new();
+    for chunk in author_ids.chunks(10) {
+        let joined = chunk.join(",");
+        let url = build_api_url(
+            "story/batch/item_list",
+            &[("authorIds", &joined), ("storyCallScene", "2")],
+        );
+        let data = ctx
+            .client
+            .get_json(&url, &[("Accept", "application/json")])
+            .await?;
+        for item in parse_batch_stories(&data) {
+            let key = (
+                item.fields.get("id").cloned().unwrap_or_default(),
+                item.fields.get("num").cloned().unwrap_or_default(),
+            );
+            if seen_items.insert(key) {
+                items.push(item);
+            }
+        }
+    }
+    Ok(items)
+}
+
+async fn fetch_user_api(ctx: &Ctx<'_>, user: &str) -> Result<Vec<MediaItem>> {
+    let sec_uid = fetch_sec_uid(ctx, user).await?;
+    fetch_item_list_api(
+        ctx,
+        "post/item_list",
+        &[
+            ("secUid", &sec_uid),
+            ("count", "35"),
+            ("publish_video_strategy_type", "2"),
+        ],
+        CursorKind::FieldCursor {
+            cursor_key: "cursor",
+            has_more_key: "hasMore",
+        },
+        user,
+    )
+    .await
 }
 
 fn extract_media(html: &str) -> Vec<String> {
@@ -267,6 +671,112 @@ impl Extractor for TiktokExtractor {
                 return Ok(Extraction {
                     items: Vec::new(),
                     queue: vec![clean],
+                });
+            }
+            Mode::Avatar { user } => {
+                let html = ctx
+                    .client
+                    .get_text(&format!("https://www.tiktok.com/@{user}"), &[])
+                    .await?;
+                let items = parse_avatar_from_html(&html, user).into_iter().collect();
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Reposts { user } => {
+                let sec_uid = fetch_sec_uid(ctx, user).await?;
+                let items = fetch_item_list_api(
+                    ctx,
+                    "repost/item_list",
+                    &[
+                        ("secUid", &sec_uid),
+                        ("post_item_list_request_type", "0"),
+                        ("needPinnedItemIds", "false"),
+                        ("count", "15"),
+                    ],
+                    CursorKind::ItemOffset,
+                    user,
+                )
+                .await?;
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Likes { user } => {
+                let sec_uid = fetch_sec_uid(ctx, user).await?;
+                let items = fetch_item_list_api(
+                    ctx,
+                    "favorite/item_list",
+                    &[
+                        ("secUid", &sec_uid),
+                        ("post_item_list_request_type", "0"),
+                        ("needPinnedItemIds", "false"),
+                        ("count", "15"),
+                    ],
+                    CursorKind::FieldCursor {
+                        cursor_key: "cursor",
+                        has_more_key: "hasMore",
+                    },
+                    user,
+                )
+                .await?;
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Saved { user } => {
+                let sec_uid = fetch_sec_uid(ctx, user).await?;
+                let items = fetch_item_list_api(
+                    ctx,
+                    "user/collect/item_list",
+                    &[
+                        ("secUid", &sec_uid),
+                        ("post_item_list_request_type", "0"),
+                        ("needPinnedItemIds", "false"),
+                        ("count", "15"),
+                    ],
+                    CursorKind::FieldCursor {
+                        cursor_key: "cursor",
+                        has_more_key: "hasMore",
+                    },
+                    user,
+                )
+                .await?;
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Stories { user } => {
+                let author_id = fetch_author_id(ctx, user).await?;
+                let items = fetch_item_list_api(
+                    ctx,
+                    "story/item_list",
+                    &[
+                        ("authorId", &author_id),
+                        ("loadBackward", "false"),
+                        ("count", "5"),
+                    ],
+                    CursorKind::FieldCursor {
+                        cursor_key: "MaxCursor",
+                        has_more_key: "HasMoreAfter",
+                    },
+                    user,
+                )
+                .await?;
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
+            }
+            Mode::Following => {
+                let items = fetch_following_stories(ctx).await?;
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
                 });
             }
             Mode::User { user } => (user.clone(), String::new()),
@@ -352,6 +862,38 @@ mod tests {
             Some(Mode::User { .. })
         ));
         assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/posts").unwrap()),
+            Some(Mode::User { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/avatar").unwrap()),
+            Some(Mode::Avatar { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/reposts").unwrap()),
+            Some(Mode::Reposts { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/stories").unwrap()),
+            Some(Mode::Stories { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/likes").unwrap()),
+            Some(Mode::Likes { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/liked").unwrap()),
+            Some(Mode::Likes { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/@alice/saved").unwrap()),
+            Some(Mode::Saved { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.tiktok.com/following").unwrap()),
+            Some(Mode::Following)
+        ));
+        assert!(matches!(
             parse_mode(&Url::parse("https://vm.tiktok.com/ZMe12345").unwrap()),
             Some(Mode::ShortLink { .. })
         ));
@@ -391,8 +933,50 @@ mod tests {
         });
         let items = parse_item_list(&data, "alice");
         assert_eq!(items.len(), 2);
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("111"));
         assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("mp4"));
         assert_eq!(items[1].fields.get("extension").map(String::as_str), Some("webp"));
         assert_eq!(items[1].fields.get("user").map(String::as_str), Some("alice"));
+    }
+
+    #[test]
+    fn parses_rehydration_avatar_and_sec_uid() {
+        let html = r#"<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{"__DEFAULT_SCOPE__":{"webapp.user-detail":{"userInfo":{"user":{"id":"998877","uniqueId":"alice","secUid":"MS4wLjABAAAAabcdefghijklmnopqrstuvwxyz1234567890","avatarLarger":"https://p16.example.com/av.jpeg"}}}}}</script></html>"#;
+        assert_eq!(
+            extract_sec_uid_from_html(html, "alice").as_deref(),
+            Some("MS4wLjABAAAAabcdefghijklmnopqrstuvwxyz1234567890")
+        );
+        assert_eq!(
+            extract_author_id_from_html(html, "alice").as_deref(),
+            Some("998877")
+        );
+        let av = parse_avatar_from_html(html, "alice").unwrap();
+        assert_eq!(av.url, "https://p16.example.com/av.jpeg");
+        assert_eq!(av.fields.get("type").map(String::as_str), Some("avatar"));
+        assert_eq!(av.fields.get("id").map(String::as_str), Some("998877"));
+    }
+
+    #[test]
+    fn parses_batch_story_item_lists() {
+        let data = serde_json::json!({
+            "batchStoryItemLists": [{
+                "itemList": [{
+                    "id": "555",
+                    "createTime": 1700000002,
+                    "author": {"uniqueId": "carol"},
+                    "video": {
+                        "playAddr": "https://v16.example.com/low.mp4",
+                        "bitrateInfo": [
+                            {"PlayAddr": {"Width": 540, "Height": 960, "UrlList": ["https://v16.example.com/sd.mp4"]}},
+                            {"PlayAddr": {"Width": 1080, "Height": 1920, "UrlList": ["https://v16.example.com/hd.mp4"]}}
+                        ]
+                    }
+                }]
+            }]
+        });
+        let items = parse_batch_stories(&data);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://v16.example.com/hd.mp4");
+        assert_eq!(items[0].fields.get("user").map(String::as_str), Some("carol"));
     }
 }

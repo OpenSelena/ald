@@ -22,6 +22,11 @@ const INSTANCES: &[Instance] = &[
 
 enum Mode {
     UserNotes { username: String },
+    Info { username: String },
+    Avatar { username: String },
+    Background { username: String },
+    Following { username: String },
+    Favorite,
     Note { id: String },
 }
 
@@ -51,6 +56,19 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         [user, "notes"] if user.starts_with('@') => Some(Mode::UserNotes {
             username: user[1..].to_string(),
         }),
+        [user, "info"] if user.starts_with('@') => Some(Mode::Info {
+            username: user[1..].to_string(),
+        }),
+        [user, "avatar"] if user.starts_with('@') => Some(Mode::Avatar {
+            username: user[1..].to_string(),
+        }),
+        [user, "banner" | "background"] if user.starts_with('@') => Some(Mode::Background {
+            username: user[1..].to_string(),
+        }),
+        [user, "following"] if user.starts_with('@') => Some(Mode::Following {
+            username: user[1..].to_string(),
+        }),
+        ["my", "favorites"] | ["api", "i", "favorites"] => Some(Mode::Favorite),
         ["notes", id] => Some(Mode::Note { id: (*id).to_string() }),
         _ => None,
     }
@@ -145,6 +163,50 @@ fn note_items(
     items
 }
 
+async fn users_show(ctx: &Ctx<'_>, inst: &Instance, username: &str) -> Result<Value> {
+    let (uname, host) = match username.split_once('@') {
+        Some((u, h)) if !h.is_empty() => (u, Value::String(h.to_string())),
+        _ => (username, Value::Null),
+    };
+    ctx.client
+        .post_json(
+            &format!("{}/api/users/show", inst.root),
+            &json!({ "username": uname, "host": host }),
+            &[],
+        )
+        .await
+}
+
+fn user_asset_item(kind: &str, inst: &Instance, user: &Value, img_url: &str, username: &str) -> MediaItem {
+    let stem = img_url
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(s, _)| s.to_string())
+        .unwrap_or_else(|| kind.to_string());
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), inst.category.to_string());
+    fields.insert("id".into(), format!("{username}_{kind}"));
+    fields.insert("username".into(), username.to_string());
+    fields.insert("user".into(), username.to_string());
+    fields.insert(
+        "host".into(),
+        user.get("host").and_then(Value::as_str).unwrap_or("").to_string(),
+    );
+    fields.insert("filename".into(), kind.to_string());
+    fields.insert(
+        "extension".into(),
+        extension_from_url(img_url).unwrap_or_else(|| "jpg".into()),
+    );
+    fields.insert("num".into(), "1".into());
+    let _ = stem;
+    MediaItem {
+        url: img_url.to_string(),
+        fields,
+        referer: Some(format!("{}/@{username}", inst.root)),
+    }
+}
+
 #[async_trait]
 impl Extractor for MisskeyExtractor {
     fn name(&self) -> &'static str {
@@ -163,6 +225,7 @@ impl Extractor for MisskeyExtractor {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey URL"))?;
         let mut items = Vec::new();
+        let mut queue = Vec::new();
 
         match mode {
             Mode::Note { id } => {
@@ -176,15 +239,100 @@ impl Extractor for MisskeyExtractor {
                     .await?;
                 items.extend(note_items(&data, &inst, ""));
             }
+            Mode::Info { username } => {
+                let _ = users_show(ctx, &inst, &username).await?;
+            }
+            Mode::Avatar { username } => {
+                let user = users_show(ctx, &inst, &username).await?;
+                if let Some(u) = user.get("avatarUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    items.push(user_asset_item("avatar", &inst, &user, u, &username));
+                }
+            }
+            Mode::Background { username } => {
+                let user = users_show(ctx, &inst, &username).await?;
+                if let Some(u) = user.get("bannerUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    items.push(user_asset_item("background", &inst, &user, u, &username));
+                }
+            }
+            Mode::Following { username } => {
+                let user = users_show(ctx, &inst, &username).await?;
+                let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
+                if !user_id.is_empty() {
+                    let mut until_id: Option<String> = None;
+                    loop {
+                        let mut body = json!({ "userId": user_id, "limit": 100 });
+                        if let Some(until) = &until_id {
+                            body["untilId"] = Value::String(until.clone());
+                        }
+                        let resp = ctx
+                            .client
+                            .post_json(&format!("{}/api/users/following", inst.root), &body, &[])
+                            .await?;
+                        let list = match resp {
+                            Value::Array(list) => list,
+                            _ => Vec::new(),
+                        };
+                        if list.is_empty() {
+                            break;
+                        }
+                        let count = list.len();
+                        for entry in &list {
+                            if let Some(followee) = entry.get("followee") {
+                                if let Some(uname) = followee.get("username").and_then(Value::as_str) {
+                                    let target = match followee.get("host").and_then(Value::as_str) {
+                                        Some(h) if !h.is_empty() => format!("{}/@{uname}@{h}", inst.root),
+                                        _ => format!("{}/@{uname}", inst.root),
+                                    };
+                                    if !queue.contains(&target) {
+                                        queue.push(target);
+                                    }
+                                }
+                            }
+                        }
+                        until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                        if count < 100 || until_id.is_none() {
+                            break;
+                        }
+                    }
+                }
+            }
+            Mode::Favorite => {
+                let token = ctx
+                    .config
+                    .extractor_value("misskey", "access-token")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| anyhow::anyhow!("misskey favorites require access-token"))?;
+                let mut until_id: Option<String> = None;
+                loop {
+                    let mut body = json!({ "i": token, "limit": 100 });
+                    if let Some(until) = &until_id {
+                        body["untilId"] = Value::String(until.clone());
+                    }
+                    let notes = ctx
+                        .client
+                        .post_json(&format!("{}/api/i/favorites", inst.root), &body, &[])
+                        .await?;
+                    let list = match notes {
+                        Value::Array(list) => list,
+                        _ => Vec::new(),
+                    };
+                    if list.is_empty() {
+                        break;
+                    }
+                    let count = list.len();
+                    for note in &list {
+                        let target_note = note.get("note").unwrap_or(note);
+                        items.extend(note_items(target_note, &inst, "favorites"));
+                    }
+                    until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                    if count < 100 || until_id.is_none() {
+                        break;
+                    }
+                }
+            }
             Mode::UserNotes { username } => {
-                let user = ctx
-                    .client
-                    .post_json(
-                        &format!("{}/api/users/show", inst.root),
-                        &json!({"username": username}),
-                        &[],
-                    )
-                    .await?;
+                let user = users_show(ctx, &inst, &username).await?;
                 let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
                 if user_id.is_empty() {
                     return Ok(Extraction::default());
@@ -217,7 +365,7 @@ impl Extractor for MisskeyExtractor {
                 }
             }
         }
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(Extraction { items, queue })
     }
 
     fn directory_format(&self) -> &'static str {
@@ -251,6 +399,26 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://sushi.ski/notes/abc123").unwrap()),
             Some(Mode::Note { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://misskey.io/@alice/info").unwrap()),
+            Some(Mode::Info { username }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://misskey.io/@alice/avatar").unwrap()),
+            Some(Mode::Avatar { username }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://misskey.io/@alice/banner").unwrap()),
+            Some(Mode::Background { username }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://misskey.io/@alice/following").unwrap()),
+            Some(Mode::Following { username }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://misskey.io/my/favorites").unwrap()),
+            Some(Mode::Favorite)
         ));
         assert!(parse_mode(&Url::parse("https://example.org/@alice").unwrap()).is_none());
     }
