@@ -23,9 +23,14 @@ pub struct HttpOptions {
     pub browser_cookies: Option<String>,
     pub retries: u32,
     pub proxy: Option<String>,
+    pub proxy_env: bool,
     pub xff: Option<String>,
     pub timeout_secs: f64,
     pub verify_tls: bool,
+    pub tls12: bool,
+    pub truststore: Option<PathBuf>,
+    pub default_headers: Vec<(String, String)>,
+    pub retry_codes: Vec<u16>,
     pub ip_family: Option<IpFamily>,
     pub sleep_request_ms: Option<(u64, u64)>,
     pub sleep_retries: Option<RetrySleepMode>,
@@ -42,9 +47,14 @@ impl Default for HttpOptions {
             browser_cookies: None,
             retries: 3,
             proxy: None,
+            proxy_env: true,
             xff: None,
             timeout_secs: 30.0,
             verify_tls: true,
+            tls12: false,
+            truststore: None,
+            default_headers: Vec::new(),
+            retry_codes: Vec::new(),
             ip_family: None,
             sleep_request_ms: None,
             sleep_retries: None,
@@ -62,9 +72,14 @@ pub struct Client {
     pub user_agent: String,
     pub retries: u32,
     proxy: Option<String>,
+    proxy_env: bool,
     xff_ip: Option<String>,
     timeout_secs: f64,
     verify_tls: bool,
+    tls12: bool,
+    truststore: Option<PathBuf>,
+    default_headers: Vec<(String, String)>,
+    retry_codes: Vec<u16>,
     ip_family: Option<IpFamily>,
     sleep_request_ms: Option<(u64, u64)>,
     sleep_retries: Option<RetrySleepMode>,
@@ -151,9 +166,13 @@ impl Client {
             jar: jar.clone(),
             follow_redirects: true,
             proxy: opts.proxy.as_deref(),
+            proxy_env: opts.proxy_env,
             xff_ip: xff_ip.as_deref(),
+            default_headers: &opts.default_headers,
             timeout_secs,
             verify_tls: opts.verify_tls,
+            tls12: opts.tls12,
+            truststore: opts.truststore.as_deref(),
             ip_family: opts.ip_family,
         })?;
         Ok(Self {
@@ -163,9 +182,14 @@ impl Client {
             user_agent: ua,
             retries: opts.retries,
             proxy: opts.proxy,
+            proxy_env: opts.proxy_env,
             xff_ip,
             timeout_secs,
             verify_tls: opts.verify_tls,
+            tls12: opts.tls12,
+            truststore: opts.truststore,
+            default_headers: opts.default_headers,
+            retry_codes: opts.retry_codes,
             ip_family: opts.ip_family,
             sleep_request_ms: opts.sleep_request_ms,
             sleep_retries: opts.sleep_retries,
@@ -180,15 +204,47 @@ impl Client {
         &self.http
     }
 
+    pub fn verify_tls_enabled(&self) -> bool {
+        self.verify_tls
+    }
+
+    pub fn retry_codes(&self) -> &[u16] {
+        &self.retry_codes
+    }
+
+    pub fn client_with_verify(&self, verify_tls: bool) -> Result<reqwest::Client> {
+        if verify_tls == self.verify_tls {
+            return Ok(self.http.clone());
+        }
+        build_reqwest_client(ClientBuildConfig {
+            ua: &self.user_agent,
+            jar: self.jar.clone(),
+            follow_redirects: true,
+            proxy: self.proxy.as_deref(),
+            proxy_env: self.proxy_env,
+            xff_ip: self.xff_ip.as_deref(),
+            default_headers: &self.default_headers,
+            timeout_secs: self.timeout_secs,
+            verify_tls,
+            tls12: self.tls12,
+            truststore: self.truststore.as_deref(),
+            ip_family: self.ip_family,
+        })
+    }
+
     fn no_redirect_client(&self) -> Result<reqwest::Client> {
         build_reqwest_client(ClientBuildConfig {
             ua: &self.user_agent,
             jar: self.jar.clone(),
             follow_redirects: false,
             proxy: self.proxy.as_deref(),
+            proxy_env: self.proxy_env,
             xff_ip: self.xff_ip.as_deref(),
+            default_headers: &self.default_headers,
             timeout_secs: self.timeout_secs,
             verify_tls: self.verify_tls,
+            tls12: self.tls12,
+            truststore: self.truststore.as_deref(),
             ip_family: self.ip_family,
         })
     }
@@ -243,13 +299,7 @@ impl Client {
         }
     }
 
-    /// Export loaded and captured cookies in Netscape `cookies.txt` format.
-    pub fn export_netscape_cookies(&self, path: &Path) -> Result<usize> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
-        }
+    pub fn export_netscape_cookies_string(&self) -> (String, usize) {
         let list = self
             .tracked_cookies
             .lock()
@@ -271,6 +321,17 @@ impl Client {
             ));
             count += 1;
         }
+        (out, count)
+    }
+
+    /// Export loaded and captured cookies in Netscape `cookies.txt` format.
+    pub fn export_netscape_cookies(&self, path: &Path) -> Result<usize> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let (out, count) = self.export_netscape_cookies_string();
         let mut file = std::fs::File::create(path)
             .with_context(|| format!("failed to write cookies file {}", path.display()))?;
         file.write_all(out.as_bytes())?;
@@ -693,9 +754,13 @@ struct ClientBuildConfig<'a> {
     jar: Arc<Jar>,
     follow_redirects: bool,
     proxy: Option<&'a str>,
+    proxy_env: bool,
     xff_ip: Option<&'a str>,
+    default_headers: &'a [(String, String)],
     timeout_secs: f64,
     verify_tls: bool,
+    tls12: bool,
+    truststore: Option<&'a Path>,
     ip_family: Option<IpFamily>,
 }
 
@@ -705,18 +770,40 @@ fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
         .cookie_provider(cfg.jar)
         .connect_timeout(Duration::from_secs_f64(cfg.timeout_secs))
         .read_timeout(Duration::from_secs_f64(cfg.timeout_secs.max(5.0)));
-    if let Some(ip) = cfg.xff_ip {
-        let mut default_headers = reqwest::header::HeaderMap::new();
-        if let Ok(val) = reqwest::header::HeaderValue::from_str(ip) {
-            default_headers.insert("X-Forwarded-For", val);
-            builder = builder.default_headers(default_headers);
+    let mut header_map = reqwest::header::HeaderMap::new();
+    for (name, value) in cfg.default_headers {
+        if let (Ok(k), Ok(v)) = (
+            reqwest::header::HeaderName::from_bytes(name.as_bytes()),
+            reqwest::header::HeaderValue::from_str(value),
+        ) {
+            header_map.insert(k, v);
         }
+    }
+    if let Some(ip) = cfg.xff_ip {
+        if let Ok(val) = reqwest::header::HeaderValue::from_str(ip) {
+            header_map.insert("X-Forwarded-For", val);
+        }
+    }
+    if !header_map.is_empty() {
+        builder = builder.default_headers(header_map);
     }
     if !cfg.follow_redirects {
         builder = builder.redirect(reqwest::redirect::Policy::none());
     }
     if !cfg.verify_tls {
         builder = builder.danger_accept_invalid_certs(true);
+    }
+    if cfg.tls12 {
+        builder = builder
+            .min_tls_version(reqwest::tls::Version::TLS_1_2)
+            .max_tls_version(reqwest::tls::Version::TLS_1_2);
+    }
+    if let Some(ca_path) = cfg.truststore {
+        let pem = std::fs::read(ca_path)
+            .with_context(|| format!("failed to read truststore {}", ca_path.display()))?;
+        let cert = reqwest::Certificate::from_pem(&pem)
+            .with_context(|| format!("invalid PEM truststore {}", ca_path.display()))?;
+        builder = builder.add_root_certificate(cert);
     }
     if let Some(proxy_url) = cfg.proxy.filter(|p| !p.is_empty()) {
         let normalized = if proxy_url.contains("://") {
@@ -728,6 +815,8 @@ fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
             reqwest::Proxy::all(&normalized)
                 .with_context(|| format!("invalid proxy URL: {proxy_url}"))?,
         );
+    } else if !cfg.proxy_env {
+        builder = builder.no_proxy();
     }
     match cfg.ip_family {
         Some(IpFamily::V4) => {

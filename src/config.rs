@@ -19,9 +19,15 @@ pub struct RuntimeConfig {
     pub xff: Option<String>,
     pub timeout_secs: f64,
     pub verify_tls: bool,
+    pub proxy_env: bool,
+    pub tls12: bool,
+    pub truststore: Option<PathBuf>,
+    pub default_headers: Vec<(String, String)>,
+    pub retry_codes: Vec<u16>,
     pub ip_family: Option<IpFamily>,
     pub cookie_file: Option<PathBuf>,
     pub cookies_export: Option<PathBuf>,
+    pub cookies_select: Option<String>,
     pub browser_cookies: Option<String>,
     pub archive_path: Option<PathBuf>,
     pub jobs: usize,
@@ -44,6 +50,29 @@ pub struct RuntimeConfig {
     pub chapter_filter: Option<String>,
     pub date_before: Option<String>,
     pub date_after: Option<String>,
+    pub date_format: Option<String>,
+    pub init_expr: Option<String>,
+    pub keywords_eval: bool,
+    pub parent_directory: bool,
+    pub parent_metadata: Option<String>,
+    pub parent_skip: bool,
+    pub parent_session: bool,
+    pub category_transfer: bool,
+    pub follow: bool,
+    pub metadata_extractor: Option<String>,
+    pub metadata_http: Option<String>,
+    pub metadata_path: Option<String>,
+    pub metadata_url: Option<String>,
+    pub metadata_version: Option<String>,
+    pub adjust_extensions: bool,
+    pub validate_html: bool,
+    pub consume_content: bool,
+    pub progress: Option<u64>,
+    pub ytdl_module: Option<String>,
+    pub ytdl_outtmpl: Option<String>,
+    pub ytdl_forward_cookies: bool,
+    pub ytdl_verify: bool,
+    pub ytdl_progress: bool,
     pub blacklist: Option<String>,
     pub whitelist: Option<String>,
     pub tags_blacklist: Option<String>,
@@ -235,14 +264,113 @@ impl RuntimeConfig {
             parse_source_address(src_addr)?
         };
 
+        let cookies_select = str_at(&file, &["extractor", "base", "cookies-select"])
+            .or_else(|| str_at(&file, &["cookies-select"]))
+            .map(str::to_string);
         let cookie_file = args
             .cookies
             .clone()
-            .or_else(|| str_at(&file, &["cookies"]).map(PathBuf::from));
+            .or_else(|| select_cookie_file(&file, cookies_select.as_deref()));
         let cookies_export = args
             .cookies_export
             .clone()
             .or_else(|| str_at(&file, &["cookies-update"]).map(PathBuf::from));
+        let proxy_env = file
+            .pointer("/downloader/http/proxy-env")
+            .or_else(|| file.pointer("/extractor/base/proxy-env"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let tls12 = file
+            .pointer("/downloader/http/tls12")
+            .or_else(|| file.pointer("/extractor/base/tls12"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let truststore = str_at(&file, &["downloader", "http", "truststore"])
+            .or_else(|| str_at(&file, &["extractor", "base", "truststore"]))
+            .map(PathBuf::from);
+        let default_headers = collect_header_pairs(file.pointer("/extractor/base/headers"))
+            .into_iter()
+            .chain(collect_header_pairs(file.pointer("/downloader/http/headers")))
+            .collect();
+        let retry_codes = parse_u16_list(
+            file.pointer("/downloader/http/retry-codes")
+                .or_else(|| file.pointer("/extractor/base/retry-codes")),
+        );
+        let date_format = str_at(&file, &["extractor", "base", "date-format"]).map(str::to_string);
+        let init_expr = str_at(&file, &["extractor", "base", "init"]).map(str::to_string);
+        let keywords_eval = file
+            .pointer("/extractor/base/keywords-eval")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let parent_directory = file
+            .pointer("/extractor/base/parent-directory")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let parent_metadata = match file.pointer("/extractor/base/parent-metadata") {
+            Some(Value::Bool(true)) => Some(String::new()),
+            Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        };
+        let parent_skip = file
+            .pointer("/extractor/base/parent-skip")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let parent_session = file
+            .pointer("/extractor/base/parent-session")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let category_transfer = file
+            .pointer("/extractor/base/category-transfer")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let follow = file
+            .pointer("/extractor/base/follow")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let metadata_extractor =
+            str_at(&file, &["extractor", "base", "metadata-extractor"]).map(str::to_string);
+        let metadata_http = str_at(&file, &["downloader", "http", "http-metadata"])
+            .or_else(|| str_at(&file, &["extractor", "base", "metadata-http"]))
+            .map(str::to_string);
+        let metadata_path =
+            str_at(&file, &["extractor", "base", "metadata-path"]).map(str::to_string);
+        let metadata_url =
+            str_at(&file, &["extractor", "base", "metadata-url"]).map(str::to_string);
+        let metadata_version =
+            str_at(&file, &["extractor", "base", "metadata-version"]).map(str::to_string);
+        let adjust_extensions = file
+            .pointer("/downloader/http/adjust-extensions")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let validate_html = file
+            .pointer("/downloader/http/validate-html")
+            .or_else(|| file.pointer("/downloader/http/validate"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let consume_content = file
+            .pointer("/downloader/http/consume-content")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let progress = file
+            .pointer("/downloader/http/progress")
+            .and_then(Value::as_u64);
+        let ytdl_module = str_at(&file, &["downloader", "ytdl", "module"])
+            .or_else(|| str_at(&file, &["extractor", "ytdl", "module"]))
+            .map(str::to_string);
+        let ytdl_outtmpl =
+            str_at(&file, &["downloader", "ytdl", "outtmpl"]).map(str::to_string);
+        let ytdl_forward_cookies = file
+            .pointer("/downloader/ytdl/forward-cookies")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let ytdl_verify = file
+            .pointer("/downloader/ytdl/verify")
+            .and_then(Value::as_bool)
+            .unwrap_or(verify_tls);
+        let ytdl_progress = file
+            .pointer("/downloader/ytdl/progress")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         let browser_cookies = match &args.cookies_from_browser {
             Some(Some(value)) => Some(value.clone()),
             Some(None) => Some("auto".to_string()),
@@ -375,9 +503,15 @@ impl RuntimeConfig {
             xff,
             timeout_secs,
             verify_tls,
+            proxy_env,
+            tls12,
+            truststore,
+            default_headers,
+            retry_codes,
             ip_family,
             cookie_file,
             cookies_export,
+            cookies_select,
             browser_cookies,
             archive_path: args.archive.clone(),
             jobs,
@@ -424,6 +558,29 @@ impl RuntimeConfig {
                 .date_after
                 .clone()
                 .or_else(|| str_at(&file, &["extractor", "base", "date-after"]).map(str::to_string)),
+            date_format,
+            init_expr,
+            keywords_eval,
+            parent_directory,
+            parent_metadata,
+            parent_skip,
+            parent_session,
+            category_transfer,
+            follow,
+            metadata_extractor,
+            metadata_http,
+            metadata_path,
+            metadata_url,
+            metadata_version,
+            adjust_extensions,
+            validate_html,
+            consume_content,
+            progress,
+            ytdl_module,
+            ytdl_outtmpl,
+            ytdl_forward_cookies,
+            ytdl_verify,
+            ytdl_progress,
             blacklist: args
                 .blacklist
                 .clone()
@@ -435,11 +592,13 @@ impl RuntimeConfig {
             tags_blacklist: args
                 .tags_blacklist
                 .clone()
-                .or_else(|| str_at(&file, &["extractor", "base", "tags-blacklist"]).map(str::to_string)),
+                .or_else(|| str_at(&file, &["extractor", "base", "tags-blacklist"]).map(str::to_string))
+                .or_else(|| str_at(&file, &["extractor", "base", "blacklist-tags"]).map(str::to_string)),
             tags_whitelist: args
                 .tags_whitelist
                 .clone()
-                .or_else(|| str_at(&file, &["extractor", "base", "tags-whitelist"]).map(str::to_string)),
+                .or_else(|| str_at(&file, &["extractor", "base", "tags-whitelist"]).map(str::to_string))
+                .or_else(|| str_at(&file, &["extractor", "base", "whitelist-tags"]).map(str::to_string)),
             abort_after: args.abort,
             terminate_after: args.terminate,
             sanitizer,
@@ -518,6 +677,107 @@ impl RuntimeConfig {
             .get(&host.to_ascii_lowercase())
             .or_else(|| self.netrc_entries.get("default"))
             .map(|(u, p)| (u.as_str(), p.as_str()))
+    }
+
+    pub fn extractor_bool(&self, category: &str, key: &str, default: bool) -> bool {
+        self.extractor_value(category, key)
+            .and_then(Value::as_bool)
+            .unwrap_or(default)
+    }
+
+    pub fn extractor_verify_tls(&self, category: &str) -> Option<bool> {
+        self.extractor_value(category, "verify").and_then(Value::as_bool)
+    }
+
+    pub fn extractor_referer(&self, category: &str) -> Option<String> {
+        self.extractor_value(category, "referer")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
+    pub fn extractor_headers(&self, category: &str) -> Vec<(String, String)> {
+        collect_header_pairs(self.extractor_value(category, "headers"))
+    }
+
+    pub fn extractor_retry_codes(&self, category: &str) -> Vec<u16> {
+        parse_u16_list(self.extractor_value(category, "retry-codes"))
+    }
+
+    pub fn extractor_keywords(&self, category: &str) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for key in ["keywords-global", "keywords"] {
+            if let Some(map) = self.file.pointer("/extractor/base").and_then(|v| v.get(key)).and_then(Value::as_object) {
+                for (k, v) in map {
+                    out.insert(k.clone(), json_scalar_string(v));
+                }
+            }
+            if let Some(map) = self.extractor_value(category, key).and_then(Value::as_object) {
+                for (k, v) in map {
+                    out.insert(k.clone(), json_scalar_string(v));
+                }
+            }
+        }
+        out
+    }
+}
+
+fn json_scalar_string(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn collect_header_pairs(val: Option<&Value>) -> Vec<(String, String)> {
+    let Some(obj) = val.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    obj.iter()
+        .map(|(k, v)| (k.clone(), json_scalar_string(v)))
+        .collect()
+}
+
+fn parse_u16_list(val: Option<&Value>) -> Vec<u16> {
+    let Some(arr) = val.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()))
+        .collect()
+}
+
+fn select_cookie_file(file: &Value, select_mode: Option<&str>) -> Option<PathBuf> {
+    let val = file
+        .pointer("/extractor/base/cookies")
+        .or_else(|| file.get("cookies"))?;
+    match val {
+        Value::String(s) if !s.is_empty() => Some(PathBuf::from(s)),
+        Value::Array(arr) if !arr.is_empty() => {
+            let candidates: Vec<&str> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if candidates.is_empty() {
+                return None;
+            }
+            let idx = match select_mode {
+                Some("random") | Some("rotate") => {
+                    let nanos = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.subsec_nanos() as usize)
+                        .unwrap_or(0);
+                    nanos % candidates.len()
+                }
+                _ => 0,
+            };
+            Some(PathBuf::from(candidates[idx]))
+        }
+        _ => None,
     }
 }
 
@@ -1071,6 +1331,46 @@ mod tests {
         assert_eq!(
             cfg.ip_family,
             Some(IpFamily::Custom("127.0.0.1".parse().unwrap()))
+        );
+
+        let advanced = parse_config_text(
+            Path::new("adv.json"),
+            r#"{
+                "extractor": {
+                    "base": {
+                        "blacklist-tags": "gore",
+                        "parent-directory": true,
+                        "parent-metadata": "parent",
+                        "keywords-eval": true,
+                        "headers": {"X-Global": "1"},
+                        "cookies": ["a.txt", "b.txt"],
+                        "cookies-select": "first"
+                    }
+                },
+                "downloader": {
+                    "http": {
+                        "retry-codes": [429, 503],
+                        "proxy-env": false,
+                        "adjust-extensions": true,
+                        "validate-html": true
+                    },
+                    "ytdl": {
+                        "forward-cookies": true,
+                        "module": "yt-dlp",
+                        "verify": false
+                    }
+                }
+            }"#,
+            ConfigFormat::Auto,
+        )
+        .unwrap();
+        assert_eq!(
+            select_cookie_file(&advanced, Some("first")),
+            Some(PathBuf::from("a.txt"))
+        );
+        assert_eq!(
+            parse_u16_list(advanced.pointer("/downloader/http/retry-codes")),
+            vec![429, 503]
         );
     }
 }

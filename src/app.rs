@@ -12,7 +12,7 @@ use crate::archive::Archive;
 use crate::cache::Cache;
 use crate::cli::Cli;
 use crate::config::{config_create, config_open, config_status, RuntimeConfig};
-use crate::downloader::{download_one, DownloadOptions, Outcome, Task};
+use crate::downloader::{download_one, DownloadOptions, Outcome, Task, TaskHttpConfig};
 use crate::extractor::{self, Ctx};
 use crate::filter::{
     check_date_bounds, eval_expr, parse_date_epoch, CategoryFilter, DateVerdict, RangeDecision,
@@ -86,14 +86,33 @@ fn handle_cache_cli(args: &Cli, config: &RuntimeConfig) -> Result<bool> {
     Ok(false)
 }
 
+#[derive(Clone, Default)]
+struct QueueEntry {
+    url: String,
+    parent_fields: Option<BTreeMap<String, String>>,
+    parent_dir_fmt: Option<String>,
+    parent_category: Option<String>,
+    parent_dir: Option<PathBuf>,
+}
+
 fn build_dest_path(
     config: &RuntimeConfig,
     dir_fmt: &str,
     file_fmt: &str,
     raw_fields: &BTreeMap<String, String>,
 ) -> PathBuf {
+    build_dest_path_in_base(config, &config.base_dir, dir_fmt, file_fmt, raw_fields)
+}
+
+fn build_dest_path_in_base(
+    config: &RuntimeConfig,
+    base_dir: &Path,
+    dir_fmt: &str,
+    file_fmt: &str,
+    raw_fields: &BTreeMap<String, String>,
+) -> PathBuf {
     let safe_fields = config.sanitizer.sanitize_fields(raw_fields);
-    let mut dest_dir = config.base_dir.clone();
+    let mut dest_dir = base_dir.to_path_buf();
     for seg in template::render(dir_fmt, &safe_fields)
         .split(['/', '\\'])
         .map(|s| config.sanitizer.clean_segment(s))
@@ -109,6 +128,80 @@ fn build_dest_path(
         cleaned_name
     };
     dest_dir.join(filename)
+}
+
+fn follow_template_for(config: &RuntimeConfig, category: &str) -> Option<String> {
+    let cat_ptr = format!("/extractor/{category}/follow");
+    config
+        .file
+        .pointer(&cat_ptr)
+        .or_else(|| config.file.pointer("/extractor/base/follow"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn parent_metadata_prefix(config: &RuntimeConfig, category: &str) -> Option<String> {
+    let cat_ptr = format!("/extractor/{category}/parent-metadata");
+    match config.file.pointer(&cat_ptr) {
+        Some(Value::Bool(true)) => Some(String::new()),
+        Some(Value::Bool(false)) => None,
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        _ => config.parent_metadata.clone(),
+    }
+}
+
+fn inject_item_metadata(
+    config: &RuntimeConfig,
+    category: &str,
+    extractor_name: &str,
+    item_url: &str,
+    entry: &QueueEntry,
+    fields: &mut BTreeMap<String, String>,
+) {
+    if let (Some(prefix), Some(parent_fields)) =
+        (parent_metadata_prefix(config, category), entry.parent_fields.as_ref())
+    {
+        if prefix.is_empty() {
+            for (k, v) in parent_fields {
+                if !k.starts_with('_') {
+                    fields.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        } else {
+            let mut clean_parent = Map::new();
+            for (k, v) in parent_fields {
+                if !k.starts_with('_') {
+                    fields.insert(format!("{prefix}_{k}"), v.clone());
+                    clean_parent.insert(k.clone(), Value::String(v.clone()));
+                }
+            }
+            if let Ok(json_str) = serde_json::to_string(&Value::Object(clean_parent)) {
+                fields.insert(prefix, json_str);
+            }
+        }
+    }
+    if let Some(ref k) = config.metadata_extractor {
+        fields
+            .entry(k.clone())
+            .or_insert_with(|| extractor_name.to_string());
+    }
+    if let Some(ref k) = config.metadata_url {
+        fields.insert(k.clone(), item_url.to_string());
+    }
+    if let Some(ref k) = config.metadata_version {
+        fields
+            .entry(k.clone())
+            .or_insert_with(|| env!("CARGO_PKG_VERSION").to_string());
+    }
+    for (k, v) in config.extractor_keywords(category) {
+        let final_val = if config.keywords_eval {
+            template::render(&v, fields)
+        } else {
+            v
+        };
+        fields.insert(k, final_val);
+    }
 }
 
 type TrackedInputFile = (PathBuf, InputAction, Vec<String>);
@@ -212,10 +305,15 @@ pub async fn run(args: Cli) -> Result<()> {
         let client = Client::with_options(HttpOptions {
             user_agent: config.user_agent.clone(),
             proxy: config.proxy.clone(),
+            proxy_env: config.proxy_env,
             xff: config.xff.clone(),
             timeout_secs: config.timeout_secs,
             verify_tls: config.verify_tls,
+            tls12: config.tls12,
+            truststore: config.truststore.clone(),
             ip_family: config.ip_family,
+            default_headers: config.default_headers.clone(),
+            retry_codes: config.retry_codes.clone(),
             print_traffic: config.print_traffic,
             ..Default::default()
         })?;
@@ -311,10 +409,15 @@ pub async fn run(args: Cli) -> Result<()> {
         browser_cookies: config.browser_cookies.clone(),
         retries: config.retries,
         proxy: config.proxy.clone(),
+        proxy_env: config.proxy_env,
         xff: config.xff.clone(),
         timeout_secs: config.timeout_secs,
         verify_tls: config.verify_tls,
+        tls12: config.tls12,
+        truststore: config.truststore.clone(),
         ip_family: config.ip_family,
+        default_headers: config.default_headers.clone(),
+        retry_codes: config.retry_codes.clone(),
         sleep_request_ms: config.sleep_request_ms,
         sleep_retries: config.sleep_retries.clone(),
         sleep_429: config.sleep_429.clone(),
@@ -322,6 +425,11 @@ pub async fn run(args: Cli) -> Result<()> {
         print_traffic: config.print_traffic,
     })
     .context("failed to initialize HTTP client")?;
+
+    if let Some(ref expr) = config.init_expr {
+        let _ = eval_expr(expr, &BTreeMap::new())
+            .with_context(|| format!("invalid extractor.base.init expression '{expr}'"))?;
+    }
 
     let archive = match &config.archive_path {
         Some(path) => Some(Arc::new(Archive::open(path)?)),
@@ -362,7 +470,7 @@ pub async fn run(args: Cli) -> Result<()> {
         .map(RangeMatcher::parse)
         .transpose()?;
 
-    let mut tasks: Vec<Task> = Vec::new();
+    let mut tasks: Vec<(usize, bool, Task)> = Vec::new();
     let mut dump_records: Vec<Value> = Vec::new();
     let mut printed_keywords: HashSet<String> = HashSet::new();
     let mut post_batches: Vec<(PathBuf, BTreeMap<String, String>, String)> = Vec::new();
@@ -374,7 +482,13 @@ pub async fn run(args: Cli) -> Result<()> {
         client: &client,
         config: &config,
     };
-    let mut pending: VecDeque<String> = raw_urls.into_iter().collect();
+    let mut pending: VecDeque<QueueEntry> = raw_urls
+        .into_iter()
+        .map(|url| QueueEntry {
+            url,
+            ..Default::default()
+        })
+        .collect();
     let mut visited: HashSet<String> = HashSet::new();
     let mut processed = 0usize;
 
@@ -386,7 +500,8 @@ pub async fn run(args: Cli) -> Result<()> {
         .cloned()
         .collect();
 
-    while let Some(raw) = pending.pop_front() {
+    while let Some(entry) = pending.pop_front() {
+        let raw = entry.url.clone();
         if !visited.insert(raw.clone()) {
             continue;
         }
@@ -413,7 +528,14 @@ pub async fn run(args: Cli) -> Result<()> {
             return Err(anyhow!("no extractor for URL: {raw}"));
         };
         let raw_category = extractor.category();
-        let category = config.map_category(raw_category);
+        let transfer_active = entry.parent_category.is_some()
+            && config.extractor_bool(raw_category, "category-transfer", config.category_transfer);
+        let effective_raw_cat = if transfer_active {
+            entry.parent_category.as_deref().unwrap_or(raw_category)
+        } else {
+            raw_category
+        };
+        let category = config.map_category(effective_raw_cat);
         if let Some(ref wf) = cat_whitelist {
             if !wf.allows(category) && !wf.allows(raw_category) {
                 continue;
@@ -425,7 +547,15 @@ pub async fn run(args: Cli) -> Result<()> {
             }
         }
 
-        let dir_fmt = config.directory_format(category, extractor.directory_format());
+        let dir_fmt = if transfer_active {
+            entry
+                .parent_dir_fmt
+                .as_deref()
+                .unwrap_or_else(|| extractor.directory_format())
+                .to_string()
+        } else {
+            config.directory_format(category, extractor.directory_format())
+        };
         let file_fmt = config.filename_format(category, extractor.filename_format());
         let archive_fmt = extractor.archive_format();
         if config.verbose {
@@ -452,44 +582,99 @@ pub async fn run(args: Cli) -> Result<()> {
             append_line(config.logfile.as_ref(), &msg);
         }
 
-        for queued in extraction.queue {
-            if let Some(ref expr) = config.chapter_filter {
-                let q_fields = BTreeMap::from([("url".into(), queued.clone())]);
-                if !eval_expr(expr, &q_fields)? {
+        let parent_base = entry.parent_dir.as_deref().unwrap_or(&config.base_dir);
+        let parent_dir_for_children = if config.extractor_bool(category, "parent-directory", config.parent_directory) {
+            extraction
+                .items
+                .first()
+                .and_then(|item| {
+                    build_dest_path_in_base(&config, parent_base, &dir_fmt, &file_fmt, &item.fields)
+                        .parent()
+                        .map(Path::to_path_buf)
+                })
+        } else {
+            entry.parent_dir.clone()
+        };
+        let child_parent_fields = extraction.items.first().map(|i| i.fields.clone());
+        let allow_follow = config.extractor_bool(category, "follow", config.follow)
+            || matches!(raw_category, "urlshortener" | "recursive");
+
+        if allow_follow {
+            for queued in extraction.queue {
+                if let Some(ref expr) = config.chapter_filter {
+                    let q_fields = BTreeMap::from([("url".into(), queued.clone())]);
+                    if !eval_expr(expr, &q_fields)? {
+                        continue;
+                    }
+                }
+                if let Some(ref mut matcher) = child_range {
+                    match matcher.next_matches() {
+                        RangeDecision::Match => {}
+                        RangeDecision::Skip => continue,
+                        RangeDecision::Stop => break,
+                    }
+                }
+                if config.dump_json
+                    && !config.resolve_urls
+                    && !matches!(raw_category, "urlshortener" | "recursive")
+                {
+                    let rec = serde_json::json!({
+                        "category": category,
+                        "type": "queue",
+                        "url": queued,
+                    });
+                    if config.jsonl {
+                        println!("{}", serde_json::to_string(&rec)?);
+                    } else {
+                        dump_records.push(rec);
+                    }
                     continue;
                 }
-            }
-            if let Some(ref mut matcher) = child_range {
-                match matcher.next_matches() {
-                    RangeDecision::Match => {}
-                    RangeDecision::Skip => continue,
-                    RangeDecision::Stop => break,
-                }
-            }
-            if config.dump_json
-                && !config.resolve_urls
-                && !matches!(category, "urlshortener" | "recursive")
-            {
-                let rec = serde_json::json!({
-                    "category": category,
-                    "type": "queue",
-                    "url": queued,
+                pending.push_back(QueueEntry {
+                    url: queued,
+                    parent_fields: child_parent_fields.clone(),
+                    parent_dir_fmt: Some(dir_fmt.clone()),
+                    parent_category: Some(category.to_string()),
+                    parent_dir: parent_dir_for_children.clone(),
                 });
-                if config.jsonl {
-                    println!("{}", serde_json::to_string(&rec)?);
-                } else {
-                    dump_records.push(rec);
-                }
-                continue;
             }
-            pending.push_back(queued);
         }
+
+        let follow_tmpl = follow_template_for(&config, category);
+        let use_parent_dir =
+            entry.parent_dir.is_some() && config.extractor_bool(category, "parent-directory", config.parent_directory);
+        let effective_base = if use_parent_dir {
+            entry.parent_dir.as_deref().unwrap_or(&config.base_dir)
+        } else {
+            &config.base_dir
+        };
 
         let mut last_post_key: Option<String> = None;
         let mut last_post_verdict = RangeDecision::Match;
         for (item_idx, mut item) in extraction.items.into_iter().enumerate() {
             if category != raw_category {
                 item.fields.insert("category".into(), category.to_string());
+            }
+            inject_item_metadata(
+                &config,
+                category,
+                extractor.name(),
+                &item.url,
+                &entry,
+                &mut item.fields,
+            );
+            if let Some(ref tmpl) = follow_tmpl {
+                for furl in template::render(tmpl, &item.fields).split_whitespace() {
+                    if furl.starts_with("http://") || furl.starts_with("https://") {
+                        pending.push_back(QueueEntry {
+                            url: furl.to_string(),
+                            parent_fields: Some(item.fields.clone()),
+                            parent_dir_fmt: Some(dir_fmt.clone()),
+                            parent_category: Some(category.to_string()),
+                            parent_dir: parent_dir_for_children.clone(),
+                        });
+                    }
+                }
             }
             if date_after.is_some() || date_before.is_some() {
                 let date_str = item
@@ -502,6 +687,14 @@ pub async fn run(args: Cli) -> Result<()> {
                     DateVerdict::Allow => {}
                     DateVerdict::Skip => continue,
                     DateVerdict::StopExtraction => break,
+                }
+            }
+            if let Some(ref fmt) = config.date_format {
+                if let Some(orig) = item.fields.get("date").cloned() {
+                    let formatted = template::format_date(&orig, fmt);
+                    if !formatted.is_empty() && formatted != orig {
+                        item.fields.insert("date".into(), formatted);
+                    }
                 }
             }
             if let Some(ref tw) = tags_whitelist {
@@ -551,7 +744,10 @@ pub async fn run(args: Cli) -> Result<()> {
                 }
             }
 
-            let dest = build_dest_path(&config, &dir_fmt, &file_fmt, &item.fields);
+            let dest = build_dest_path_in_base(&config, effective_base, &dir_fmt, &file_fmt, &item.fields);
+            if let Some(ref k) = config.metadata_path {
+                item.fields.insert(k.clone(), dest.display().to_string());
+            }
             if !print_and_action_prepare.is_empty() {
                 postprocess::apply_event(
                     &print_and_action_prepare,
@@ -608,14 +804,26 @@ pub async fn run(args: Cli) -> Result<()> {
             }
 
             let archive_key = template::render(archive_fmt, &item.fields);
-            tasks.push(Task {
-                url: item.url,
-                dest,
-                archive_key,
-                referer: item.referer,
-                category: category.to_string(),
-                fields: item.fields,
-            });
+            let referer = config.extractor_referer(category).or(item.referer);
+            let reset_skip = entry.parent_category.is_some()
+                && !config.extractor_bool(category, "parent-skip", config.parent_skip);
+            tasks.push((
+                processed,
+                reset_skip,
+                Task {
+                    url: item.url,
+                    dest,
+                    archive_key,
+                    referer,
+                    category: category.to_string(),
+                    fields: item.fields,
+                    http: TaskHttpConfig {
+                        verify_tls: config.extractor_verify_tls(category),
+                        headers: config.extractor_headers(category),
+                        retry_codes: config.extractor_retry_codes(category),
+                    },
+                },
+            ));
         }
     }
 
@@ -651,6 +859,7 @@ pub async fn run(args: Cli) -> Result<()> {
         no_part: config.no_part,
         simulate: config.simulate,
         mtime: config.mtime,
+        quiet: config.quiet,
         retries: config.retries,
         chunk_size: config.chunk_size,
         rate_limit: config.rate_limit,
@@ -658,30 +867,49 @@ pub async fn run(args: Cli) -> Result<()> {
         filesize_max: config.filesize_max,
         sleep_ms: config.sleep_ms,
         sleep_skip_ms: config.sleep_skip_ms,
+        adjust_extensions: config.adjust_extensions,
+        validate_html: config.validate_html,
+        consume_content: config.consume_content,
+        retry_codes: config.retry_codes.clone(),
+        progress: config.progress,
+        metadata_http: config.metadata_http.clone(),
+        metadata_path: config.metadata_path.clone(),
+        ytdl_module: config.ytdl_module.clone(),
+        ytdl_outtmpl: config.ytdl_outtmpl.clone(),
+        ytdl_forward_cookies: config.ytdl_forward_cookies,
+        ytdl_verify: config.ytdl_verify,
+        ytdl_progress: config.ytdl_progress,
         postprocessors: post_ops.clone(),
     });
 
     let mut downloaded = 0usize;
     let mut skipped = 0usize;
     let mut skip_streak = 0usize;
+    let mut last_scope: Option<usize> = None;
     let mut compare_equal_streak = 0usize;
     let mut failed = 0usize;
     let abort_limit = config.terminate_after.or(config.abort_after);
 
-    let stream = stream::iter(tasks.into_iter().map(|task| {
+    let stream = stream::iter(tasks.into_iter().map(|(scope_id, reset_skip, task)| {
         let client = &client;
         let archive = archive.as_deref();
         let opts = opts.clone();
         async move {
             let url = task.url.clone();
             let outcome = download_one(client, archive, task, &opts).await;
-            (url, outcome)
+            (url, scope_id, reset_skip, outcome)
         }
     }))
     .buffer_unordered(config.jobs);
 
     tokio::pin!(stream);
-    while let Some((src_url, outcome)) = stream.next().await {
+    while let Some((src_url, scope_id, reset_skip, outcome)) = stream.next().await {
+        if last_scope != Some(scope_id) {
+            last_scope = Some(scope_id);
+            if reset_skip {
+                skip_streak = 0;
+            }
+        }
         match outcome {
             Outcome::Downloaded { dest, bytes } => {
                 downloaded += 1;
@@ -871,5 +1099,40 @@ mod tests {
         let updated = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(updated, "# https://a.test/1\nhttps://b.test/2\n");
+    }
+
+    #[test]
+    fn injects_parent_metadata_and_evaluated_keywords() {
+        let mut cfg = RuntimeConfig::from_cli(&Cli::parse_from(["ald", "--ignore-config"])).unwrap();
+        cfg.parent_metadata = Some("_parent".into());
+        cfg.metadata_extractor = Some("_extr".into());
+        cfg.metadata_url = Some("_url".into());
+        cfg.metadata_version = Some("_ver".into());
+        cfg.keywords_eval = true;
+        cfg.file = serde_json::json!({
+            "extractor": {
+                "base": {
+                    "keywords-global": {"custom": "{id}-tag"},
+                    "follow": "{source_url}"
+                }
+            }
+        });
+        let entry = QueueEntry {
+            url: "https://example.com/item".into(),
+            parent_fields: Some(BTreeMap::from([("author".into(), "alice".into())])),
+            parent_dir: Some(PathBuf::from("/tmp/parent_dir")),
+            ..Default::default()
+        };
+        let mut fields = BTreeMap::from([("id".into(), "42".into())]);
+        inject_item_metadata(&cfg, "site", "sitepost", "https://cdn/42.jpg", &entry, &mut fields);
+        assert_eq!(fields.get("_parent_author").map(String::as_str), Some("alice"));
+        assert_eq!(fields.get("_extr").map(String::as_str), Some("sitepost"));
+        assert_eq!(fields.get("_url").map(String::as_str), Some("https://cdn/42.jpg"));
+        assert_eq!(fields.get("_ver").map(String::as_str), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(fields.get("custom").map(String::as_str), Some("42-tag"));
+        assert_eq!(follow_template_for(&cfg, "site").as_deref(), Some("{source_url}"));
+
+        let sub = build_dest_path_in_base(&cfg, entry.parent_dir.as_deref().unwrap(), "{category}", "{id}.jpg", &fields);
+        assert_eq!(sub, PathBuf::from("/tmp/parent_dir/42.jpg"));
     }
 }
