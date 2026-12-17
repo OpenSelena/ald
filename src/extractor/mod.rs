@@ -688,7 +688,7 @@ mod tests {
             find(&Url::parse("https://nudostar.com/forum/threads/topic.99/").unwrap())
                 .unwrap()
                 .category(),
-            "nudostarforum"
+            "xenforo"
         );
         assert_eq!(
             find(&Url::parse("https://turbo.cr/a/abc123").unwrap())
