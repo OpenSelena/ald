@@ -76,6 +76,7 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn j(parts: &[&str]) -> PathBuf {
     let mut p = PathBuf::new();
     for part in parts {
@@ -527,19 +528,24 @@ fn dpapi_decrypt(data: &[u8]) -> Option<Vec<u8>> {
         cb_data: u32,
         pb_data: *mut u8,
     }
+    #[link(name = "crypt32")]
     extern "system" {
         fn CryptUnprotectData(
             p_data_in: *const DataBlob,
-            p_sz_provider: *const u16,
-            p_data_entropy: *const DataBlob,
+            ppsz_data_descr: *mut *mut u16,
+            p_optional_entropy: *const DataBlob,
+            pv_reserved: *const std::ffi::c_void,
+            p_prompt_struct: *const std::ffi::c_void,
             dw_flags: u32,
-            p_prompt_str: *const std::ffi::c_void,
             p_data_out: *mut DataBlob,
         ) -> i32;
+    }
+    extern "system" {
         fn LocalFree(mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
     }
+    let cb_data = u32::try_from(data.len()).ok()?;
     let input = DataBlob {
-        cb_data: data.len() as u32,
+        cb_data,
         pb_data: data.as_ptr() as *mut u8,
     };
     let mut output = DataBlob {
@@ -549,10 +555,11 @@ fn dpapi_decrypt(data: &[u8]) -> Option<Vec<u8>> {
     let ok = unsafe {
         CryptUnprotectData(
             &input,
+            std::ptr::null_mut(),
+            std::ptr::null(),
             std::ptr::null(),
             std::ptr::null(),
             0,
-            std::ptr::null_mut(),
             &mut output,
         )
     };
