@@ -2305,7 +2305,8 @@ mod tests {
 
         let zfile = zip::ZipArchive::new(std::fs::File::open(dir.join("pic.zip")).unwrap()).unwrap();
         assert_eq!(zfile.len(), 2);
-        assert!(img.exists());
+        assert!(extra.exists());
+        assert!(!img.exists());
         assert_eq!(final_path, dir.join("renamed.jpg"));
         assert!(dir.join("renamed.jpg").exists());
 
