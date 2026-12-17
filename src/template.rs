@@ -1299,59 +1299,63 @@ fn render_jinja(tmpl: &str, fields: &BTreeMap<String, String>) -> String {
     while !rest.is_empty() {
         let next_expr = rest.find("{{");
         let next_stmt = rest.find("{%");
-        match (next_expr, next_stmt) {
+        let is_expr_next = match (next_expr, next_stmt) {
             (None, None) => {
                 out.push_str(rest);
                 break;
             }
-            (Some(ep), sp) if sp.is_none_or(|s| ep < s) => {
-                out.push_str(&rest[..ep]);
-                let after = &rest[ep + 2..];
-                let Some(end) = after.find("}}") else {
-                    out.push_str(&rest[ep..]);
-                    break;
+            (Some(_), None) => true,
+            (Some(ep), Some(sp)) => ep < sp,
+            (None, Some(_)) => false,
+        };
+        if is_expr_next {
+            let ep = next_expr.unwrap_or(0);
+            out.push_str(&rest[..ep]);
+            let after = &rest[ep + 2..];
+            let Some(end) = after.find("}}") else {
+                out.push_str(&rest[ep..]);
+                break;
+            };
+            out.push_str(&eval_jinja_expr(&after[..end], fields));
+            rest = &after[end + 2..];
+        } else {
+            let sp = next_stmt.unwrap_or(0);
+            out.push_str(&rest[..sp]);
+            let after = &rest[sp + 2..];
+            let Some(end) = after.find("%}") else {
+                out.push_str(&rest[sp..]);
+                break;
+            };
+            let tag = after[..end].trim();
+            let mut body = &after[end + 2..];
+            if let Some(cond_str) = tag.strip_prefix("if ") {
+                let Some((block_true, block_false, remaining)) = split_jinja_if_block(body) else {
+                    rest = body;
+                    continue;
                 };
-                out.push_str(&eval_jinja_expr(&after[..end], fields));
-                rest = &after[end + 2..];
-            }
-            (_, Some(sp)) => {
-                out.push_str(&rest[..sp]);
-                let after = &rest[sp + 2..];
-                let Some(end) = after.find("%}") else {
-                    out.push_str(&rest[sp..]);
-                    break;
-                };
-                let tag = after[..end].trim();
-                let mut body = &after[end + 2..];
-                if let Some(cond_str) = tag.strip_prefix("if ") {
-                    let Some((block_true, block_false, remaining)) = split_jinja_if_block(body) else {
-                        rest = body;
-                        continue;
-                    };
-                    let cond_ok = eval_expr(cond_str.trim(), fields)
-                        .unwrap_or_else(|_| eval_template_expr(cond_str.trim(), fields).is_truthy());
-                    if cond_ok {
-                        out.push_str(&render_jinja(block_true, fields));
-                    } else if let Some(fb) = block_false {
-                        out.push_str(&render_jinja(fb, fields));
+                let cond_ok = eval_expr(cond_str.trim(), fields)
+                    .unwrap_or_else(|_| eval_template_expr(cond_str.trim(), fields).is_truthy());
+                if cond_ok {
+                    out.push_str(&render_jinja(block_true, fields));
+                } else if let Some(fb) = block_false {
+                    out.push_str(&render_jinja(fb, fields));
+                }
+                body = remaining;
+            } else if let Some((var, list_expr)) =
+                tag.strip_prefix("for ").and_then(|s| s.split_once(" in "))
+            {
+                if let Some((loop_body, remaining)) = split_jinja_end(body, "endfor") {
+                    let var = var.trim();
+                    let items = eval_template_expr(list_expr.trim(), fields).into_list();
+                    for item in items {
+                        let mut sub_fields = fields.clone();
+                        sub_fields.insert(var.to_string(), item);
+                        out.push_str(&render_jinja(loop_body, &sub_fields));
                     }
                     body = remaining;
-                } else if let Some((var, list_expr)) =
-                    tag.strip_prefix("for ").and_then(|s| s.split_once(" in "))
-                {
-                    if let Some((loop_body, remaining)) = split_jinja_end(body, "endfor") {
-                        let var = var.trim();
-                        let items = eval_template_expr(list_expr.trim(), fields).into_list();
-                        for item in items {
-                            let mut sub_fields = fields.clone();
-                            sub_fields.insert(var.to_string(), item);
-                            out.push_str(&render_jinja(loop_body, &sub_fields));
-                        }
-                        body = remaining;
-                    }
                 }
-                rest = body;
             }
+            rest = body;
         }
     }
     out
