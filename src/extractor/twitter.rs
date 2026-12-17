@@ -1199,7 +1199,7 @@ impl Extractor for TwitterExtractor {
             }
             Mode::DirectImage { id, fmt } => {
                 return Ok(Extraction {
-                    items: vec![direct_image_item(&id, &fmt)],
+                    items: vec![direct_image_item(id, fmt)],
                     queue: Vec::new(),
                 });
             }
