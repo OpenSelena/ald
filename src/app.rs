@@ -394,7 +394,7 @@ pub async fn run(args: Cli) -> Result<()> {
         append_line(config.logfile.as_ref(), &msg);
     }
 
-    let client = Client::with_options(HttpOptions {
+    let http_opts = HttpOptions {
         user_agent: config.user_agent.clone(),
         cookie_file: config.cookie_file.clone(),
         browser_cookies: config.browser_cookies.clone(),
@@ -414,8 +414,8 @@ pub async fn run(args: Cli) -> Result<()> {
         sleep_429: config.sleep_429.clone(),
         write_pages: config.write_pages,
         print_traffic: config.print_traffic,
-    })
-    .context("failed to initialize HTTP client")?;
+    };
+    let client = Client::with_options(http_opts.clone()).context("failed to initialize HTTP client")?;
 
     if let Some(ref expr) = config.init_expr {
         let _ = eval_expr(expr, &BTreeMap::new())
@@ -423,7 +423,11 @@ pub async fn run(args: Cli) -> Result<()> {
     }
 
     let archive = match &config.archive_path {
-        Some(path) => Some(Arc::new(Archive::open(path)?)),
+        Some(path) => Some(Arc::new(Archive::open_with_options(
+            path,
+            config.archive_table.as_deref(),
+            &config.archive_pragma,
+        )?)),
         None => None,
     };
 
@@ -469,17 +473,6 @@ pub async fn run(args: Cli) -> Result<()> {
     let mut failed_inputs: HashSet<String> = HashSet::new();
     let mut first_url = true;
 
-    let ctx = Ctx {
-        client: &client,
-        config: &config,
-    };
-    let mut pending: VecDeque<QueueEntry> = raw_urls
-        .into_iter()
-        .map(|url| QueueEntry {
-            url,
-            ..Default::default()
-        })
-        .collect();
     let mut visited: HashSet<String> = HashSet::new();
     let mut processed = 0usize;
 
@@ -491,6 +484,13 @@ pub async fn run(args: Cli) -> Result<()> {
         .cloned()
         .collect();
 
+    let mut pending: VecDeque<QueueEntry> = raw_urls
+        .into_iter()
+        .map(|url| QueueEntry {
+            url,
+            ..Default::default()
+        })
+        .collect();
     while let Some(entry) = pending.pop_front() {
         let raw = entry.url.clone();
         if !visited.insert(raw.clone()) {
@@ -548,14 +548,31 @@ pub async fn run(args: Cli) -> Result<()> {
             config.directory_format(category, extractor.directory_format())
         };
         let file_fmt = config.filename_format(category, extractor.filename_format());
-        let archive_fmt = extractor.archive_format();
+        let archive_fmt = config.extractor_archive_format(category, extractor.archive_format());
+        let archive_prefix = config.extractor_archive_prefix(category);
+        let archive_table = config.extractor_archive_table(category);
         if config.verbose {
             let msg = format!("[{category}] extracting {url}");
             eprintln!("{msg}");
             append_line(config.logfile.as_ref(), &msg);
         }
 
-        let extraction = match extractor.extract(&ctx, url.clone()).await {
+        let isolated_client = if entry.parent_category.is_some()
+            && config
+                .extractor_bool_opt(category, "parent-session")
+                .or(config.parent_session)
+                == Some(false)
+        {
+            Some(Client::with_options(http_opts.clone())?)
+        } else {
+            None
+        };
+        let entry_ctx = Ctx {
+            client: isolated_client.as_ref().unwrap_or(&client),
+            config: &config,
+        };
+
+        let mut extraction = match extractor.extract(&entry_ctx, url.clone()).await {
             Ok(ext) => ext,
             Err(err) => {
                 failed_inputs.insert(raw.clone());
@@ -563,6 +580,12 @@ pub async fn run(args: Cli) -> Result<()> {
                 return Err(err).with_context(|| format!("{category} failed for {raw}"));
             }
         };
+        if config.extractor_bool(category, "chapter-reverse", config.chapter_reverse) {
+            extraction.queue.reverse();
+        }
+        if config.extractor_bool(category, "page-reverse", config.page_reverse) {
+            extraction.items.reverse();
+        }
         if config.verbose {
             let msg = format!(
                 "[{category}] {} item(s), {} queued",
@@ -794,7 +817,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 }
             }
 
-            let archive_key = template::render(archive_fmt, &item.fields);
+            let archive_key = format!("{archive_prefix}{}", template::render(&archive_fmt, &item.fields));
             let referer = config.extractor_referer(category).or(item.referer);
             let reset_skip = entry.parent_category.is_some()
                 && !config.extractor_bool(category, "parent-skip", config.parent_skip);
@@ -803,8 +826,10 @@ pub async fn run(args: Cli) -> Result<()> {
                 reset_skip,
                 Task {
                     url: item.url,
+                    fallback: Vec::new(),
                     dest,
                     archive_key,
+                    archive_table: archive_table.clone(),
                     referer,
                     category: category.to_string(),
                     fields: item.fields,
@@ -870,6 +895,8 @@ pub async fn run(args: Cli) -> Result<()> {
         ytdl_forward_cookies: config.ytdl_forward_cookies,
         ytdl_verify: config.ytdl_verify,
         ytdl_progress: config.ytdl_progress,
+        part_directory: config.part_directory.clone(),
+        fallback: config.fallback,
         postprocessors: post_ops.clone(),
     });
 
@@ -1131,5 +1158,30 @@ mod tests {
 
         let sub = build_dest_path_in_base(&cfg, entry.parent_dir.as_deref().unwrap(), "{category}", "{id}.jpg", &fields);
         assert_eq!(sub, PathBuf::from("/tmp/parent_dir/42.jpg"));
+    }
+
+    #[test]
+    fn resolves_archive_overrides_and_reverse_flags() {
+        let mut cfg = RuntimeConfig::from_cli(&Cli::parse_from(["ald", "--ignore-config"])).unwrap();
+        cfg.file = serde_json::json!({
+            "extractor": {
+                "base": {
+                    "archive-prefix": "base_",
+                    "parent-session": false,
+                    "chapter-reverse": true
+                },
+                "site": {
+                    "archive-table": "site_items",
+                    "archive-format": "{slug}",
+                    "page-reverse": true
+                }
+            }
+        });
+        assert_eq!(cfg.extractor_archive_prefix("site"), "base_");
+        assert_eq!(cfg.extractor_archive_table("site").as_deref(), Some("site_items"));
+        assert_eq!(cfg.extractor_archive_format("site", "{id}"), "{slug}");
+        assert_eq!(cfg.extractor_bool_opt("site", "parent-session"), Some(false));
+        assert!(cfg.extractor_bool("site", "chapter-reverse", false));
+        assert!(cfg.extractor_bool("site", "page-reverse", false));
     }
 }

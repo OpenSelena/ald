@@ -30,6 +30,10 @@ pub struct RuntimeConfig {
     pub cookies_select: Option<String>,
     pub browser_cookies: Option<String>,
     pub archive_path: Option<PathBuf>,
+    pub archive_table: Option<String>,
+    pub archive_prefix: Option<String>,
+    pub archive_format: Option<String>,
+    pub archive_pragma: Vec<String>,
     pub jobs: usize,
     pub retries: u32,
     pub rate_limit: Option<u64>,
@@ -56,9 +60,13 @@ pub struct RuntimeConfig {
     pub parent_directory: bool,
     pub parent_metadata: Option<String>,
     pub parent_skip: bool,
-    pub parent_session: bool,
+    pub parent_session: Option<bool>,
     pub category_transfer: bool,
     pub follow: bool,
+    pub fallback: bool,
+    pub chapter_reverse: bool,
+    pub page_reverse: bool,
+    pub part_directory: Option<PathBuf>,
     pub metadata_extractor: Option<String>,
     pub metadata_http: Option<String>,
     pub metadata_path: Option<String>,
@@ -317,8 +325,7 @@ impl RuntimeConfig {
             .unwrap_or(false);
         let parent_session = file
             .pointer("/extractor/base/parent-session")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .and_then(Value::as_bool);
         let category_transfer = file
             .pointer("/extractor/base/category-transfer")
             .and_then(Value::as_bool)
@@ -327,6 +334,33 @@ impl RuntimeConfig {
             .pointer("/extractor/base/follow")
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        let fallback = file
+            .pointer("/extractor/base/fallback")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let chapter_reverse = file
+            .pointer("/extractor/base/chapter-reverse")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let page_reverse = file
+            .pointer("/extractor/base/page-reverse")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let part_directory = str_at(&file, &["downloader", "http", "part-directory"])
+            .or_else(|| str_at(&file, &["downloader", "part-directory"]))
+            .or_else(|| str_at(&file, &["extractor", "base", "part-directory"]))
+            .filter(|s| !s.is_empty())
+            .map(expand_tilde);
+        let archive_table =
+            str_at(&file, &["extractor", "base", "archive-table"]).map(str::to_string);
+        let archive_prefix =
+            str_at(&file, &["extractor", "base", "archive-prefix"]).map(str::to_string);
+        let archive_format =
+            str_at(&file, &["extractor", "base", "archive-format"]).map(str::to_string);
+        let archive_pragma = parse_str_or_array(
+            file.pointer("/extractor/base/archive-pragma")
+                .or_else(|| file.pointer("/downloader/archive-pragma")),
+        );
         let metadata_extractor =
             str_at(&file, &["extractor", "base", "metadata-extractor"]).map(str::to_string);
         let metadata_http = str_at(&file, &["downloader", "http", "http-metadata"])
@@ -513,7 +547,14 @@ impl RuntimeConfig {
             cookies_export,
             cookies_select,
             browser_cookies,
-            archive_path: args.archive.clone(),
+            archive_path: args
+                .archive
+                .clone()
+                .or_else(|| str_at(&file, &["extractor", "base", "archive"]).map(expand_tilde)),
+            archive_table,
+            archive_prefix,
+            archive_format,
+            archive_pragma,
             jobs,
             retries,
             rate_limit,
@@ -567,6 +608,10 @@ impl RuntimeConfig {
             parent_session,
             category_transfer,
             follow,
+            fallback,
+            chapter_reverse,
+            page_reverse,
+            part_directory,
             metadata_extractor,
             metadata_http,
             metadata_path,
@@ -685,6 +730,35 @@ impl RuntimeConfig {
             .unwrap_or(default)
     }
 
+    pub fn extractor_bool_opt(&self, category: &str, key: &str) -> Option<bool> {
+        self.extractor_value(category, key).and_then(Value::as_bool)
+    }
+
+    pub fn extractor_archive_format(&self, category: &str, default: &str) -> String {
+        self.extractor_value(category, "archive-format")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.archive_format.clone())
+            .unwrap_or_else(|| default.to_string())
+    }
+
+    pub fn extractor_archive_prefix(&self, category: &str) -> String {
+        self.extractor_value(category, "archive-prefix")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| self.archive_prefix.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn extractor_archive_table(&self, category: &str) -> Option<String> {
+        self.extractor_value(category, "archive-table")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.archive_table.clone())
+    }
+
     pub fn extractor_verify_tls(&self, category: &str) -> Option<bool> {
         self.extractor_value(category, "verify").and_then(Value::as_bool)
     }
@@ -748,6 +822,22 @@ fn parse_u16_list(val: Option<&Value>) -> Vec<u16> {
     arr.iter()
         .filter_map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()))
         .collect()
+}
+
+fn parse_str_or_array(val: Option<&Value>) -> Vec<String> {
+    match val {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(Value::String(s)) if !s.trim().is_empty() => s
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn select_cookie_file(file: &Value, select_mode: Option<&str>) -> Option<PathBuf> {

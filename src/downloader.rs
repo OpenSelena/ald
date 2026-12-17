@@ -1,6 +1,8 @@
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use reqwest::header::REFERER;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::AsyncWriteExt;
@@ -19,11 +21,13 @@ pub struct TaskHttpConfig {
     pub retry_codes: Vec<u16>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Task {
     pub url: String,
+    pub fallback: Vec<String>,
     pub dest: PathBuf,
     pub archive_key: String,
+    pub archive_table: Option<String>,
     pub referer: Option<String>,
     pub category: String,
     pub fields: std::collections::BTreeMap<String, String>,
@@ -76,6 +80,8 @@ pub struct DownloadOptions {
     pub ytdl_forward_cookies: bool,
     pub ytdl_verify: bool,
     pub ytdl_progress: bool,
+    pub part_directory: Option<PathBuf>,
+    pub fallback: bool,
     pub postprocessors: Vec<PostOpSpec>,
 }
 
@@ -106,6 +112,8 @@ impl Default for DownloadOptions {
             ytdl_forward_cookies: false,
             ytdl_verify: true,
             ytdl_progress: true,
+            part_directory: None,
+            fallback: true,
             postprocessors: Vec::new(),
         }
     }
@@ -177,7 +185,7 @@ pub async fn download_one(
     }
 
     if let Some(archive) = archive {
-        if let Ok(true) = archive.contains(&task.archive_key) {
+        if let Ok(true) = archive.contains_in(task.archive_table.as_deref(), &task.archive_key) {
             if let Some(sleep) = opts.sleep_skip_ms {
                 sleep_range_ms(sleep).await;
             }
@@ -215,89 +223,127 @@ pub async fn download_one(
     let part = if opts.no_part && !compare_active {
         task.dest.clone()
     } else {
-        part_path(&task.dest)
+        if let Some(ref pdir) = opts.part_directory {
+            let _ = tokio::fs::create_dir_all(pdir).await;
+        }
+        part_path(&task.dest, opts.part_directory.as_deref())
     };
 
-    if let Some(text_body) = task.url.strip_prefix("text:") {
-        let bytes = text_body.len() as u64;
-        if let Some(reason) = check_size_bounds(bytes, opts) {
-            return Outcome::Skipped {
-                dest: task.dest,
-                reason,
-                compare_action: None,
-            };
+    let mut candidates = vec![task.url.clone()];
+    if opts.fallback {
+        for fb in &task.fallback {
+            if !fb.is_empty() && !candidates.contains(fb) {
+                candidates.push(fb.clone());
+            }
         }
-        if let Err(err) = tokio::fs::write(&part, text_body.as_bytes()).await {
-            return Outcome::Failed {
-                dest: task.dest,
-                error: format!("failed to write {}: {err}", part.display()),
-            };
+        if let Some(raw_fb) = fields.get("_fallback") {
+            for fb in parse_fallback_list(raw_fb) {
+                if !fb.is_empty() && !candidates.contains(&fb) {
+                    candidates.push(fb);
+                }
+            }
         }
-        let outcome = finalize_download(
-            archive,
-            &task,
-            &mut fields,
-            opts,
-            &part,
-            DownloadMeta {
-                bytes,
-                mtime_epoch: None,
-                detected_ext: None,
-                http_meta: None,
-            },
-        )
-        .await;
-        if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
-            sleep_range_ms(sleep).await;
-        }
-        return outcome;
-    }
-
-    if let Some(original) = task.url.strip_prefix("ytdl:").map(str::to_string) {
-        let outcome = download_ytdl(client, archive, task, opts, &part, &original).await;
-        if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
-            sleep_range_ms(sleep).await;
-        }
-        return outcome;
     }
 
     let mut last_error = String::new();
-    for attempt in 0..=opts.retries {
-        let resume_from = if opts.no_part || compare_active {
-            0
-        } else {
-            tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0)
-        };
-        match try_once(client, &task, &part, resume_from, attempt, opts).await {
-            AttemptResult::Downloaded(meta) => {
-                let outcome =
-                    finalize_download(archive, &task, &mut fields, opts, &part, meta).await;
-                if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
-                    sleep_range_ms(sleep).await;
-                }
-                return outcome;
-            }
-            AttemptResult::Skipped(reason) => {
-                let _ = tokio::fs::remove_file(&part).await;
-                if let Some(sleep) = opts.sleep_skip_ms {
-                    sleep_range_ms(sleep).await;
-                }
+    for (idx, candidate_url) in candidates.iter().enumerate() {
+        if idx > 0 {
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        let mut active_task = task.clone();
+        active_task.url = candidate_url.clone();
+
+        if let Some(text_body) = active_task.url.strip_prefix("text:") {
+            let bytes = text_body.len() as u64;
+            if let Some(reason) = check_size_bounds(bytes, opts) {
                 return Outcome::Skipped {
-                    dest: task.dest,
+                    dest: active_task.dest,
                     reason,
                     compare_action: None,
                 };
             }
-            AttemptResult::Fatal(error) => {
-                return Outcome::Failed {
-                    dest: task.dest,
-                    error,
-                };
+            if let Err(err) = tokio::fs::write(&part, text_body.as_bytes()).await {
+                last_error = format!("failed to write {}: {err}", part.display());
+                continue;
             }
-            AttemptResult::Retryable { error, wait_ms } => {
-                last_error = error;
-                if attempt < opts.retries {
-                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+            let outcome = finalize_download(
+                archive,
+                &active_task,
+                &mut fields,
+                opts,
+                &part,
+                DownloadMeta {
+                    bytes,
+                    mtime_epoch: None,
+                    detected_ext: None,
+                    http_meta: None,
+                },
+            )
+            .await;
+            if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
+                sleep_range_ms(sleep).await;
+            }
+            return outcome;
+        }
+
+        if let Some(original) = active_task.url.strip_prefix("ytdl:").map(str::to_string) {
+            let outcome = download_ytdl(client, archive, active_task, opts, &part, &original).await;
+            match outcome {
+                Outcome::Failed { error, .. } if idx + 1 < candidates.len() => {
+                    last_error = error;
+                    continue;
+                }
+                other => {
+                    if let (Outcome::Downloaded { .. }, Some(sleep)) = (&other, opts.sleep_ms) {
+                        sleep_range_ms(sleep).await;
+                    }
+                    return other;
+                }
+            }
+        }
+
+        for attempt in 0..=opts.retries {
+            let resume_from = if opts.no_part || compare_active {
+                0
+            } else {
+                tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0)
+            };
+            match try_once(client, &active_task, &part, resume_from, attempt, opts).await {
+                AttemptResult::Downloaded(meta) => {
+                    let outcome = finalize_download(
+                        archive,
+                        &active_task,
+                        &mut fields,
+                        opts,
+                        &part,
+                        meta,
+                    )
+                    .await;
+                    if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
+                        sleep_range_ms(sleep).await;
+                    }
+                    return outcome;
+                }
+                AttemptResult::Skipped(reason) => {
+                    let _ = tokio::fs::remove_file(&part).await;
+                    if let Some(sleep) = opts.sleep_skip_ms {
+                        sleep_range_ms(sleep).await;
+                    }
+                    return Outcome::Skipped {
+                        dest: active_task.dest,
+                        reason,
+                        compare_action: None,
+                    };
+                }
+                AttemptResult::Fatal(error) => {
+                    last_error = error;
+                    break;
+                }
+                AttemptResult::Retryable { error, wait_ms } => {
+                    last_error = error;
+                    if attempt < opts.retries {
+                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                    }
                 }
             }
         }
@@ -359,12 +405,12 @@ async fn finalize_download(
     };
 
     if part != target_dest {
-        if let Err(err) = tokio::fs::rename(part, &target_dest).await {
+        if let Err(err) = move_file(part, &target_dest).await {
             let _ = tokio::fs::remove_file(part).await;
             return Outcome::Failed {
                 dest: target_dest.clone(),
                 error: format!(
-                    "failed to rename {} to {}: {err}",
+                    "failed to move {} to {}: {err}",
                     part.display(),
                     target_dest.display()
                 ),
@@ -375,7 +421,7 @@ async fn finalize_download(
         apply_http_mtime(&target_dest, meta.mtime_epoch);
     }
     if let Some(archive) = archive {
-        let _ = archive.add(&task.archive_key);
+        let _ = archive.add_in(task.archive_table.as_deref(), &task.archive_key);
     }
     let final_dest = match crate::postprocess::apply_all(
         &opts.postprocessors,
@@ -466,6 +512,24 @@ async fn download_ytdl(
         }
         if let Some(ref cookie_path) = cookie_guard.0 {
             cmd.arg("--cookies").arg(cookie_path);
+        } else if let Some(cfile) = task.fields.get("_ytdl_manifest_cookies").filter(|s| !s.is_empty()) {
+            cmd.arg("--cookies").arg(cfile);
+        }
+        if let Some(hdrs) = task.fields.get("_ytdl_manifest_headers") {
+            if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(hdrs) {
+                for (k, v) in map {
+                    if let Some(vs) = v.as_str() {
+                        cmd.arg("--add-header").arg(format!("{k}:{vs}"));
+                    }
+                }
+            }
+        }
+        if let Some(raw_params) = task.fields.get("_ytdl_params") {
+            if let Ok(arr) = serde_json::from_str::<Vec<String>>(raw_params) {
+                cmd.args(arr);
+            } else {
+                cmd.args(raw_params.split_whitespace());
+            }
         }
         let result = cmd.arg(original).status().await;
         match result {
@@ -495,18 +559,18 @@ async fn download_ytdl(
                         compare_action: None,
                     };
                 }
-                if let Err(err) = tokio::fs::rename(&produced, &task.dest).await {
+                if let Err(err) = move_file(&produced, &task.dest).await {
                     return Outcome::Failed {
                         dest: task.dest.clone(),
                         error: format!(
-                            "failed to rename {} to {}: {err}",
+                            "failed to move {} to {}: {err}",
                             produced.display(),
                             task.dest.display()
                         ),
                     };
                 }
                 if let Some(archive) = archive {
-                    let _ = archive.add(&task.archive_key);
+                    let _ = archive.add_in(task.archive_table.as_deref(), &task.archive_key);
                 }
                 let mut fields = task.fields.clone();
                 let final_dest = match crate::postprocess::apply_all(
@@ -573,10 +637,36 @@ async fn try_once(
         };
         raw_client.post(&task.url).form(&pairs)
     } else {
-        raw_client.get(&task.url)
+        let method = match task
+            .fields
+            .get("_http_method")
+            .map(|s| s.to_ascii_uppercase())
+            .as_deref()
+        {
+            Some("POST") => reqwest::Method::POST,
+            Some("PUT") => reqwest::Method::PUT,
+            Some("PATCH") => reqwest::Method::PATCH,
+            Some("DELETE") => reqwest::Method::DELETE,
+            Some("HEAD") => reqwest::Method::HEAD,
+            _ => reqwest::Method::GET,
+        };
+        let mut r = raw_client.request(method, &task.url);
+        if let Some(body) = task.fields.get("_http_data") {
+            r = r.body(body.clone());
+        }
+        r
     };
     for (name, value) in &task.http.headers {
         req = req.header(name, value);
+    }
+    if let Some(raw_hdrs) = task.fields.get("_http_headers") {
+        if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw_hdrs) {
+            for (k, v) in map {
+                if let Some(s) = v.as_str() {
+                    req = req.header(&k, s);
+                }
+            }
+        }
     }
     if let Some(referer) = &task.referer {
         req = req.header(REFERER, referer);
@@ -584,7 +674,10 @@ async fn try_once(
     if let Some(auth) = task.fields.get("_http_auth") {
         req = req.header(reqwest::header::AUTHORIZATION, auth);
     }
-    if resume_from > 0 && !task.fields.contains_key("_http_post_form") {
+    if resume_from > 0
+        && !task.fields.contains_key("_http_post_form")
+        && !task.fields.contains_key("_http_data")
+    {
         req = req.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
 
@@ -599,6 +692,11 @@ async fn try_once(
     };
 
     let status = resp.status();
+    let expected_codes: Vec<u16> = task
+        .fields
+        .get("_http_expected_status")
+        .and_then(|s| serde_json::from_str::<Vec<u16>>(s).ok())
+        .unwrap_or_default();
     let effective_retry_codes: &[u16] = if !task.http.retry_codes.is_empty() {
         &task.http.retry_codes
     } else if !opts.retry_codes.is_empty() {
@@ -607,9 +705,9 @@ async fn try_once(
         client.retry_codes()
     };
 
-    if !status.is_success() {
-        let wait_ms = client.retry_wait_ms(Some(status.as_u16()), attempt, Some(resp.headers()));
-        let code = status.as_u16();
+    let code = status.as_u16();
+    if !status.is_success() && !expected_codes.contains(&code) {
+        let wait_ms = client.retry_wait_ms(Some(code), attempt, Some(resp.headers()));
         let retryable = status.is_server_error()
             || status == reqwest::StatusCode::TOO_MANY_REQUESTS
             || effective_retry_codes.contains(&code);
@@ -678,6 +776,17 @@ async fn try_once(
         Err(err) => return AttemptResult::Fatal(format!("{err:#}")),
     };
 
+    let item_validate_html = task
+        .fields
+        .get("_http_validate")
+        .map(|v| !matches!(v.as_str(), "false" | "0" | ""))
+        .unwrap_or(opts.validate_html);
+    let item_adjust_ext = task
+        .fields
+        .get("_http_adjust_extension")
+        .map(|v| !matches!(v.as_str(), "false" | "0" | ""))
+        .unwrap_or(opts.adjust_extensions);
+
     let started = Instant::now();
     let mut last_progress = started;
     let mut session_bytes = 0u64;
@@ -701,7 +810,7 @@ async fn try_once(
             let take = (64 - header_probe.len()).min(chunk.len());
             header_probe.extend_from_slice(&chunk[..take]);
         }
-        if opts.validate_html && !validated_html && !append && !header_probe.is_empty() {
+        if item_validate_html && !validated_html && !append && !header_probe.is_empty() {
             validated_html = true;
             if looks_like_unexpected_html(&task.dest, content_type.as_deref(), &header_probe) {
                 drop(file);
@@ -755,7 +864,7 @@ async fn try_once(
         return AttemptResult::Skipped(reason);
     }
 
-    let detected_ext = if opts.adjust_extensions {
+    let detected_ext = if item_adjust_ext {
         detect_media_extension(&header_probe, content_type.as_deref())
     } else {
         None
@@ -898,10 +1007,40 @@ fn should_adjust_extension(dest: &Path, detected: &str) -> bool {
     true
 }
 
-fn part_path(dest: &Path) -> PathBuf {
+fn part_path(dest: &Path, part_dir: Option<&Path>) -> PathBuf {
+    if let Some(dir) = part_dir {
+        let mut h = DefaultHasher::new();
+        dest.parent().hash(&mut h);
+        let prefix = h.finish();
+        let name = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download");
+        return dir.join(format!("{prefix:016x}_{name}.part"));
+    }
     let mut name = dest.as_os_str().to_os_string();
     name.push(".part");
     PathBuf::from(name)
+}
+
+async fn move_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    match tokio::fs::rename(src, dst).await {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            tokio::fs::copy(src, dst).await?;
+            tokio::fs::remove_file(src).await
+        }
+    }
+}
+
+fn parse_fallback_list(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('[') {
+        if let Ok(arr) = serde_json::from_str::<Vec<String>>(trimmed) {
+            return arr;
+        }
+    }
+    trimmed.lines().map(|l| l.trim().to_string()).collect()
 }
 
 #[cfg(test)]
@@ -911,9 +1050,15 @@ mod tests {
     #[test]
     fn part_path_appends_suffix() {
         assert_eq!(
-            part_path(Path::new("/tmp/a/b.jpg")),
+            part_path(Path::new("/tmp/a/b.jpg"), None),
             PathBuf::from("/tmp/a/b.jpg.part")
         );
+        let in_dir = part_path(Path::new("/tmp/a/b.jpg"), Some(Path::new("/var/tmp/parts")));
+        assert_eq!(in_dir.parent(), Some(Path::new("/var/tmp/parts")));
+        assert!(in_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.ends_with("_b.jpg.part")));
     }
 
     #[tokio::test]
@@ -923,6 +1068,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("ald-dl-text-{nanos}"));
+        let pdir = std::env::temp_dir().join(format!("ald-dl-parts-{nanos}"));
         let dest = dir.join("note.txt");
         let client = Client::new(None, None, 0, None).unwrap();
         let opts = DownloadOptions {
@@ -934,16 +1080,15 @@ mod tests {
             chunk_size: 32_768,
             filesize_min: Some(2),
             filesize_max: Some(100),
+            part_directory: Some(pdir.clone()),
             ..Default::default()
         };
         let task = Task {
             url: "text:hello world".into(),
             dest: dest.clone(),
             archive_key: "k1".into(),
-            referer: None,
             category: "test".into(),
-            fields: Default::default(),
-            http: TaskHttpConfig::default(),
+            ..Default::default()
         };
         let outcome = download_one(&client, None, task, &opts).await;
         assert!(matches!(outcome, Outcome::Downloaded { bytes: 11, .. }));
@@ -956,10 +1101,8 @@ mod tests {
                 url: format!("text:{}", "x".repeat(200)),
                 dest: dir.join("big.txt"),
                 archive_key: "k2".into(),
-                referer: None,
                 category: "test".into(),
-                fields: Default::default(),
-                http: TaskHttpConfig::default(),
+                ..Default::default()
             },
             &opts,
         )
@@ -971,6 +1114,39 @@ mod tests {
                 ..
             }
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&pdir);
+    }
+
+    #[tokio::test]
+    async fn retries_fallback_urls_when_primary_fails() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("ald-dl-fb-{nanos}"));
+        let dest = dir.join("fb.txt");
+        let client = Client::new(None, None, 0, None).unwrap();
+        let opts = DownloadOptions {
+            force: true,
+            retries: 0,
+            fallback: true,
+            ..Default::default()
+        };
+        let task = Task {
+            url: "http://127.0.0.1:1/unreachable.txt".into(),
+            fallback: vec!["text:recovered from fallback".into()],
+            dest: dest.clone(),
+            archive_key: "kfb".into(),
+            category: "test".into(),
+            ..Default::default()
+        };
+        let outcome = download_one(&client, None, task, &opts).await;
+        assert!(matches!(outcome, Outcome::Downloaded { .. }));
+        assert_eq!(
+            std::fs::read_to_string(&dest).unwrap(),
+            "recovered from fallback"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
