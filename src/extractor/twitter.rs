@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{between, extension_from_url, Ctx, Extraction, Extractor, MediaItem};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UserTimelineKind {
@@ -389,7 +389,112 @@ fn timeline_instructions(data: &Value) -> Option<&Vec<Value>> {
     None
 }
 
-fn push_tweet_result(result: &Value, user_label: &str, items: &mut Vec<MediaItem>) {
+fn twitpic_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r#"https?(://twitpic\.com/([A-Za-z0-9_]+))"#).unwrap())
+}
+
+fn collect_twitpic_urls(tweet: &Value, text: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let entities = tweet
+        .pointer("/entities/urls")
+        .or_else(|| tweet.pointer("/legacy/entities/urls"))
+        .and_then(Value::as_array);
+    if let Some(arr) = entities {
+        for entry in arr {
+            let raw = entry
+                .get("expanded_url")
+                .or_else(|| entry.get("url"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if raw.contains("//twitpic.com/") && !raw.contains("/photos/") {
+                let normalized = if let Some(rest) = raw.strip_prefix("http:") {
+                    format!("https:{rest}")
+                } else {
+                    raw.to_string()
+                };
+                if seen.insert(normalized.clone()) {
+                    urls.push(normalized);
+                }
+            }
+        }
+    }
+    for cap in twitpic_re().captures_iter(text) {
+        if &cap[2] != "photos" {
+            let normalized = format!("https{}", &cap[1]);
+            if seen.insert(normalized.clone()) {
+                urls.push(normalized);
+            }
+        }
+    }
+    urls
+}
+
+fn parse_twitpic_image(html: &str) -> Option<String> {
+    let img = between(html, r#"name="twitter:image" value=""#, "\"");
+    if !img.is_empty() {
+        return Some(img.to_string());
+    }
+    let fallback = between(html, r#"name="twitter:image" content=""#, "\"");
+    if !fallback.is_empty() {
+        return Some(fallback.to_string());
+    }
+    None
+}
+
+async fn append_twitpic_items(
+    ctx: &Ctx<'_>,
+    twitpic_urls: &[String],
+    base_fields: &BTreeMap<String, String>,
+    referer: &str,
+    start_num: usize,
+    items: &mut Vec<MediaItem>,
+) {
+    for (offset, tp_url) in twitpic_urls.iter().enumerate() {
+        let Ok(html) = ctx.client.get_text(tp_url, &[]).await else {
+            continue;
+        };
+        let Some(media_url) = parse_twitpic_image(&html) else {
+            continue;
+        };
+        let stem = media_url
+            .split('?')
+            .next()
+            .unwrap_or(&media_url)
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(s, _)| s.to_string())
+            .unwrap_or_else(|| format!("twitpic_{}", start_num + offset));
+        let mut fields = base_fields.clone();
+        fields.insert("num".into(), (start_num + offset).to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+        );
+        items.push(MediaItem {
+            url: media_url,
+            fields,
+            referer: Some(referer.to_string()),
+        });
+    }
+}
+
+struct TwitpicBatchItem {
+    urls: Vec<String>,
+    fields: BTreeMap<String, String>,
+    referer: String,
+    start_num: usize,
+}
+
+fn push_tweet_result_inner(
+    result: &Value,
+    user_label: &str,
+    items: &mut Vec<MediaItem>,
+    twitpic_batches: &mut Vec<TwitpicBatchItem>,
+) {
     let result = unwrap_tweet(result);
     let legacy = result.get("legacy");
     let tweet_id = legacy
@@ -416,7 +521,9 @@ fn push_tweet_result(result: &Value, user_label: &str, items: &mut Vec<MediaItem
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    for (index, media_url) in gql_media_urls(result).iter().enumerate() {
+    let media = gql_media_urls(result);
+    let referer = format!("https://x.com/{screen_name}/status/{tweet_id}");
+    for (index, media_url) in media.iter().enumerate() {
         let stem = media_url
             .split('?')
             .next()
@@ -444,17 +551,44 @@ fn push_tweet_result(result: &Value, user_label: &str, items: &mut Vec<MediaItem
         items.push(MediaItem {
             url: media_url.clone(),
             fields,
-            referer: Some(format!("https://x.com/{screen_name}/status/{tweet_id}")),
+            referer: Some(referer.clone()),
+        });
+    }
+    let tp_urls = collect_twitpic_urls(result, &text);
+    if !tp_urls.is_empty() {
+        let mut base = BTreeMap::new();
+        base.insert("category".into(), "twitter".into());
+        base.insert("id".into(), tweet_id.clone());
+        base.insert("tweet_id".into(), tweet_id);
+        base.insert("user".into(), screen_name.clone());
+        base.insert("username".into(), screen_name);
+        base.insert("date".into(), created.clone());
+        base.insert("created_at".into(), created);
+        base.insert("text".into(), text);
+        twitpic_batches.push(TwitpicBatchItem {
+            urls: tp_urls,
+            fields: base,
+            referer,
+            start_num: media.len() + 1,
         });
     }
 }
 
 fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<String>) {
+    let (items, cursor, _) = parse_timeline_with_twitpic(data, user_label);
+    (items, cursor)
+}
+
+fn parse_timeline_with_twitpic(
+    data: &Value,
+    user_label: &str,
+) -> (Vec<MediaItem>, Option<String>, Vec<TwitpicBatchItem>) {
     let Some(instructions) = timeline_instructions(data) else {
-        return (Vec::new(), None);
+        return (Vec::new(), None, Vec::new());
     };
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
+    let mut twitpic_batches = Vec::new();
     for instruction in instructions {
         if let Some(entries) = instruction.get("entries").and_then(Value::as_array) {
             for entry in entries {
@@ -466,11 +600,16 @@ fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<Str
                     continue;
                 }
                 if let Some(result) = entry.pointer("/content/itemContent/tweet_results/result") {
-                    push_tweet_result(result, user_label, &mut items);
+                    push_tweet_result_inner(result, user_label, &mut items, &mut twitpic_batches);
                 } else if let Some(sub_items) = entry.pointer("/content/items").and_then(Value::as_array) {
                     for sub in sub_items {
                         if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
-                            push_tweet_result(result, user_label, &mut items);
+                            push_tweet_result_inner(
+                                result,
+                                user_label,
+                                &mut items,
+                                &mut twitpic_batches,
+                            );
                         }
                     }
                 }
@@ -479,12 +618,12 @@ fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<Str
         if let Some(module_items) = instruction.get("moduleItems").and_then(Value::as_array) {
             for sub in module_items {
                 if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
-                    push_tweet_result(result, user_label, &mut items);
+                    push_tweet_result_inner(result, user_label, &mut items, &mut twitpic_batches);
                 }
             }
         }
     }
-    (items, cursor)
+    (items, cursor, twitpic_batches)
 }
 
 fn parse_user_entries(data: &Value) -> (Vec<String>, Option<String>) {
@@ -558,8 +697,22 @@ async fn graphql_paginate(
             headers.push(("X-CSRF-Token", csrf.as_str()));
         }
         let data = ctx.client.get_json(&endpoint, &headers).await?;
-        let (mut page_items, next_cursor) = parse_timeline(&data, user_label);
+        let (mut page_items, next_cursor, tp_batches) =
+            parse_timeline_with_twitpic(&data, user_label);
         items.append(&mut page_items);
+        if ctx.config.extractor_bool("twitter", "twitpic", false) {
+            for batch in tp_batches {
+                append_twitpic_items(
+                    ctx,
+                    &batch.urls,
+                    &batch.fields,
+                    &batch.referer,
+                    batch.start_num,
+                    &mut items,
+                )
+                .await;
+            }
+        }
         match next_cursor {
             Some(next) if Some(&next) != cursor.as_ref() && !next.is_empty() => {
                 cursor = Some(next);
@@ -1070,6 +1223,29 @@ impl Extractor for TwitterExtractor {
                 referer: Some(url.to_string()),
             });
         }
+        if ctx.config.extractor_bool("twitter", "twitpic", false) {
+            let tp_urls = collect_twitpic_urls(&tweet, &text);
+            if !tp_urls.is_empty() {
+                let mut base = BTreeMap::new();
+                base.insert("category".into(), "twitter".into());
+                base.insert("id".into(), id.clone());
+                base.insert("tweet_id".into(), id);
+                base.insert("user".into(), screen_name.clone());
+                base.insert("username".into(), screen_name);
+                base.insert("date".into(), created.clone());
+                base.insert("created_at".into(), created);
+                base.insert("text".into(), text);
+                append_twitpic_items(
+                    ctx,
+                    &tp_urls,
+                    &base,
+                    url.as_str(),
+                    urls.len() + 1,
+                    &mut items,
+                )
+                .await;
+            }
+        }
         Ok(Extraction { items, queue: Vec::new() })
     }
 
@@ -1223,5 +1399,30 @@ mod tests {
         assert_eq!(items[0].fields.get("user").map(String::as_str), Some("alice"));
         assert_eq!(items[0].fields.get("text").map(String::as_str), Some("hello wolf"));
         assert_eq!(cursor.as_deref(), Some("CURSOR123"));
+    }
+
+    #[test]
+    fn collects_twitpic_links_and_extracts_meta_image() {
+        let tweet = json!({
+            "entities": {
+                "urls": [
+                    {"expanded_url": "http://twitpic.com/abc123"},
+                    {"expanded_url": "https://twitpic.com/photos/user"}
+                ]
+            }
+        });
+        let urls = collect_twitpic_urls(&tweet, "look https://twitpic.com/xyz789!");
+        assert_eq!(
+            urls,
+            vec![
+                "https://twitpic.com/abc123".to_string(),
+                "https://twitpic.com/xyz789".to_string(),
+            ]
+        );
+        let html = r#"<meta name="twitter:image" value="https://d3j5vwomefv46c.cloudfront.net/photos/large/abc.jpg">"#;
+        assert_eq!(
+            parse_twitpic_image(html).as_deref(),
+            Some("https://d3j5vwomefv46c.cloudfront.net/photos/large/abc.jpg")
+        );
     }
 }

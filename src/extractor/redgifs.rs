@@ -26,6 +26,8 @@ fn is_host(url: &Url) -> bool {
     };
     host == "redgifs.com"
         || host.ends_with(".redgifs.com")
+        || host == "gfycat.com"
+        || host.ends_with(".gfycat.com")
         || host == "gifdeliverynetwork.com"
         || host.ends_with(".gifdeliverynetwork.com")
 }
@@ -57,6 +59,20 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     if host.contains("gifdeliverynetwork") {
         return segments.last().map(|id| Mode::Gif {
             id: (*id).to_string(),
+        });
+    }
+    if host == "gfycat.com" || host.ends_with(".gfycat.com") {
+        let raw_id = match segments.as_slice() {
+            ["gifs", "detail", id] | [_, id] | [id] => Some(*id),
+            _ => None,
+        }?;
+        let clean_id = raw_id.split('-').next().unwrap_or(raw_id);
+        let clean_id = clean_id.split('.').next().unwrap_or(clean_id);
+        if clean_id.is_empty() || !clean_id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+        return Some(Mode::Gif {
+            id: clean_id.to_string(),
         });
     }
     match segments.as_slice() {
@@ -418,6 +434,18 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://i.redgifs.com/i/test123.mp4").unwrap()),
             Some(Mode::Gif { id }) if id == "test123"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://gfycat.com/CoolGifId").unwrap()),
+            Some(Mode::Gif { id }) if id == "CoolGifId"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.gfycat.com/gifs/detail/DetailId42").unwrap()),
+            Some(Mode::Gif { id }) if id == "DetailId42"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://fr.gfycat.com/lang/SlugId-some-words").unwrap()),
+            Some(Mode::Gif { id }) if id == "SlugId"
         ));
     }
 
