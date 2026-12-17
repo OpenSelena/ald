@@ -390,37 +390,6 @@ impl Extractor for NewgroundsExtractor {
                     queue,
                 })
             }
-            Mode::Following { user, start_page } => {
-                let base = format!("https://{user}.newgrounds.com/favorites/following");
-                let mut queue = Vec::new();
-                for page in (start_page..).take(100) {
-                    let Ok(data) = ctx
-                        .client
-                        .get_json(
-                            &format!("{base}?page={page}&isAjaxRequest=1"),
-                            &[("Referer", &base), ("X-Requested-With", "XMLHttpRequest")],
-                        )
-                        .await
-                    else {
-                        break;
-                    };
-                    let comp = data.get("component").and_then(Value::as_str).unwrap_or("");
-                    let found = extract_following_users(comp);
-                    let count = found.len();
-                    for u in found {
-                        if !queue.contains(&u) {
-                            queue.push(u);
-                        }
-                    }
-                    if count < 24 {
-                        break;
-                    }
-                }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
             Mode::Favorites {
                 user,
                 kind,
@@ -538,37 +507,6 @@ impl Extractor for NewgroundsExtractor {
                         }
                     }
                     if found == 0 {
-                        break;
-                    }
-                }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
-            Mode::Following { user, start_page } => {
-                let base = format!("https://{user}.newgrounds.com/favorites/following");
-                let mut queue = Vec::new();
-                for page in (start_page..).take(100) {
-                    let Ok(data) = ctx
-                        .client
-                        .get_json(
-                            &format!("{base}?page={page}&isAjaxRequest=1"),
-                            &[("Referer", &base), ("X-Requested-With", "XMLHttpRequest")],
-                        )
-                        .await
-                    else {
-                        break;
-                    };
-                    let comp = data.get("component").and_then(Value::as_str).unwrap_or("");
-                    let found = extract_following_users(comp);
-                    let count = found.len();
-                    for u in found {
-                        if !queue.contains(&u) {
-                            queue.push(u);
-                        }
-                    }
-                    if count < 24 {
                         break;
                     }
                 }

@@ -374,6 +374,7 @@ impl Extractor for InkbunnyExtractor {
                 }
                 search_all(ctx, &sid, &params).await?
             }
+            Mode::Following { .. } => unreachable!(),
         };
         Ok(Extraction {
             items,
