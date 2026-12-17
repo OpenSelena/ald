@@ -14,7 +14,7 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Cache & Archive | SQLite download archive (`--download-archive`) and SQLite KV cache (`~/.cache/ald/cache.sqlite3`) |
 | Downloader | async streaming, `.part` `Range` resume, `--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, HTTP `Last-Modified` mtime, `text:` inline writer, `yt-dlp` (`ytdl:`), queued URL following |
 | Postprocessors | `rename`, `exec`, `metadata`, `mtime`, `zip`, `ugoira`, `classify`, `directory`, `hash` (`md5`/`sha1`/`sha256`), `compare` (`replace`/`enumerate`), `actions`, plus per-op `filter` conditions |
-| Extractors | Full `gallery-dl` site coverage (247 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
+| Extractors | Full `gallery-dl` site coverage (249 extractor modules across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
 
 Supported sites so far:
 

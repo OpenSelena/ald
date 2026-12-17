@@ -143,6 +143,7 @@ pub mod nitter;
 pub mod noop;
 pub mod nozomi;
 pub mod nsfwalbum;
+pub mod nudostar;
 pub mod oauth;
 pub mod okporn;
 pub mod paheal;
@@ -212,6 +213,7 @@ pub mod toyhouse;
 pub mod tumblr;
 pub mod tumblrgallery;
 pub mod tungsten;
+pub mod turbo;
 pub mod twibooru;
 pub mod twitter;
 pub mod unsplash;
@@ -557,6 +559,8 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
             Box::new(yiffverse::YiffverseExtractor),
             Box::new(yourlesbians::YourlesbiansExtractor),
             Box::new(urlshortener::UrlshortenerExtractor),
+            Box::new(nudostar::NudostarExtractor),
+            Box::new(turbo::TurboExtractor),
             Box::new(lolisafe::LolisafeExtractor),
             Box::new(directlink::DirectlinkExtractor),
             Box::new(ytdl::YtdlExtractor),
@@ -669,6 +673,34 @@ mod tests {
                 .unwrap()
                 .category(),
             "urlshortener"
+        );
+    }
+
+    #[test]
+    fn resolves_nudostar_and_turbo_before_fallbacks() {
+        assert_eq!(
+            find(&Url::parse("https://nudostar.tv/models/alice/").unwrap())
+                .unwrap()
+                .category(),
+            "nudostar"
+        );
+        assert_eq!(
+            find(&Url::parse("https://nudostar.com/forum/threads/topic.99/").unwrap())
+                .unwrap()
+                .category(),
+            "nudostarforum"
+        );
+        assert_eq!(
+            find(&Url::parse("https://turbo.cr/a/abc123").unwrap())
+                .unwrap()
+                .category(),
+            "turbo"
+        );
+        assert_eq!(
+            find(&Url::parse("https://saint2.su/embed/clip9").unwrap())
+                .unwrap()
+                .category(),
+            "turbo"
         );
     }
 
