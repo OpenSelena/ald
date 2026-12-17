@@ -95,15 +95,6 @@ struct QueueEntry {
     parent_dir: Option<PathBuf>,
 }
 
-fn build_dest_path(
-    config: &RuntimeConfig,
-    dir_fmt: &str,
-    file_fmt: &str,
-    raw_fields: &BTreeMap<String, String>,
-) -> PathBuf {
-    build_dest_path_in_base(config, &config.base_dir, dir_fmt, file_fmt, raw_fields)
-}
-
 fn build_dest_path_in_base(
     config: &RuntimeConfig,
     base_dir: &Path,
@@ -1074,7 +1065,13 @@ mod tests {
             ("id".into(), "../escape".into()),
             ("extension".into(), "jpeg".into()),
         ]);
-        let dest = build_dest_path(&cfg, "{category}/{artist}", "{id}.{extension}", &fields);
+        let dest = build_dest_path_in_base(
+            &cfg,
+            &cfg.base_dir,
+            "{category}/{artist}",
+            "{id}.{extension}",
+            &fields,
+        );
         assert_eq!(
             dest,
             PathBuf::from("/tmp/out/site/bad_name_here/.._escape.jpg")
