@@ -6,9 +6,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::io::AsyncWriteExt;
 
 use crate::archive::Archive;
-use crate::http::{http_date_to_epoch, retry_after_ms, Client};
+use crate::http::{http_date_to_epoch, sleep_range_ms, Client};
 use crate::postprocess::{
-    compare_before_replace, has_compare_op, CompareDecision, PostEvent, PostOpSpec,
+    compare_before_replace, has_compare_op, CompareDecision, CompareEqualAction, PostEvent,
+    PostOp, PostOpSpec,
 };
 
 #[derive(Clone, Debug)]
@@ -23,10 +24,22 @@ pub struct Task {
 
 #[derive(Debug)]
 pub enum Outcome {
-    Downloaded { dest: PathBuf, bytes: u64 },
-    Skipped { dest: PathBuf, reason: &'static str },
-    Simulated { dest: PathBuf },
-    Failed { dest: PathBuf, error: String },
+    Downloaded {
+        dest: PathBuf,
+        bytes: u64,
+    },
+    Skipped {
+        dest: PathBuf,
+        reason: &'static str,
+        compare_action: Option<(CompareEqualAction, usize)>,
+    },
+    Simulated {
+        dest: PathBuf,
+    },
+    Failed {
+        dest: PathBuf,
+        error: String,
+    },
 }
 
 pub struct DownloadOptions {
@@ -39,6 +52,8 @@ pub struct DownloadOptions {
     pub rate_limit: Option<u64>,
     pub filesize_min: Option<u64>,
     pub filesize_max: Option<u64>,
+    pub sleep_ms: Option<(u64, u64)>,
+    pub sleep_skip_ms: Option<(u64, u64)>,
     pub postprocessors: Vec<PostOpSpec>,
 }
 
@@ -50,7 +65,7 @@ enum AttemptResult {
     Skipped(&'static str),
     Retryable {
         error: String,
-        wait_ms: Option<u64>,
+        wait_ms: u64,
     },
     Fatal(String),
 }
@@ -80,28 +95,49 @@ pub async fn download_one(
     opts: &DownloadOptions,
 ) -> Outcome {
     let mut fields = task.fields.clone();
-    let _ = crate::postprocess::apply_event(
-        &opts.postprocessors,
+    // Execute non-print Prepare ops (e.g. RenameFrom) before exists check;
+    // Print ops on Prepare are evaluated once in app.rs so -N/--Print don't duplicate.
+    let non_print_prepare: Vec<PostOpSpec> = opts
+        .postprocessors
+        .iter()
+        .filter(|spec| !matches!(spec.op, PostOp::Print { .. }))
+        .cloned()
+        .collect();
+    if let Err(err) = crate::postprocess::apply_event(
+        &non_print_prepare,
         PostEvent::Prepare,
         &task.dest,
         &mut fields,
         &task.url,
-    );
+    ) {
+        return Outcome::Failed {
+            dest: task.dest,
+            error: format!("prepare hook failed: {err:#}"),
+        };
+    }
 
     if let Some(archive) = archive {
         if let Ok(true) = archive.contains(&task.archive_key) {
+            if let Some(sleep) = opts.sleep_skip_ms {
+                sleep_range_ms(sleep).await;
+            }
             return Outcome::Skipped {
                 dest: task.dest,
                 reason: "archive",
+                compare_action: None,
             };
         }
     }
 
     let compare_active = has_compare_op(&opts.postprocessors);
     if !opts.force && !compare_active && task.dest.exists() {
+        if let Some(sleep) = opts.sleep_skip_ms {
+            sleep_range_ms(sleep).await;
+        }
         return Outcome::Skipped {
             dest: task.dest,
             reason: "exists",
+            compare_action: None,
         };
     }
     if opts.simulate {
@@ -128,6 +164,7 @@ pub async fn download_one(
             return Outcome::Skipped {
                 dest: task.dest,
                 reason,
+                compare_action: None,
             };
         }
         if let Err(err) = tokio::fs::write(&part, text_body.as_bytes()).await {
@@ -136,11 +173,19 @@ pub async fn download_one(
                 error: format!("failed to write {}: {err}", part.display()),
             };
         }
-        return finalize_download(archive, &task, &mut fields, opts, &part, bytes, None).await;
+        let outcome = finalize_download(archive, &task, &mut fields, opts, &part, bytes, None).await;
+        if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
+            sleep_range_ms(sleep).await;
+        }
+        return outcome;
     }
 
     if let Some(original) = task.url.strip_prefix("ytdl:").map(str::to_string) {
-        return download_ytdl(archive, task, opts, &part, &original).await;
+        let outcome = download_ytdl(archive, task, opts, &part, &original).await;
+        if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
+            sleep_range_ms(sleep).await;
+        }
+        return outcome;
     }
 
     let mut last_error = String::new();
@@ -150,9 +195,9 @@ pub async fn download_one(
         } else {
             tokio::fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0)
         };
-        match try_once(client, &task, &part, resume_from, opts).await {
+        match try_once(client, &task, &part, resume_from, attempt, opts).await {
             AttemptResult::Downloaded { bytes, mtime_epoch } => {
-                return finalize_download(
+                let outcome = finalize_download(
                     archive,
                     &task,
                     &mut fields,
@@ -162,12 +207,20 @@ pub async fn download_one(
                     mtime_epoch,
                 )
                 .await;
+                if let (Outcome::Downloaded { .. }, Some(sleep)) = (&outcome, opts.sleep_ms) {
+                    sleep_range_ms(sleep).await;
+                }
+                return outcome;
             }
             AttemptResult::Skipped(reason) => {
                 let _ = tokio::fs::remove_file(&part).await;
+                if let Some(sleep) = opts.sleep_skip_ms {
+                    sleep_range_ms(sleep).await;
+                }
                 return Outcome::Skipped {
                     dest: task.dest,
                     reason,
+                    compare_action: None,
                 };
             }
             AttemptResult::Fatal(error) => {
@@ -179,8 +232,7 @@ pub async fn download_one(
             AttemptResult::Retryable { error, wait_ms } => {
                 last_error = error;
                 if attempt < opts.retries {
-                    let sleep_ms = wait_ms.unwrap_or(1000 * (attempt as u64 + 1));
-                    tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
                 }
             }
         }
@@ -202,11 +254,18 @@ async fn finalize_download(
 ) -> Outcome {
     let target_dest = match compare_before_replace(&opts.postprocessors, &task.dest, part, fields) {
         Ok(CompareDecision::NotConfigured) => task.dest.clone(),
-        Ok(CompareDecision::EqualSkip { .. }) => {
+        Ok(CompareDecision::EqualSkip {
+            equal_action,
+            equal_max,
+        }) => {
             let _ = tokio::fs::remove_file(part).await;
+            if let Some(sleep) = opts.sleep_skip_ms {
+                sleep_range_ms(sleep).await;
+            }
             return Outcome::Skipped {
                 dest: task.dest.clone(),
                 reason: "compare",
+                compare_action: equal_action.map(|a| (a, equal_max)),
             };
         }
         Ok(CompareDecision::DifferentUseTarget(p)) => p,
@@ -312,6 +371,7 @@ async fn download_ytdl(
                     return Outcome::Skipped {
                         dest: task.dest,
                         reason,
+                        compare_action: None,
                     };
                 }
                 if let Err(err) = tokio::fs::rename(&produced, &task.dest).await {
@@ -370,6 +430,7 @@ async fn try_once(
     task: &Task,
     part: &Path,
     resume_from: u64,
+    attempt: u32,
     opts: &DownloadOptions,
 ) -> AttemptResult {
     client.pace_request().await;
@@ -397,14 +458,14 @@ async fn try_once(
         Err(err) => {
             return AttemptResult::Retryable {
                 error: format!("GET {}: {err:#}", task.url),
-                wait_ms: None,
+                wait_ms: client.retry_wait_ms(None, attempt, None),
             };
         }
     };
 
     let status = resp.status();
     if !status.is_success() {
-        let wait_ms = retry_after_ms(resp.headers());
+        let wait_ms = client.retry_wait_ms(Some(status.as_u16()), attempt, Some(resp.headers()));
         let retryable = status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
         let body = resp.text().await.unwrap_or_default();
         let snippet: String = body.chars().take(200).collect();
@@ -464,7 +525,7 @@ async fn try_once(
             Err(err) => {
                 return AttemptResult::Retryable {
                     error: format!("failed reading {}: {err:#}", task.url),
-                    wait_ms: None,
+                    wait_ms: client.retry_wait_ms(None, attempt, None),
                 };
             }
         };
@@ -537,6 +598,8 @@ mod tests {
             rate_limit: None,
             filesize_min: Some(2),
             filesize_max: Some(100),
+            sleep_ms: None,
+            sleep_skip_ms: None,
             postprocessors: Vec::new(),
         };
         let task = Task {

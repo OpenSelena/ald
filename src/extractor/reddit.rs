@@ -301,8 +301,11 @@ impl Extractor for RedditExtractor {
             &format!("reddit:refresh-token:#{client_id}"),
         );
         let auth_bearer = if let Some(rt) = refresh_token {
-            Some(
-                oauth2_refresh_bearer(
+            let cache_key = format!("reddit:bearer:{client_id}");
+            if let Some(cached) = ctx.cache_get(&cache_key) {
+                Some(cached)
+            } else {
+                let fresh = oauth2_refresh_bearer(
                     ctx.client.raw(),
                     "https://www.reddit.com/api/v1/access_token",
                     client_id,
@@ -310,8 +313,10 @@ impl Extractor for RedditExtractor {
                     &rt,
                     Some(&ua),
                 )
-                .await?,
-            )
+                .await?;
+                ctx.cache_set(&cache_key, &fresh, Some(3500));
+                Some(fresh)
+            }
         } else {
             None
         };

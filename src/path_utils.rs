@@ -145,6 +145,106 @@ pub fn parse_sleep_range(spec: &str) -> Result<(u64, u64)> {
     }
 }
 
+#[derive(Debug, Clone)]
+pub enum RetrySleepMode {
+    Fixed((u64, u64)),
+    Linear {
+        base_ms: (u64, u64),
+        start_ms: u64,
+        max_ms: u64,
+    },
+    Exponential {
+        base_factor: f64,
+        value_ms: (u64, u64),
+        start_ms: u64,
+        max_ms: u64,
+    },
+}
+
+impl RetrySleepMode {
+    pub fn parse(spec: &str) -> Result<Self> {
+        let trimmed = spec.trim();
+        let Some((lhs, rhs)) = trimmed.split_once('=') else {
+            return Ok(Self::Fixed(parse_sleep_range(trimmed)?));
+        };
+        let value_ms = parse_sleep_range(rhs)?;
+        let (kind, args) = lhs.split_once(':').unwrap_or((lhs, ""));
+        if "exponential".starts_with(kind.trim()) {
+            let mut parts = args.split(':');
+            let factor = parts
+                .next()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<f64>().ok())
+                .unwrap_or(2.0);
+            let start_ms = parts
+                .next()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|s| (s * 1000.0).round() as u64)
+                .unwrap_or(0);
+            let max_ms = parts
+                .next()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|s| (s * 1000.0).round() as u64)
+                .unwrap_or(3_600_000);
+            return Ok(Self::Exponential {
+                base_factor: factor,
+                value_ms,
+                start_ms,
+                max_ms,
+            });
+        }
+        if "linear".starts_with(kind.trim()) {
+            let mut parts = args.split(':');
+            let start_ms = parts
+                .next()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|s| (s * 1000.0).round() as u64)
+                .unwrap_or(0);
+            let max_ms = parts
+                .next()
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|s| (s * 1000.0).round() as u64)
+                .unwrap_or(3_600_000);
+            return Ok(Self::Linear {
+                base_ms: value_ms,
+                start_ms,
+                max_ms,
+            });
+        }
+        Err(anyhow!("invalid duration type: {kind}"))
+    }
+
+    pub fn delay_ms(&self, attempt_one_based: u32) -> u64 {
+        let pick = |(lo, hi): (u64, u64)| if lo >= hi { lo } else { lo + (hi - lo) / 2 };
+        let n = attempt_one_based.max(1) as f64;
+        match self {
+            Self::Fixed(r) => pick(*r),
+            Self::Linear {
+                base_ms,
+                start_ms,
+                max_ms,
+            } => {
+                let raw = start_ms.saturating_add((pick(*base_ms) as f64 * n).round() as u64);
+                raw.min(*max_ms)
+            }
+            Self::Exponential {
+                base_factor,
+                value_ms,
+                start_ms,
+                max_ms,
+            } => {
+                let mult = base_factor.powf(n - 1.0);
+                let scaled = (pick(*value_ms) as f64 * mult).round() as u64;
+                start_ms.saturating_add(scaled).min(*max_ms)
+            }
+        }
+    }
+}
+
 fn parse_single_secs(s: &str) -> Result<f64> {
     let t = s.trim();
     if let Some(ms) = t.strip_suffix("ms") {
@@ -381,6 +481,13 @@ mod tests {
         assert_eq!(parse_bytes("1.5MiB").unwrap(), 1_572_864);
         assert_eq!(parse_sleep_range("500ms").unwrap(), (500, 500));
         assert_eq!(parse_sleep_range("1-2.5").unwrap(), (1000, 2500));
+
+        let exp = RetrySleepMode::parse("exponential:2:1:30=1").unwrap();
+        assert_eq!(exp.delay_ms(1), 2000);
+        assert_eq!(exp.delay_ms(2), 3000);
+        let lin = RetrySleepMode::parse("linear:1:10=2").unwrap();
+        assert_eq!(lin.delay_ms(1), 3000);
+        assert_eq!(lin.delay_ms(10), 10_000);
     }
 
     #[test]

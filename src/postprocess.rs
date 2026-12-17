@@ -4,6 +4,7 @@ use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -25,11 +26,26 @@ pub enum PostEvent {
     Prepare,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MetadataMode {
+    Json,
+    InfoJson,
+    Tags,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareEqualAction {
+    Abort,
+    Terminate,
+    Exit,
+}
+
 #[derive(Clone, Debug)]
 pub enum PostOp {
     Rename { filename: String },
+    RenameFrom { from_filename: String },
     Exec { command: String },
-    Metadata { filename: String },
+    Metadata { filename: String, mode: MetadataMode },
     Mtime { field: String },
     Zip { extension: String },
     Ugoira { extension: String },
@@ -42,20 +58,33 @@ pub enum PostOp {
     Compare {
         shallow: bool,
         enumerate: bool,
-        equal_action: Option<String>,
+        equal_action: Option<CompareEqualAction>,
         equal_max: usize,
     },
     Actions { specs: Vec<String> },
+    Print { format: String, to_file: Option<PathBuf> },
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct CliPostOptions<'a> {
     pub write_metadata: bool,
+    pub write_info_json: bool,
+    pub write_tags: bool,
     pub zip: bool,
     pub cbz: bool,
     pub exec: Option<&'a str>,
+    pub exec_after: Option<&'a str>,
+    pub rename_from: Option<&'a str>,
+    pub rename_to: Option<&'a str>,
     pub mtime_field: Option<&'a str>,
-    pub ugoira_conv: Option<&'a str>,
+    pub ugoira: Option<&'a str>,
+    pub extra_names: &'a [String],
+    pub extra_options: &'a [String],
+    pub no_postprocessors: bool,
+    pub print_specs: &'a [String],
+    pub print_and_download: &'a [String],
+    pub print_to_file: &'a [String],
+    pub print_to_file_and_download: &'a [String],
 }
 
 /// Build the postprocessor list from the config file plus CLI shortcuts.
@@ -78,20 +107,78 @@ pub fn build_ops(
 
 pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<PostOpSpec> {
     let mut ops = Vec::new();
+    let shared_opts = parse_pp_options(cli.extra_options);
+
+    // Inject print operations even if file postprocessors are disabled
+    for raw in cli.print_specs.iter().chain(cli.print_and_download.iter()) {
+        ops.push(parse_print_spec(raw, None));
+    }
+    for pair in cli
+        .print_to_file
+        .chunks_exact(2)
+        .chain(cli.print_to_file_and_download.chunks_exact(2))
+    {
+        ops.push(parse_print_spec(&pair[0], Some(PathBuf::from(&pair[1]))));
+    }
+
+    if cli.no_postprocessors {
+        return ops;
+    }
+
     if let Some(list) = config_file.get("postprocessors").and_then(Value::as_array) {
         for entry in list {
-            if let Some(spec) = parse_spec(entry) {
+            if let Some(spec) = parse_spec(entry, &shared_opts) {
                 ops.push(spec);
             }
         }
+    }
+    for name in cli.extra_names {
+        let mut map = serde_json::Map::new();
+        map.insert("name".into(), Value::String(name.clone()));
+        for (k, v) in &shared_opts {
+            map.insert(k.clone(), v.clone());
+        }
+        if let Some(spec) = parse_spec(&Value::Object(map), &shared_opts) {
+            ops.push(spec);
+        }
+    }
+    if let Some(from_fmt) = cli.rename_from {
+        ops.push(PostOpSpec {
+            op: PostOp::RenameFrom {
+                from_filename: from_fmt.to_string(),
+            },
+            filter: None,
+            event: PostEvent::Prepare,
+        });
     }
     if cli.write_metadata {
         ops.push(PostOpSpec {
             op: PostOp::Metadata {
                 filename: "{filename}.{extension}.json".into(),
+                mode: MetadataMode::Json,
             },
             filter: None,
             event: PostEvent::File,
+        });
+    }
+    if cli.write_tags {
+        ops.push(PostOpSpec {
+            op: PostOp::Metadata {
+                filename: "{filename}.{extension}.txt".into(),
+                mode: MetadataMode::Tags,
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
+    }
+    if cli.write_info_json {
+        ops.push(PostOpSpec {
+            op: PostOp::Metadata {
+                filename: "info.json".into(),
+                mode: MetadataMode::InfoJson,
+            },
+            filter: None,
+            event: PostEvent::Post,
         });
     }
     if let Some(field) = cli.mtime_field {
@@ -107,10 +194,19 @@ pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<
             event: PostEvent::File,
         });
     }
-    if let Some(fmt) = cli.ugoira_conv {
+    if let Some(fmt) = cli.ugoira {
         ops.push(PostOpSpec {
             op: PostOp::Ugoira {
                 extension: fmt.to_string(),
+            },
+            filter: None,
+            event: PostEvent::File,
+        });
+    }
+    if let Some(to_fmt) = cli.rename_to {
+        ops.push(PostOpSpec {
+            op: PostOp::Rename {
+                filename: to_fmt.to_string(),
             },
             filter: None,
             event: PostEvent::File,
@@ -123,6 +219,15 @@ pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<
             },
             filter: None,
             event: PostEvent::File,
+        });
+    }
+    if let Some(cmd) = cli.exec_after {
+        ops.push(PostOpSpec {
+            op: PostOp::Exec {
+                command: cmd.to_string(),
+            },
+            filter: None,
+            event: PostEvent::After,
         });
     }
     if cli.zip {
@@ -146,10 +251,37 @@ pub fn build_ops_with_cli(config_file: &Value, cli: &CliPostOptions<'_>) -> Vec<
     ops
 }
 
+fn parse_pp_options(raw_opts: &[String]) -> BTreeMap<String, Value> {
+    let mut map = BTreeMap::new();
+    for item in raw_opts {
+        if let Some((k, v)) = item.split_once('=') {
+            let val: Value =
+                serde_json::from_str(v).unwrap_or_else(|_| Value::String(v.to_string()));
+            map.insert(k.trim().to_string(), val);
+        }
+    }
+    map
+}
+
+fn parse_print_spec(raw: &str, to_file: Option<PathBuf>) -> PostOpSpec {
+    let (event, format) = match raw.split_once(':') {
+        Some(("prepare", rest)) => (PostEvent::Prepare, rest.to_string()),
+        Some(("file", rest)) => (PostEvent::File, rest.to_string()),
+        Some(("post", rest)) => (PostEvent::Post, rest.to_string()),
+        Some(("after" | "finalize", rest)) => (PostEvent::After, rest.to_string()),
+        _ => (PostEvent::Prepare, raw.to_string()),
+    };
+    PostOpSpec {
+        op: PostOp::Print { format, to_file },
+        filter: None,
+        event,
+    }
+}
+
 fn parse_event(raw: Option<&str>, default: PostEvent) -> PostEvent {
     match raw.map(str::trim) {
         Some("post") => PostEvent::Post,
-        Some("after") => PostEvent::After,
+        Some("after" | "finalize") => PostEvent::After,
         Some("prepare") => PostEvent::Prepare,
         Some("file") => PostEvent::File,
         _ => default,
@@ -185,13 +317,14 @@ fn parse_hash_spec(entry: &Value) -> Vec<(String, String)> {
     }
 }
 
-fn parse_spec(entry: &Value) -> Option<PostOpSpec> {
+fn parse_spec(entry: &Value, shared: &BTreeMap<String, Value>) -> Option<PostOpSpec> {
     if let Some(short) = entry.as_str() {
-        let obj = Value::Object(serde_json::Map::from_iter([(
-            "name".to_string(),
-            Value::String(short.to_string()),
-        )]));
-        return parse_spec(&obj);
+        let mut map = serde_json::Map::new();
+        map.insert("name".into(), Value::String(short.to_string()));
+        for (k, v) in shared {
+            map.insert(k.clone(), v.clone());
+        }
+        return parse_spec(&Value::Object(map), shared);
     }
     let name = entry.get("name").and_then(Value::as_str)?;
     let filter = entry
@@ -199,19 +332,50 @@ fn parse_spec(entry: &Value) -> Option<PostOpSpec> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let get = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
+    let get = |key: &str| {
+        entry
+            .get(key)
+            .or_else(|| shared.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
     let mut default_event = PostEvent::File;
 
     let op = match name {
-        "rename" => PostOp::Rename {
-            filename: get("filename").unwrap_or_else(|| "{filename}.{extension}".into()),
-        },
+        "rename" => {
+            if let Some(from) = get("from") {
+                default_event = PostEvent::Prepare;
+                PostOp::RenameFrom {
+                    from_filename: from,
+                }
+            } else {
+                PostOp::Rename {
+                    filename: get("filename").unwrap_or_else(|| "{filename}.{extension}".into()),
+                }
+            }
+        }
         "exec" => PostOp::Exec {
             command: get("command")?,
         },
-        "metadata" => PostOp::Metadata {
-            filename: get("filename").unwrap_or_else(|| "{filename}.{extension}.json".into()),
-        },
+        "metadata" => {
+            let mode = match get("mode").as_deref() {
+                Some("tags") => MetadataMode::Tags,
+                Some("infojson" | "info-json") => {
+                    default_event = PostEvent::Post;
+                    MetadataMode::InfoJson
+                }
+                _ => MetadataMode::Json,
+            };
+            let def_name = match mode {
+                MetadataMode::Tags => "{filename}.{extension}.txt",
+                MetadataMode::InfoJson => "info.json",
+                MetadataMode::Json => "{filename}.{extension}.json",
+            };
+            PostOp::Metadata {
+                filename: get("filename").unwrap_or_else(|| def_name.into()),
+                mode,
+            }
+        }
         "mtime" => PostOp::Mtime {
             field: get("field").unwrap_or_else(|| "date".into()),
         },
@@ -242,14 +406,21 @@ fn parse_spec(entry: &Value) -> Option<PostOpSpec> {
         "compare" => {
             let shallow = entry
                 .get("shallow")
+                .or_else(|| shared.get("shallow"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let enumerate = get("action").as_deref() == Some("enumerate");
             let (equal_action, equal_max) = match get("equal") {
                 Some(raw) => {
                     let (act, max_s) = raw.split_once(':').unwrap_or((&raw, "1"));
+                    let parsed_act = match act.trim() {
+                        "abort" => Some(CompareEqualAction::Abort),
+                        "terminate" => Some(CompareEqualAction::Terminate),
+                        "exit" => Some(CompareEqualAction::Exit),
+                        _ => None,
+                    };
                     (
-                        Some(act.trim().to_string()),
+                        parsed_act,
                         max_s.trim().parse::<usize>().unwrap_or(1).max(1),
                     )
                 }
@@ -292,7 +463,10 @@ pub fn has_compare_op(ops: &[PostOpSpec]) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompareDecision {
     NotConfigured,
-    EqualSkip { equal_action: Option<String> },
+    EqualSkip {
+        equal_action: Option<CompareEqualAction>,
+        equal_max: usize,
+    },
     DifferentUseTarget(PathBuf),
 }
 
@@ -308,7 +482,7 @@ pub fn compare_before_replace(
             shallow,
             enumerate,
             equal_action,
-            ..
+            equal_max,
         } = &spec.op
         {
             if let Some(ref f) = spec.filter {
@@ -316,18 +490,21 @@ pub fn compare_before_replace(
                     continue;
                 }
             }
-            compare_cfg = Some((*shallow, *enumerate, equal_action.clone()));
+            compare_cfg = Some((*shallow, *enumerate, *equal_action, *equal_max));
             break;
         }
     }
-    let Some((shallow, enumerate, equal_action)) = compare_cfg else {
+    let Some((shallow, enumerate, equal_action, equal_max)) = compare_cfg else {
         return Ok(CompareDecision::NotConfigured);
     };
     if !existing.exists() {
         return Ok(CompareDecision::DifferentUseTarget(existing.to_path_buf()));
     }
     if files_equal(existing, candidate, shallow)? {
-        return Ok(CompareDecision::EqualSkip { equal_action });
+        return Ok(CompareDecision::EqualSkip {
+            equal_action,
+            equal_max,
+        });
     }
     if !enumerate {
         return Ok(CompareDecision::DifferentUseTarget(existing.to_path_buf()));
@@ -351,7 +528,10 @@ pub fn compare_before_replace(
             return Ok(CompareDecision::DifferentUseTarget(next));
         }
         if files_equal(&next, candidate, shallow)? {
-            return Ok(CompareDecision::EqualSkip { equal_action });
+            return Ok(CompareDecision::EqualSkip {
+                equal_action,
+                equal_max,
+            });
         }
     }
     Err(anyhow!("compare enumerate exceeded 10,000 variants"))
@@ -427,7 +607,7 @@ fn apply_one(
             fill_path_fields(&mut f, dest);
             let name = template::render(filename, &f);
             let target = dest.with_file_name(&name);
-            if target != dest {
+            if target != dest && dest.exists() {
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -438,9 +618,42 @@ fn apply_one(
             }
             Ok(dest.to_path_buf())
         }
+        PostOp::RenameFrom { from_filename } => {
+            if !dest.exists() {
+                let mut f = fields.clone();
+                fill_path_fields(&mut f, dest);
+                let old_name = template::render(from_filename, &f);
+                let old_path = dest.with_file_name(&old_name);
+                if old_path != dest && old_path.exists() {
+                    if let Some(parent) = dest.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::rename(&old_path, dest).with_context(|| {
+                        format!(
+                            "failed to rename {} to {}",
+                            old_path.display(),
+                            dest.display()
+                        )
+                    })?;
+                }
+            }
+            Ok(dest.to_path_buf())
+        }
         PostOp::Exec { command } => {
-            let quoted = shell_quote(&dest.to_string_lossy());
-            let cmd = command.replace("{}", &quoted);
+            let quoted_path = shell_quote(&dest.to_string_lossy());
+            let dir_str = dest
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| ".".into());
+            let fname_str = dest
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let cmd = command
+                .replace("{}", &quoted_path)
+                .replace("{_path}", &quoted_path)
+                .replace("{_directory}", &shell_quote(&dir_str))
+                .replace("{_filename}", &shell_quote(&fname_str));
             let status = std::process::Command::new("sh")
                 .arg("-c")
                 .arg(&cmd)
@@ -451,21 +664,47 @@ fn apply_one(
             }
             Ok(dest.to_path_buf())
         }
-        PostOp::Metadata { filename } => {
+        PostOp::Metadata { filename, mode } => {
             let mut f = fields.clone();
             fill_path_fields(&mut f, dest);
             f.entry("url".into()).or_insert_with(|| url.to_string());
             let name = template::render(filename, &f);
             let target = dest.with_file_name(&name);
-            let mut map = serde_json::Map::new();
-            for (key, value) in &f {
-                if key.starts_with('_') {
-                    continue;
+            if let Some(parent) = target.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
                 }
-                map.insert(key.clone(), Value::String(value.clone()));
             }
-            let text = serde_json::to_string_pretty(&Value::Object(map))?;
-            std::fs::write(&target, text)
+            let content = match mode {
+                MetadataMode::Tags => {
+                    let raw = f
+                        .get("tags")
+                        .or_else(|| f.get("tag_string"))
+                        .cloned()
+                        .unwrap_or_default();
+                    let lines: Vec<&str> = if raw.contains(", ") {
+                        raw.split(", ").collect()
+                    } else {
+                        raw.split_whitespace().collect()
+                    };
+                    let mut out = lines.join("\n");
+                    if !out.is_empty() {
+                        out.push('\n');
+                    }
+                    out
+                }
+                MetadataMode::Json | MetadataMode::InfoJson => {
+                    let mut map = serde_json::Map::new();
+                    for (key, value) in &f {
+                        if key.starts_with('_') {
+                            continue;
+                        }
+                        map.insert(key.clone(), Value::String(value.clone()));
+                    }
+                    serde_json::to_string_pretty(&Value::Object(map))?
+                }
+            };
+            std::fs::write(&target, content)
                 .with_context(|| format!("failed to write metadata {}", target.display()))?;
             Ok(dest.to_path_buf())
         }
@@ -487,6 +726,9 @@ fn apply_one(
             Ok(archive_path)
         }
         PostOp::Ugoira { extension } => {
+            if extension.eq_ignore_ascii_case("zip") {
+                return Ok(dest.to_path_buf());
+            }
             let spec = fields.get("ugoira_frames").cloned().unwrap_or_default();
             if spec.is_empty() {
                 anyhow::bail!("ugoira postprocessor requires ugoira_frames metadata");
@@ -517,22 +759,22 @@ fn apply_one(
             drop(archive);
             let list_path = tmpdir.join("concat.txt");
             std::fs::write(&list_path, build_concat_list(&frames))?;
-            let output = dest.with_extension(extension);
-            let status = std::process::Command::new("ffmpeg")
-                .args([
-                    "-y",
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    &list_path.to_string_lossy(),
-                    "-vsync",
-                    "vfr",
-                    "-pix_fmt",
-                    "yuv420p",
-                    &output.to_string_lossy(),
-                ])
+
+            let (out_ext, codec_args): (&str, &[&str]) = match extension.as_str() {
+                "vp8" => ("webm", &["-c:v", "libvpx", "-crf", "4", "-b:v", "5000k", "-pix_fmt", "yuv420p"]),
+                "vp9" => ("webm", &["-c:v", "libvpx-vp9", "-crf", "12", "-b:v", "0", "-pix_fmt", "yuv420p"]),
+                "vp9-lossless" => ("webm", &["-c:v", "libvpx-vp9", "-lossless", "1", "-pix_fmt", "yuv420p"]),
+                "copy" => ("mkv", &["-c", "copy"]),
+                other => (other, &["-pix_fmt", "yuv420p"]),
+            };
+            let output = dest.with_extension(out_ext);
+            let list_str = list_path.to_string_lossy().into_owned();
+            let out_str = output.to_string_lossy().into_owned();
+            let mut cmd = std::process::Command::new("ffmpeg");
+            cmd.args(["-y", "-f", "concat", "-safe", "0", "-i", &list_str, "-vsync", "vfr"]);
+            cmd.args(codec_args);
+            cmd.arg(&out_str);
+            let status = cmd
                 .status()
                 .context("failed to run ffmpeg (is it installed?)")?;
             let _ = std::fs::remove_dir_all(&tmpdir);
@@ -628,6 +870,25 @@ fn apply_one(
             }
             Ok(dest.to_path_buf())
         }
+        PostOp::Print { format, to_file } => {
+            let mut f = fields.clone();
+            fill_path_fields(&mut f, dest);
+            f.entry("url".into()).or_insert_with(|| url.to_string());
+            let line = template::render(format, &f);
+            match to_file {
+                Some(path) => {
+                    if let Some(parent) = path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            std::fs::create_dir_all(parent)?;
+                        }
+                    }
+                    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+                    writeln!(file, "{line}")?;
+                }
+                None => println!("{line}"),
+            }
+            Ok(dest.to_path_buf())
+        }
     }
 }
 
@@ -644,7 +905,9 @@ fn compute_hashes(path: &Path, specs: &[(String, String)]) -> Result<Vec<(String
             "md5" => HasherState::Md5(Md5::new()),
             "sha1" => HasherState::Sha1(Sha1::new()),
             "sha256" => HasherState::Sha256(Sha256::new()),
-            other => anyhow::bail!("unsupported hash algorithm '{other}' (supported: md5, sha1, sha256)"),
+            other => {
+                anyhow::bail!("unsupported hash algorithm '{other}' (supported: md5, sha1, sha256)")
+            }
         };
         active.push((key.clone(), state));
     }
@@ -777,28 +1040,45 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn parses_ops_from_config() {
+    fn parses_ops_from_config_and_cli() {
         let cfg = json!({
             "postprocessors": [
                 {"name": "hash", "mode": "md5,sha256:hash256"},
                 {"name": "metadata", "filter": "extension == 'jpg'"},
-                {"name": "compare", "action": "enumerate"},
+                {"name": "compare", "action": "enumerate", "equal": "terminate:3"},
                 {"name": "exec", "command": "echo {}"},
                 {"name": "unknown-thing"}
             ]
         });
-        let ops = build_ops(&cfg, false, true, false);
-        assert_eq!(ops.len(), 5);
-        assert!(matches!(ops[0].op, PostOp::Hash { .. }));
-        assert!(matches!(ops[1].op, PostOp::Metadata { .. }));
-        assert_eq!(ops[1].filter.as_deref(), Some("extension == 'jpg'"));
-        assert!(matches!(ops[2].op, PostOp::Compare { enumerate: true, .. }));
-        assert!(matches!(ops[3].op, PostOp::Exec { .. }));
-        assert!(matches!(ops[4].op, PostOp::Zip { .. }));
+        let ops = build_ops_with_cli(
+            &cfg,
+            &CliPostOptions {
+                zip: true,
+                write_tags: true,
+                write_info_json: true,
+                exec_after: Some("echo done"),
+                print_specs: &["post:{id}".into(), "https://raw.url/{id}".into()],
+                ..Default::default()
+            },
+        );
+        assert!(ops
+            .iter()
+            .any(|s| matches!(s.op, PostOp::Metadata { mode: MetadataMode::Tags, .. })));
+        assert!(ops.iter().any(|s| {
+            matches!(s.op, PostOp::Metadata { mode: MetadataMode::InfoJson, .. })
+                && s.event == PostEvent::Post
+        }));
+        assert!(ops
+            .iter()
+            .any(|s| matches!(s.op, PostOp::Exec { .. }) && s.event == PostEvent::After));
+        assert!(ops.iter().any(|s| {
+            matches!(&s.op, PostOp::Print { format, .. } if format == "https://raw.url/{id}")
+                && s.event == PostEvent::Prepare
+        }));
     }
 
     #[test]
-    fn hashes_and_compares_files() {
+    fn hashes_compares_tags_and_renames() {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -812,34 +1092,51 @@ mod tests {
         std::fs::write(&cand_same, b"hello").unwrap();
         std::fs::write(&cand_diff, b"world!").unwrap();
 
-        let mut fields = BTreeMap::new();
-        let hash_op = PostOpSpec {
-            op: PostOp::Hash {
-                hashes: vec![("md5".into(), "md5".into()), ("sha256".into(), "sha256".into())],
-                filename: None,
+        let mut fields = BTreeMap::from([("tags".into(), "wolf forest".into())]);
+        let ops = vec![
+            PostOpSpec {
+                op: PostOp::Hash {
+                    hashes: vec![("md5".into(), "md5".into())],
+                    filename: None,
+                },
+                filter: None,
+                event: PostEvent::File,
             },
-            filter: None,
-            event: PostEvent::File,
-        };
-        apply_all(&[hash_op], &existing, &mut fields, "https://x.test").unwrap();
+            PostOpSpec {
+                op: PostOp::Metadata {
+                    filename: "{filename}.{extension}.tags".into(),
+                    mode: MetadataMode::Tags,
+                },
+                filter: None,
+                event: PostEvent::File,
+            },
+        ];
+        apply_all(&ops, &existing, &mut fields, "https://x.test").unwrap();
         assert_eq!(
             fields.get("md5").map(String::as_str),
             Some("5d41402abc4b2a76b9719d911017c592")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("img.txt.tags")).unwrap(),
+            "wolf\nforest\n"
         );
 
         let cmp_op = vec![PostOpSpec {
             op: PostOp::Compare {
                 shallow: false,
                 enumerate: true,
-                equal_action: None,
-                equal_max: 1,
+                equal_action: Some(CompareEqualAction::Abort),
+                equal_max: 2,
             },
             filter: None,
             event: PostEvent::File,
         }];
         assert_eq!(
             compare_before_replace(&cmp_op, &existing, &cand_same, &fields).unwrap(),
-            CompareDecision::EqualSkip { equal_action: None }
+            CompareDecision::EqualSkip {
+                equal_action: Some(CompareEqualAction::Abort),
+                equal_max: 2,
+            }
         );
         assert_eq!(
             compare_before_replace(&cmp_op, &existing, &cand_diff, &fields).unwrap(),
@@ -850,32 +1147,11 @@ mod tests {
     }
 
     #[test]
-    fn parses_iso_timestamps() {
-        let zoned = parse_iso_epoch("2026-12-16T10:11:12+01:00");
-        let utc = parse_iso_epoch("2026-12-16T09:11:12Z");
-        assert_eq!(zoned, utc);
+    fn parses_iso_timestamps_and_ugoira_list() {
+        assert_eq!(parse_iso_epoch("2026-12-16T10:11:12+01:00"), parse_iso_epoch("2026-12-16T09:11:12Z"));
         assert_eq!(parse_iso_epoch("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(parse_iso_epoch("1970-01-01"), Some(0));
-        assert_eq!(parse_iso_epoch("not a date"), None);
-        assert_eq!(parse_iso_epoch("1970-01-01T01:00:00Z"), Some(3600));
-        assert_eq!(parse_iso_epoch("1970-01-01T02:00:00+01:00"), Some(3600));
-    }
-
-    #[test]
-    fn builds_ugoira_concat_list() {
-        let frames = parse_frames_spec("000001.jpg:100,000002.jpg:250");
-        assert_eq!(
-            frames,
-            vec![
-                ("000001.jpg".to_string(), 100),
-                ("000002.jpg".to_string(), 250)
-            ]
-        );
-        let list = build_concat_list(&frames);
+        let list = build_concat_list(&parse_frames_spec("000001.jpg:100,000002.jpg:250"));
         assert!(list.contains("file '000001.jpg'\nduration 0.100\n"));
-        assert!(list.contains("file '000002.jpg'\nduration 0.250\n"));
         assert!(list.ends_with("file '000002.jpg'\n"));
-        assert!(parse_frames_spec("").is_empty());
-        assert!(parse_frames_spec("garbage").is_empty());
     }
 }

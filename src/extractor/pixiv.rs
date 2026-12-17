@@ -324,6 +324,13 @@ fn resolve_refresh_token(ctx: &Ctx<'_>) -> Option<String> {
 }
 
 async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
+    let token_key = format!(
+        "pixiv:bearer:{:x}",
+        Md5::digest(refresh_token.as_bytes())
+    );
+    if let Some(cached) = ctx.cache_get(&token_key) {
+        return Ok(cached);
+    }
     let client_id = ctx
         .config
         .extractor_value("pixiv", "client-id")
@@ -369,7 +376,9 @@ async fn app_api_bearer(ctx: &Ctx<'_>, refresh_token: &str) -> Result<String> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow!("pixiv OAuth response missing access_token: {data}"))?;
-    Ok(format!("Bearer {access}"))
+    let bearer = format!("Bearer {access}");
+    ctx.cache_set(&token_key, &bearer, Some(3500));
+    Ok(bearer)
 }
 
 async fn app_api_get(ctx: &Ctx<'_>, bearer: &str, url: &str) -> Result<Value> {

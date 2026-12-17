@@ -3,12 +3,14 @@ use reqwest::cookie::{CookieStore, Jar};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
 
 use crate::browser_cookies::LoadedCookie;
 use crate::config::IpFamily;
+use crate::path_utils::RetrySleepMode;
 use crate::template::days_from_civil;
 
 pub const DEFAULT_USER_AGENT: &str =
@@ -25,6 +27,10 @@ pub struct HttpOptions {
     pub verify_tls: bool,
     pub ip_family: Option<IpFamily>,
     pub sleep_request_ms: Option<(u64, u64)>,
+    pub sleep_retries: Option<RetrySleepMode>,
+    pub sleep_429: Option<RetrySleepMode>,
+    pub write_pages: bool,
+    pub print_traffic: bool,
 }
 
 impl Default for HttpOptions {
@@ -39,6 +45,10 @@ impl Default for HttpOptions {
             verify_tls: true,
             ip_family: None,
             sleep_request_ms: None,
+            sleep_retries: None,
+            sleep_429: None,
+            write_pages: false,
+            print_traffic: false,
         }
     }
 }
@@ -54,6 +64,11 @@ pub struct Client {
     verify_tls: bool,
     ip_family: Option<IpFamily>,
     sleep_request_ms: Option<(u64, u64)>,
+    sleep_retries: Option<RetrySleepMode>,
+    sleep_429: Option<RetrySleepMode>,
+    write_pages: bool,
+    print_traffic: bool,
+    page_counter: AtomicU64,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +156,11 @@ impl Client {
             verify_tls: opts.verify_tls,
             ip_family: opts.ip_family,
             sleep_request_ms: opts.sleep_request_ms,
+            sleep_retries: opts.sleep_retries,
+            sleep_429: opts.sleep_429,
+            write_pages: opts.write_pages,
+            print_traffic: opts.print_traffic,
+            page_counter: AtomicU64::new(1),
         })
     }
 
@@ -250,22 +270,55 @@ impl Client {
     }
 
     pub async fn pace_request(&self) {
-        let Some((lo, hi)) = self.sleep_request_ms else {
-            return;
-        };
-        if hi == 0 {
+        if let Some(range) = self.sleep_request_ms {
+            sleep_range_ms(range).await;
+        }
+    }
+
+    pub fn retry_wait_ms(
+        &self,
+        status: Option<u16>,
+        attempt_zero_based: u32,
+        headers: Option<&reqwest::header::HeaderMap>,
+    ) -> u64 {
+        let attempt = attempt_zero_based.saturating_add(1);
+        if status == Some(429) {
+            if let Some(hdrs) = headers {
+                if let Some(ms) = retry_after_ms(hdrs) {
+                    return ms;
+                }
+            }
+            if let Some(ref s429) = self.sleep_429 {
+                return s429.delay_ms(attempt);
+            }
+        }
+        if let Some(ref sret) = self.sleep_retries {
+            return sret.delay_ms(attempt);
+        }
+        1000 * attempt as u64
+    }
+
+    fn log_traffic(&self, msg: &str) {
+        if self.print_traffic {
+            eprintln!("[http] {msg}");
+        }
+    }
+
+    fn maybe_dump_page(&self, url: &str, ext: &str, bytes: &[u8]) {
+        if !self.write_pages {
             return;
         }
-        let ms = if lo >= hi {
-            lo
-        } else {
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.subsec_nanos() as u64)
-                .unwrap_or(0);
-            lo + (nanos % (hi - lo + 1))
-        };
-        tokio::time::sleep(Duration::from_millis(ms)).await;
+        let seq = self.page_counter.fetch_add(1, Ordering::Relaxed);
+        let host = Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| "page".into())
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' })
+            .take(40)
+            .collect::<String>();
+        let filename = format!("ald-page-{seq:04}-{host}.{ext}");
+        let _ = std::fs::write(filename, bytes);
     }
 
     /// HEAD request returning status and headers without failing on 4xx.
@@ -273,6 +326,7 @@ impl Client {
         let mut last_err = None;
         for attempt in 0..=self.retries {
             self.pace_request().await;
+            self.log_traffic(&format!("HEAD {url}"));
             let mut req = self.http.head(url);
             for (name, value) in headers {
                 req = req.header(*name, *value);
@@ -280,8 +334,13 @@ impl Client {
             match req.send().await {
                 Ok(resp) => {
                     self.record_response_cookies(url, resp.headers());
-                    let retry_wait = retry_after_ms(resp.headers());
                     let status = resp.status();
+                    self.log_traffic(&format!("{status} HEAD {url}"));
+                    let wait_ms = self.retry_wait_ms(
+                        Some(status.as_u16()),
+                        attempt,
+                        Some(resp.headers()),
+                    );
                     let headers: Vec<(String, String)> = resp
                         .headers()
                         .iter()
@@ -300,21 +359,19 @@ impl Client {
                         || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
                     if retryable && attempt < self.retries {
                         last_err = Some(anyhow!("HEAD {url} returned {status}"));
-                        if let Some(ms) = retry_wait {
-                            tokio::time::sleep(Duration::from_millis(ms)).await;
-                            continue;
-                        }
+                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                        continue;
                     } else {
                         return Ok(head);
                     }
                 }
                 Err(err) => {
                     last_err = Some(anyhow!(err).context(format!("HEAD {url}")));
+                    if attempt < self.retries {
+                        let wait = self.retry_wait_ms(None, attempt, None);
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                    }
                 }
-            }
-            if attempt < self.retries {
-                let wait = 1000 * (attempt as u64 + 1);
-                tokio::time::sleep(Duration::from_millis(wait)).await;
             }
         }
         Err(last_err.unwrap_or_else(|| anyhow!("HEAD {url} failed")))
@@ -388,6 +445,7 @@ impl Client {
         headers: &[(&str, &str)],
     ) -> Result<(u16, String)> {
         self.pace_request().await;
+        self.log_traffic(&format!("GET {url}"));
         let mut req = self.http.get(url);
         for (name, value) in headers {
             req = req.header(*name, *value);
@@ -395,10 +453,12 @@ impl Client {
         let resp = req.send().await.with_context(|| format!("GET {url}"))?;
         self.record_response_cookies(url, resp.headers());
         let status = resp.status().as_u16();
+        self.log_traffic(&format!("{status} GET {url}"));
         let body = resp
             .text()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
+        self.maybe_dump_page(url, "html", body.as_bytes());
         Ok((status, body))
     }
 
@@ -413,9 +473,12 @@ impl Client {
 
     pub async fn get_text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String> {
         let resp = self.get_response(url, headers).await?;
-        resp.text()
+        let text = resp
+            .text()
             .await
-            .with_context(|| format!("failed to read body of {url}"))
+            .with_context(|| format!("failed to read body of {url}"))?;
+        self.maybe_dump_page(url, "html", text.as_bytes());
+        Ok(text)
     }
 
     /// GET text and also return the final URL after redirects.
@@ -426,6 +489,7 @@ impl Client {
             .text()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
+        self.maybe_dump_page(url, "html", text.as_bytes());
         Ok((text, final_url))
     }
 
@@ -435,6 +499,7 @@ impl Client {
             .bytes()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
+        self.maybe_dump_page(url, "json", &bytes);
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
     }
 
@@ -532,6 +597,7 @@ impl Client {
         let mut last_err = None;
         for attempt in 0..=self.retries {
             self.pace_request().await;
+            self.log_traffic(&format!("GET {url}"));
             let mut req = self.http.get(url);
             for (name, value) in headers {
                 req = req.header(*name, *value);
@@ -539,34 +605,39 @@ impl Client {
             match req.send().await {
                 Ok(resp) if resp.status().is_success() => {
                     self.record_response_cookies(url, resp.headers());
+                    self.log_traffic(&format!("{} GET {url}", resp.status()));
                     return Ok(resp);
                 }
                 Ok(resp) => {
                     self.record_response_cookies(url, resp.headers());
-                    let retry_wait = retry_after_ms(resp.headers());
                     let status = resp.status();
+                    self.log_traffic(&format!("{status} GET {url}"));
+                    let wait_ms = self.retry_wait_ms(
+                        Some(status.as_u16()),
+                        attempt,
+                        Some(resp.headers()),
+                    );
                     let retryable =
                         status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
                     let body = resp.text().await.unwrap_or_default();
+                    self.maybe_dump_page(url, "err.html", body.as_bytes());
                     let snippet: String = body.chars().take(200).collect();
                     if !retryable {
                         bail!("GET {url} failed with {status}: {snippet}");
                     }
                     last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
                     if attempt < self.retries {
-                        if let Some(ms) = retry_wait {
-                            tokio::time::sleep(Duration::from_millis(ms)).await;
-                            continue;
-                        }
+                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                        continue;
                     }
                 }
                 Err(err) => {
                     last_err = Some(anyhow!(err).context(format!("GET {url}")));
+                    if attempt < self.retries {
+                        let wait = self.retry_wait_ms(None, attempt, None);
+                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                    }
                 }
-            }
-            if attempt < self.retries {
-                let wait = 1000 * (attempt as u64 + 1);
-                tokio::time::sleep(Duration::from_millis(wait)).await;
             }
         }
         Err(last_err.unwrap_or_else(|| anyhow!("GET {url} failed")))
@@ -614,6 +685,22 @@ fn build_reqwest_client(
         None => {}
     }
     builder.build().context("failed to build HTTP client")
+}
+
+pub async fn sleep_range_ms((lo, hi): (u64, u64)) {
+    if hi == 0 {
+        return;
+    }
+    let ms = if lo >= hi {
+        lo
+    } else {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as u64)
+            .unwrap_or(0);
+        lo + (nanos % (hi - lo + 1))
+    };
+    tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 
 pub fn retry_after_ms(headers: &reqwest::header::HeaderMap) -> Option<u64> {

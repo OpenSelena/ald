@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::cli::Cli;
-use crate::path_utils::{parse_bytes, parse_sleep_range, PathSanitizer};
+use crate::path_utils::{parse_bytes, parse_sleep_range, PathSanitizer, RetrySleepMode};
 
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
@@ -27,7 +27,12 @@ pub struct RuntimeConfig {
     pub chunk_size: usize,
     pub filesize_min: Option<u64>,
     pub filesize_max: Option<u64>,
+    pub sleep_ms: Option<(u64, u64)>,
+    pub sleep_extractor_ms: Option<(u64, u64)>,
+    pub sleep_skip_ms: Option<(u64, u64)>,
     pub sleep_request_ms: Option<(u64, u64)>,
+    pub sleep_retries: Option<RetrySleepMode>,
+    pub sleep_429: Option<RetrySleepMode>,
     pub range: Option<String>,
     pub chapter_range: Option<String>,
     pub filter: Option<String>,
@@ -43,11 +48,17 @@ pub struct RuntimeConfig {
     pub sanitizer: PathSanitizer,
     pub simulate: bool,
     pub get_urls: bool,
+    pub resolve_urls: bool,
     pub dump_json: bool,
+    pub jsonl: bool,
     pub list_keywords: bool,
+    pub extractor_info: bool,
     pub force: bool,
     pub no_part: bool,
     pub mtime: bool,
+    pub no_colors: bool,
+    pub write_pages: bool,
+    pub print_traffic: bool,
     pub quiet: bool,
     pub verbose: bool,
     pub logfile: Option<PathBuf>,
@@ -65,8 +76,25 @@ pub enum IpFamily {
 
 impl RuntimeConfig {
     pub fn from_cli(args: &Cli) -> Result<Self> {
-        let mut file = load_config_files(&args.config, args.ignore_config)?;
+        let mut all_configs = args.config.clone();
+        all_configs.extend(args.config_yaml.iter().cloned());
+        let mut file = load_config_files(&all_configs, args.ignore_config)?;
         apply_cli_credentials(&mut file, args);
+
+        let use_netrc = args.netrc
+            || file
+                .pointer("/extractor/base/netrc")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        let netrc_entries = if use_netrc {
+            load_netrc_default()
+        } else {
+            BTreeMap::new()
+        };
+        if !netrc_entries.is_empty() {
+            apply_netrc_to_config(&mut file, &netrc_entries);
+        }
+
         apply_options(&mut file, &args.options)?;
 
         let jobs = args
@@ -169,12 +197,33 @@ impl RuntimeConfig {
             .or_else(|| str_at(&file, &["downloader", "http", "filesize-max"]))
             .map(parse_bytes)
             .transpose()?;
-        let sleep_request_ms = args
-            .sleep_request
-            .as_deref()
-            .or_else(|| str_at(&file, &["extractor", "base", "sleep-request"]))
-            .map(parse_sleep_range)
-            .transpose()?;
+
+        let sleep_ms = sleep_opt_from_cfg(args.sleep.as_deref(), &file, &["extractor", "base", "sleep"])?;
+        let sleep_extractor_ms = sleep_opt_from_cfg(
+            args.sleep_extractor.as_deref(),
+            &file,
+            &["extractor", "base", "sleep-extractor"],
+        )?;
+        let sleep_skip_ms = sleep_opt_from_cfg(
+            args.sleep_skip.as_deref(),
+            &file,
+            &["extractor", "base", "sleep-skip"],
+        )?;
+        let sleep_request_ms = sleep_opt_from_cfg(
+            args.sleep_request.as_deref(),
+            &file,
+            &["extractor", "base", "sleep-request"],
+        )?;
+        let sleep_retries = retry_sleep_opt_from_cfg(
+            args.sleep_retries.as_deref(),
+            &file,
+            &["downloader", "http", "sleep-retries"],
+        )?;
+        let sleep_429 = retry_sleep_opt_from_cfg(
+            args.sleep_429.as_deref(),
+            &file,
+            &["downloader", "http", "sleep-429"],
+        )?;
 
         let mtime = if args.no_mtime {
             false
@@ -209,21 +258,20 @@ impl RuntimeConfig {
             custom_ext_map,
         );
 
-        let use_netrc = args.netrc
-            || file
-                .pointer("/extractor/base/netrc")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-        let netrc_entries = if use_netrc {
-            load_netrc_default()
-        } else {
-            BTreeMap::new()
-        };
-
         let cache_file = args
             .cache_file
             .clone()
             .or_else(|| str_at(&file, &["cache", "file"]).map(PathBuf::from));
+        let jsonl = args.jsonl
+            || file
+                .pointer("/output/jsonl")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        let write_pages = args.write_pages
+            || file
+                .pointer("/extractor/base/write-pages")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
 
         Ok(Self {
             file: file.clone(),
@@ -245,7 +293,12 @@ impl RuntimeConfig {
             chunk_size,
             filesize_min,
             filesize_max,
+            sleep_ms,
+            sleep_extractor_ms,
+            sleep_skip_ms,
             sleep_request_ms,
+            sleep_retries,
+            sleep_429,
             range: args
                 .range
                 .clone()
@@ -293,11 +346,17 @@ impl RuntimeConfig {
             sanitizer,
             simulate: args.simulate || args.no_download,
             get_urls: args.get_urls,
+            resolve_urls: args.resolve_urls,
             dump_json: args.dump_json,
+            jsonl,
             list_keywords: args.list_keywords,
+            extractor_info: args.extractor_info,
             force: args.force,
             no_part: args.no_part,
             mtime,
+            no_colors: args.no_colors,
+            write_pages,
+            print_traffic: args.print_traffic,
             quiet: args.quiet,
             verbose: args.verbose && !args.quiet,
             logfile: args.logfile.clone(),
@@ -344,6 +403,77 @@ impl RuntimeConfig {
             .get(&host.to_ascii_lowercase())
             .or_else(|| self.netrc_entries.get("default"))
             .map(|(u, p)| (u.as_str(), p.as_str()))
+    }
+}
+
+fn sleep_opt_from_cfg(
+    cli_val: Option<&str>,
+    file: &Value,
+    path: &[&str],
+) -> Result<Option<(u64, u64)>> {
+    if let Some(s) = cli_val {
+        return Ok(Some(parse_sleep_range(s)?));
+    }
+    if let Some(val) = val_at(file, path) {
+        if let Some(s) = val.as_str() {
+            return Ok(Some(parse_sleep_range(s)?));
+        }
+        if let Some(n) = val.as_f64() {
+            let ms = (n.max(0.0) * 1000.0).round() as u64;
+            return Ok(Some((ms, ms)));
+        }
+    }
+    Ok(None)
+}
+
+fn retry_sleep_opt_from_cfg(
+    cli_val: Option<&str>,
+    file: &Value,
+    path: &[&str],
+) -> Result<Option<RetrySleepMode>> {
+    if let Some(s) = cli_val {
+        return Ok(Some(RetrySleepMode::parse(s)?));
+    }
+    if let Some(val) = val_at(file, path) {
+        if let Some(s) = val.as_str() {
+            return Ok(Some(RetrySleepMode::parse(s)?));
+        }
+        if let Some(n) = val.as_f64() {
+            let ms = (n.max(0.0) * 1000.0).round() as u64;
+            return Ok(Some(RetrySleepMode::Fixed((ms, ms))));
+        }
+    }
+    Ok(None)
+}
+
+fn apply_netrc_to_config(file: &mut Value, entries: &BTreeMap<String, (String, String)>) {
+    for (machine, (user, pass)) in entries {
+        if machine == "default" {
+            set_if_absent(file, &["extractor", "base", "username"], user);
+            set_if_absent(file, &["extractor", "base", "password"], pass);
+            continue;
+        }
+        let stem = machine
+            .strip_prefix("www.")
+            .unwrap_or(machine)
+            .split('.')
+            .next()
+            .unwrap_or(machine);
+        let mapped = match stem {
+            "archiveofourown" => "ao3",
+            "nicovideo" => "seiga",
+            other => other,
+        };
+        for target in [machine.as_str(), stem, mapped] {
+            set_if_absent(file, &["extractor", target, "username"], user);
+            set_if_absent(file, &["extractor", target, "password"], pass);
+        }
+    }
+}
+
+fn set_if_absent(file: &mut Value, path: &[&str], val: &str) {
+    if val_at(file, path).is_none() {
+        set_path(file, path, Value::String(val.to_string()));
     }
 }
 
@@ -411,12 +541,16 @@ fn deep_merge(dst: &mut Value, src: Value) {
     }
 }
 
-fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
+fn val_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
     let mut current = value;
     for key in path {
         current = current.get(key)?;
     }
-    current.as_str()
+    Some(current)
+}
+
+fn str_at<'a>(value: &'a Value, path: &[&str]) -> Option<&'a str> {
+    val_at(value, path)?.as_str()
 }
 
 fn parse_config_text(path: &Path, text: &str) -> Result<Value> {
@@ -433,6 +567,10 @@ fn parse_config_text(path: &Path, text: &str) -> Result<Value> {
             .with_context(|| format!("failed to parse TOML config {}", path.display()))?;
         return serde_json::to_value(parsed)
             .with_context(|| format!("failed to convert TOML config {}", path.display()));
+    }
+    if matches!(ext.as_str(), "yaml" | "yml") {
+        return serde_yaml_ng::from_str(text)
+            .with_context(|| format!("failed to parse YAML config {}", path.display()));
     }
     serde_json::from_str(text)
         .with_context(|| format!("failed to parse config file {}", path.display()))
@@ -536,7 +674,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn merges_options_and_looks_up_category() {
+    fn merges_options_and_netrc_mapping() {
         let mut root = json!({
             "extractor": {
                 "base": { "directory": "base_dir", "user-agent": "ua" },
@@ -548,6 +686,10 @@ mod tests {
             &["retries=5".into(), "extractor.danbooru.directory=booru".into()],
         )
         .unwrap();
+        let netrc = load_netrc_from(
+            "machine pixiv.net login alice password secret machine archiveofourown.org login bob password pw2",
+        );
+        apply_netrc_to_config(&mut root, &netrc);
         let cli = Cli::parse_from([
             "ald",
             "--ignore-config",
@@ -566,8 +708,12 @@ mod tests {
         assert_eq!(cfg.ip_family, Some(IpFamily::V4));
         cfg.file = root;
         assert_eq!(
-            cfg.extractor_value("bluesky", "directory").and_then(Value::as_str),
-            Some("bsky_dir")
+            cfg.extractor_value("pixiv", "username").and_then(Value::as_str),
+            Some("alice")
+        );
+        assert_eq!(
+            cfg.extractor_value("ao3", "password").and_then(Value::as_str),
+            Some("pw2")
         );
         assert_eq!(
             cfg.extractor_value("danbooru", "directory").and_then(Value::as_str),
@@ -576,7 +722,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_toml_and_netrc() {
+    fn parses_toml_and_yaml() {
         let parsed = parse_config_text(
             Path::new("test.toml"),
             "[extractor.base]\nuser-agent = \"custom\"\n[downloader.http]\nretries = 5\n",
@@ -586,16 +732,15 @@ mod tests {
             str_at(&parsed, &["extractor", "base", "user-agent"]),
             Some("custom")
         );
-        let netrc = load_netrc_from(
-            "machine pixiv.net login alice password secret default login def password dp",
-        );
+
+        let yaml = parse_config_text(
+            Path::new("test.yaml"),
+            "extractor:\n  base:\n    user-agent: yaml-ua\ndownloader:\n  http:\n    retries: 7\n",
+        )
+        .unwrap();
         assert_eq!(
-            netrc.get("pixiv.net").map(|(u, p)| (u.as_str(), p.as_str())),
-            Some(("alice", "secret"))
-        );
-        assert_eq!(
-            netrc.get("default").map(|(u, p)| (u.as_str(), p.as_str())),
-            Some(("def", "dp"))
+            str_at(&yaml, &["extractor", "base", "user-agent"]),
+            Some("yaml-ua")
         );
     }
 }

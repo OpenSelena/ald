@@ -73,8 +73,20 @@ pub fn save_cache_to(path: &Path, map: &BTreeMap<String, Value>) -> Result<()> {
 }
 
 pub fn cache_get(key: &str) -> Option<Value> {
-    let path = cache_path()?;
-    load_cache_from(&path).remove(key)
+    if let Some(path) = cache_path() {
+        if let Some(val) = load_cache_from(&path).remove(key) {
+            return Some(val);
+        }
+    }
+    if let Ok(db) = crate::cache::Cache::open(None) {
+        if let Ok(Some(raw)) = db.get(&format!("oauth:{key}")) {
+            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                return Some(val);
+            }
+            return Some(Value::String(raw));
+        }
+    }
+    None
 }
 
 pub fn cache_get_str(key: &str) -> Option<String> {
@@ -86,8 +98,16 @@ pub fn cache_get_str(key: &str) -> Option<String> {
 pub fn cache_set(key: &str, value: Value) -> Result<()> {
     let path = cache_path().ok_or_else(|| anyhow!("unable to locate cache directory"))?;
     let mut map = load_cache_from(&path);
-    map.insert(key.to_string(), value);
-    save_cache_to(&path, &map)
+    map.insert(key.to_string(), value.clone());
+    save_cache_to(&path, &map)?;
+    if let Ok(db) = crate::cache::Cache::open(None) {
+        let serialized = match value {
+            Value::String(s) => s,
+            other => serde_json::to_string(&other)?,
+        };
+        let _ = db.set(&format!("oauth:{key}"), &serialized, None);
+    }
+    Ok(())
 }
 
 pub fn resolve_token_value(

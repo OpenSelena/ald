@@ -221,6 +221,10 @@ async fn api_bearer_header(ctx: &Ctx<'_>) -> Result<Option<String>> {
     ) else {
         return Ok(None);
     };
+    let cache_key = format!("deviantart:bearer:{client_id}");
+    if let Some(cached) = ctx.cache_get(&cache_key) {
+        return Ok(Some(cached));
+    }
     let bearer = oauth2_refresh_bearer(
         ctx.client.raw(),
         "https://www.deviantart.com/oauth2/token",
@@ -230,6 +234,7 @@ async fn api_bearer_header(ctx: &Ctx<'_>) -> Result<Option<String>> {
         None,
     )
     .await?;
+    ctx.cache_set(&cache_key, &bearer, Some(3500));
     Ok(Some(bearer))
 }
 

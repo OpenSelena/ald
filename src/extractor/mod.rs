@@ -275,6 +275,21 @@ pub struct Ctx<'a> {
     pub config: &'a RuntimeConfig,
 }
 
+impl Ctx<'_> {
+    pub fn cache_get(&self, key: &str) -> Option<String> {
+        crate::cache::Cache::open(self.config.cache_file.as_deref())
+            .ok()?
+            .get(key)
+            .ok()?
+    }
+
+    pub fn cache_set(&self, key: &str, value: &str, ttl_secs: Option<i64>) {
+        if let Ok(cache) = crate::cache::Cache::open(self.config.cache_file.as_deref()) {
+            let _ = cache.set(key, value, ttl_secs);
+        }
+    }
+}
+
 #[async_trait]
 pub trait Extractor: Send + Sync {
     fn name(&self) -> &'static str;

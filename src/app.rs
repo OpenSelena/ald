@@ -1,10 +1,10 @@
 use anyhow::{anyhow, Context, Result};
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use url::Url;
 
@@ -18,11 +18,20 @@ use crate::filter::{
     check_date_bounds, eval_expr, parse_date_epoch, CategoryFilter, DateVerdict, RangeDecision,
     RangeMatcher, TagFilter,
 };
-use crate::http::{Client, HttpOptions};
-use crate::postprocess::{self, CliPostOptions};
+use crate::http::{sleep_range_ms, Client, HttpOptions};
+use crate::postprocess::{
+    self, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
+};
 use crate::template;
 
 const MAX_QUEUED_URLS: usize = 10_000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputAction {
+    ReadOnly,
+    Comment,
+    Delete,
+}
 
 fn append_line(path: Option<&PathBuf>, line: &str) {
     let Some(p) = path else {
@@ -89,10 +98,87 @@ fn build_dest_path(
     dest_dir.join(filename)
 }
 
+fn collect_input_urls(args: &Cli) -> Result<(Vec<String>, Vec<(PathBuf, InputAction, Vec<String>)>)> {
+    let mut raw_urls: Vec<String> = args.urls.clone();
+    let mut tracked_files: Vec<(PathBuf, InputAction, Vec<String>)> = Vec::new();
+
+    let mut load_file = |file: &Path, action: InputAction| -> Result<()> {
+        let text = std::fs::read_to_string(file)
+            .with_context(|| format!("failed to read input file {}", file.display()))?;
+        let mut urls_from_file = Vec::new();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                raw_urls.push(trimmed.to_string());
+                urls_from_file.push(trimmed.to_string());
+            }
+        }
+        if action != InputAction::ReadOnly {
+            tracked_files.push((file.to_path_buf(), action, urls_from_file));
+        }
+        Ok(())
+    };
+
+    for file in &args.input_files {
+        load_file(file, InputAction::ReadOnly)?;
+    }
+    for file in &args.input_files_comment {
+        load_file(file, InputAction::Comment)?;
+    }
+    for file in &args.input_files_delete {
+        load_file(file, InputAction::Delete)?;
+    }
+    Ok((raw_urls, tracked_files))
+}
+
+fn update_input_files(
+    tracked: &[(PathBuf, InputAction, Vec<String>)],
+    failed_inputs: &HashSet<String>,
+) {
+    for (path, action, urls) in tracked {
+        let Ok(content) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let done_set: HashSet<&str> = urls
+            .iter()
+            .filter(|u| !failed_inputs.contains(*u))
+            .map(String::as_str)
+            .collect();
+        if done_set.is_empty() {
+            continue;
+        }
+        let mut out_lines = Vec::new();
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if done_set.contains(trimmed) {
+                match action {
+                    InputAction::Comment => out_lines.push(format!("# {trimmed}")),
+                    InputAction::Delete => {}
+                    InputAction::ReadOnly => out_lines.push(line.to_string()),
+                }
+            } else {
+                out_lines.push(line.to_string());
+            }
+        }
+        let mut new_body = out_lines.join("\n");
+        if content.ends_with('\n') && !new_body.is_empty() {
+            new_body.push('\n');
+        }
+        let _ = std::fs::write(path, new_body);
+    }
+}
+
 pub async fn run(args: Cli) -> Result<()> {
     if args.list_extractors {
         for (category, name) in extractor::list() {
             println!("{category}\t{name}");
+        }
+        return Ok(());
+    }
+    if args.list_modules {
+        let unique: BTreeSet<&str> = extractor::list().into_iter().map(|(cat, _)| cat).collect();
+        for module in unique {
+            println!("{module}");
         }
         return Ok(());
     }
@@ -102,30 +188,56 @@ pub async fn run(args: Cli) -> Result<()> {
         return Ok(());
     }
 
-    let mut raw_urls: Vec<String> = args.urls.clone();
-    for file in &args.input_files {
-        let text = std::fs::read_to_string(file)
-            .with_context(|| format!("failed to read input file {}", file.display()))?;
-        for line in text.lines() {
-            let line = line.trim();
-            if !line.is_empty() && !line.starts_with('#') {
-                raw_urls.push(line.to_string());
-            }
-        }
-    }
+    let (raw_urls, tracked_inputs) = collect_input_urls(&args)?;
     if raw_urls.is_empty() {
         return Err(anyhow!("no URLs given (try --help)"));
     }
+
+    if config.extractor_info {
+        for raw in &raw_urls {
+            let normalized = normalize_input_url(raw);
+            let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
+            let ext = extractor::find(&url)
+                .ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
+            let cat = ext.category();
+            let dir = config.directory_format(cat, ext.directory_format());
+            let fname = config.filename_format(cat, ext.filename_format());
+            println!("URL: {raw}");
+            println!("  Category:         {cat}");
+            println!("  Name:             {}", ext.name());
+            println!("  Directory format: {dir}");
+            println!("  Filename format:  {fname}");
+            println!("  Archive format:   {}", ext.archive_format());
+        }
+        return Ok(());
+    }
+
+    let print_only = !args.print_specs.is_empty()
+        || (!args.print_to_file.is_empty()
+            && args.print_and_download.is_empty()
+            && args.print_to_file_and_download.is_empty());
 
     let post_ops = postprocess::build_ops_with_cli(
         &config.file,
         &CliPostOptions {
             write_metadata: args.write_metadata,
+            write_info_json: args.write_info_json,
+            write_tags: args.write_tags,
             zip: args.zip,
             cbz: args.cbz,
             exec: args.exec.as_deref(),
+            exec_after: args.exec_after.as_deref(),
+            rename_from: args.rename_from.as_deref(),
+            rename_to: args.rename_to.as_deref(),
             mtime_field: args.mtime_field.as_deref(),
-            ugoira_conv: args.ugoira_conv.as_deref(),
+            ugoira: args.ugoira.as_deref(),
+            extra_names: &args.postprocessors,
+            extra_options: &args.postprocessor_options,
+            no_postprocessors: args.no_postprocessors,
+            print_specs: &args.print_specs,
+            print_and_download: &args.print_and_download,
+            print_to_file: &args.print_to_file,
+            print_to_file_and_download: &args.print_to_file_and_download,
         },
     );
     if config.verbose {
@@ -149,6 +261,10 @@ pub async fn run(args: Cli) -> Result<()> {
         verify_tls: config.verify_tls,
         ip_family: config.ip_family,
         sleep_request_ms: config.sleep_request_ms,
+        sleep_retries: config.sleep_retries.clone(),
+        sleep_429: config.sleep_429.clone(),
+        write_pages: config.write_pages,
+        print_traffic: config.print_traffic,
     })
     .context("failed to initialize HTTP client")?;
 
@@ -189,6 +305,10 @@ pub async fn run(args: Cli) -> Result<()> {
     let mut tasks: Vec<Task> = Vec::new();
     let mut dump_records: Vec<Value> = Vec::new();
     let mut printed_keywords: HashSet<String> = HashSet::new();
+    let mut post_batches: Vec<(PathBuf, BTreeMap<String, String>, String)> = Vec::new();
+    let mut post_seen_dirs: HashSet<PathBuf> = HashSet::new();
+    let mut failed_inputs: HashSet<String> = HashSet::new();
+    let mut first_url = true;
 
     let ctx = Ctx {
         client: &client,
@@ -197,6 +317,14 @@ pub async fn run(args: Cli) -> Result<()> {
     let mut pending: VecDeque<String> = raw_urls.into_iter().collect();
     let mut visited: HashSet<String> = HashSet::new();
     let mut processed = 0usize;
+
+    let print_and_action_prepare: Vec<PostOpSpec> = post_ops
+        .iter()
+        .filter(|s| {
+            s.event == PostEvent::Prepare && matches!(s.op, PostOp::Print { .. } | PostOp::Actions { .. })
+        })
+        .cloned()
+        .collect();
 
     while let Some(raw) = pending.pop_front() {
         if !visited.insert(raw.clone()) {
@@ -207,6 +335,13 @@ pub async fn run(args: Cli) -> Result<()> {
             eprintln!("warning: stopping after {MAX_QUEUED_URLS} URLs");
             break;
         }
+        if !first_url {
+            if let Some(sleep) = config.sleep_extractor_ms {
+                sleep_range_ms(sleep).await;
+            }
+        }
+        first_url = false;
+
         let normalized = normalize_input_url(&raw);
         let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
         let Some(extractor) = extractor::find(&url) else {
@@ -241,6 +376,7 @@ pub async fn run(args: Cli) -> Result<()> {
         let extraction = match extractor.extract(&ctx, url.clone()).await {
             Ok(ext) => ext,
             Err(err) => {
+                failed_inputs.insert(raw.clone());
                 append_line(config.errorfile.as_ref(), &raw);
                 return Err(err).with_context(|| format!("{category} failed for {raw}"));
             }
@@ -269,10 +405,26 @@ pub async fn run(args: Cli) -> Result<()> {
                     RangeDecision::Stop => break,
                 }
             }
+            if config.dump_json
+                && !config.resolve_urls
+                && !matches!(category, "urlshortener" | "recursive")
+            {
+                let rec = serde_json::json!({
+                    "category": category,
+                    "type": "queue",
+                    "url": queued,
+                });
+                if config.jsonl {
+                    println!("{}", serde_json::to_string(&rec)?);
+                } else {
+                    dump_records.push(rec);
+                }
+                continue;
+            }
             pending.push_back(queued);
         }
 
-        for item in extraction.items {
+        for mut item in extraction.items {
             if date_after.is_some() || date_before.is_some() {
                 let date_str = item
                     .fields
@@ -309,6 +461,20 @@ pub async fn run(args: Cli) -> Result<()> {
                 }
             }
 
+            let dest = build_dest_path(&config, &dir_fmt, &file_fmt, &item.fields);
+            if !print_and_action_prepare.is_empty() {
+                postprocess::apply_event(
+                    &print_and_action_prepare,
+                    PostEvent::Prepare,
+                    &dest,
+                    &mut item.fields,
+                    &item.url,
+                )?;
+            }
+
+            if print_only {
+                continue;
+            }
             if config.get_urls {
                 println!("{}", item.url);
                 continue;
@@ -331,15 +497,26 @@ pub async fn run(args: Cli) -> Result<()> {
                         meta.insert(k.clone(), Value::String(v.clone()));
                     }
                 }
-                dump_records.push(serde_json::json!({
+                let rec = serde_json::json!({
                     "category": category,
                     "url": item.url,
                     "metadata": meta,
-                }));
+                });
+                if config.jsonl {
+                    println!("{}", serde_json::to_string(&rec)?);
+                } else {
+                    dump_records.push(rec);
+                }
                 continue;
             }
 
-            let dest = build_dest_path(&config, &dir_fmt, &file_fmt, &item.fields);
+            if let Some(dir) = dest.parent() {
+                let dir_buf = dir.to_path_buf();
+                if post_seen_dirs.insert(dir_buf.clone()) {
+                    post_batches.push((dir_buf, item.fields.clone(), raw.clone()));
+                }
+            }
+
             let archive_key = template::render(archive_fmt, &item.fields);
             tasks.push(Task {
                 url: item.url,
@@ -355,18 +532,19 @@ pub async fn run(args: Cli) -> Result<()> {
     if let Some(ref export_path) = config.cookies_export {
         let count = client.export_netscape_cookies(export_path)?;
         if config.verbose {
-            eprintln!(
-                "exported {count} cookie(s) to {}",
-                export_path.display()
-            );
+            eprintln!("exported {count} cookie(s) to {}", export_path.display());
         }
     }
 
-    if config.get_urls || config.list_keywords {
+    if print_only || config.get_urls || config.list_keywords {
+        update_input_files(&tracked_inputs, &failed_inputs);
         return Ok(());
     }
     if config.dump_json {
-        println!("{}", serde_json::to_string_pretty(&dump_records)?);
+        if !config.jsonl {
+            println!("{}", serde_json::to_string_pretty(&dump_records)?);
+        }
+        update_input_files(&tracked_inputs, &failed_inputs);
         return Ok(());
     }
 
@@ -374,6 +552,7 @@ pub async fn run(args: Cli) -> Result<()> {
         if config.verbose {
             eprintln!("nothing to download");
         }
+        update_input_files(&tracked_inputs, &failed_inputs);
         return Ok(());
     }
 
@@ -387,12 +566,15 @@ pub async fn run(args: Cli) -> Result<()> {
         rate_limit: config.rate_limit,
         filesize_min: config.filesize_min,
         filesize_max: config.filesize_max,
-        postprocessors: post_ops,
+        sleep_ms: config.sleep_ms,
+        sleep_skip_ms: config.sleep_skip_ms,
+        postprocessors: post_ops.clone(),
     });
 
     let mut downloaded = 0usize;
     let mut skipped = 0usize;
     let mut skip_streak = 0usize;
+    let mut compare_equal_streak = 0usize;
     let mut failed = 0usize;
     let abort_limit = config.terminate_after.or(config.abort_after);
 
@@ -414,6 +596,7 @@ pub async fn run(args: Cli) -> Result<()> {
             Outcome::Downloaded { dest, bytes } => {
                 downloaded += 1;
                 skip_streak = 0;
+                compare_equal_streak = 0;
                 if !config.quiet {
                     println!("saved {} ({})", dest.display(), human_bytes(bytes));
                 }
@@ -424,15 +607,36 @@ pub async fn run(args: Cli) -> Result<()> {
             }
             Outcome::Simulated { dest } => {
                 skip_streak = 0;
+                compare_equal_streak = 0;
                 println!("{}", dest.display());
             }
-            Outcome::Skipped { dest, reason } => {
+            Outcome::Skipped {
+                dest,
+                reason,
+                compare_action,
+            } => {
                 skipped += 1;
                 skip_streak += 1;
                 if config.verbose {
                     let msg = format!("skipped {} ({})", dest.display(), reason);
                     eprintln!("{msg}");
                     append_line(config.logfile.as_ref(), &msg);
+                }
+                if let Some((action, max_hits)) = compare_action {
+                    compare_equal_streak += 1;
+                    if compare_equal_streak >= max_hits {
+                        if config.verbose {
+                            eprintln!(
+                                "compare equal threshold ({compare_equal_streak}) reached"
+                            );
+                        }
+                        if action == CompareEqualAction::Exit {
+                            std::process::exit(0);
+                        }
+                        break;
+                    }
+                } else {
+                    compare_equal_streak = 0;
                 }
                 if let Some(limit) = abort_limit {
                     if skip_streak >= limit {
@@ -446,6 +650,7 @@ pub async fn run(args: Cli) -> Result<()> {
             Outcome::Failed { dest, error } => {
                 failed += 1;
                 skip_streak = 0;
+                compare_equal_streak = 0;
                 let msg = format!("failed {}: {}", dest.display(), error);
                 eprintln!("{msg}");
                 append_line(config.logfile.as_ref(), &msg);
@@ -453,6 +658,32 @@ pub async fn run(args: Cli) -> Result<()> {
             }
         }
     }
+
+    if !config.simulate {
+        for (dir, mut batch_fields, src_url) in post_batches {
+            let anchor = dir.join("info.json");
+            if let Err(err) = postprocess::apply_event(
+                &post_ops,
+                PostEvent::Post,
+                &anchor,
+                &mut batch_fields,
+                &src_url,
+            ) {
+                eprintln!("post hook warning ({}): {err:#}", dir.display());
+            }
+            if let Err(err) = postprocess::apply_event(
+                &post_ops,
+                PostEvent::After,
+                &anchor,
+                &mut batch_fields,
+                &src_url,
+            ) {
+                eprintln!("after hook warning ({}): {err:#}", dir.display());
+            }
+        }
+    }
+
+    update_input_files(&tracked_inputs, &failed_inputs);
 
     if config.verbose || failed > 0 {
         eprintln!("done: {downloaded} downloaded, {skipped} skipped, {failed} failed");
@@ -510,7 +741,14 @@ mod tests {
 
     #[test]
     fn builds_sanitized_destination_path() {
-        let cli = Cli::parse_from(["ald", "--ignore-config", "-d", "/tmp/out", "--path-restrict", "windows"]);
+        let cli = Cli::parse_from([
+            "ald",
+            "--ignore-config",
+            "-d",
+            "/tmp/out",
+            "--path-restrict",
+            "windows",
+        ]);
         let cfg = RuntimeConfig::from_cli(&cli).unwrap();
         let fields = BTreeMap::from([
             ("category".into(), "site".into()),
@@ -523,5 +761,25 @@ mod tests {
             dest,
             PathBuf::from("/tmp/out/site/bad_name_here/.._escape.jpg")
         );
+    }
+
+    #[test]
+    fn comments_processed_input_file_entries() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("ald-input-comment-{nanos}.txt"));
+        std::fs::write(&path, "https://a.test/1\nhttps://b.test/2\n").unwrap();
+        let tracked = vec![(
+            path.clone(),
+            InputAction::Comment,
+            vec!["https://a.test/1".into(), "https://b.test/2".into()],
+        )];
+        let failed = HashSet::from(["https://b.test/2".into()]);
+        update_input_files(&tracked, &failed);
+        let updated = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(updated, "# https://a.test/1\nhttps://b.test/2\n");
     }
 }

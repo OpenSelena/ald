@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{ArgAction, Parser};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug, Clone)]
@@ -11,9 +11,25 @@ pub struct Cli {
     #[arg(short = 'i', long = "input-file", value_name = "FILE")]
     pub input_files: Vec<PathBuf>,
 
+    /// Read URLs from FILE and comment out processed entries (repeatable)
+    #[arg(short = 'I', long = "input-file-comment", value_name = "FILE")]
+    pub input_files_comment: Vec<PathBuf>,
+
+    /// Delete processed URLs from input files (or pass FILE cleanly)
+    #[arg(long = "input-file-delete", value_name = "FILE")]
+    pub input_files_delete: Vec<PathBuf>,
+
     /// Write a JSON metadata sidecar next to each downloaded file
     #[arg(long = "write-metadata")]
     pub write_metadata: bool,
+
+    /// Write gallery/post metadata to info.json once per directory
+    #[arg(long = "write-info-json", alias = "write-infojson")]
+    pub write_info_json: bool,
+
+    /// Write tags to separate .txt files
+    #[arg(long = "write-tags")]
+    pub write_tags: bool,
 
     /// Pack each downloaded file into a ZIP archive
     #[arg(long = "zip")]
@@ -23,9 +39,25 @@ pub struct Cli {
     #[arg(long = "cbz")]
     pub cbz: bool,
 
-    /// Load configuration from FILE (repeatable)
+    /// Activate postprocessor NAME (repeatable)
+    #[arg(short = 'P', long = "postprocessor", value_name = "NAME")]
+    pub postprocessors: Vec<String>,
+
+    /// Disable all postprocessors
+    #[arg(long = "no-postprocessors")]
+    pub no_postprocessors: bool,
+
+    /// Set extra postprocessor options KEY=VALUE (repeatable)
+    #[arg(short = 'O', long = "postprocessor-option", value_name = "KEY=VALUE")]
+    pub postprocessor_options: Vec<String>,
+
+    /// Load JSON/TOML/YAML configuration from FILE (repeatable)
     #[arg(short = 'c', long = "config", value_name = "FILE")]
     pub config: Vec<PathBuf>,
+
+    /// Load YAML configuration from FILE (repeatable)
+    #[arg(long = "config-yaml", value_name = "FILE")]
+    pub config_yaml: Vec<PathBuf>,
 
     /// Do not load default configuration files
     #[arg(long = "ignore-config")]
@@ -60,13 +92,45 @@ pub struct Cli {
     #[arg(short = 'g', long = "get-urls")]
     pub get_urls: bool,
 
+    /// Resolve queued child extractors in -g/--dump-json modes
+    #[arg(short = 'G', long = "resolve-urls")]
+    pub resolve_urls: bool,
+
     /// Dump extracted metadata and URLs as JSON
     #[arg(long = "dump-json")]
     pub dump_json: bool,
 
+    /// Output newline-delimited JSON objects in --dump-json mode
+    #[arg(long = "jsonl")]
+    pub jsonl: bool,
+
+    /// Print formatted text during EVENT (default 'prepare') without downloading
+    #[arg(short = 'N', long = "print", value_name = "[EVENT:]FORMAT", action = ArgAction::Append)]
+    pub print_specs: Vec<String>,
+
+    /// Print formatted text during EVENT and also download files
+    #[arg(long = "Print", value_name = "[EVENT:]FORMAT", action = ArgAction::Append)]
+    pub print_and_download: Vec<String>,
+
+    /// Append formatted text during EVENT to FILE without downloading
+    #[arg(long = "print-to-file", num_args = 2, value_names = ["FORMAT", "FILE"], action = ArgAction::Append)]
+    pub print_to_file: Vec<String>,
+
+    /// Append formatted text during EVENT to FILE and download files
+    #[arg(long = "Print-to-file", num_args = 2, value_names = ["FORMAT", "FILE"], action = ArgAction::Append)]
+    pub print_to_file_and_download: Vec<String>,
+
     /// Print available template keywords for each URL
     #[arg(short = 'K', long = "list-keywords")]
     pub list_keywords: bool,
+
+    /// Print extractor defaults and settings for each URL
+    #[arg(short = 'E', long = "extractor-info")]
+    pub extractor_info: bool,
+
+    /// List unique extractor category modules and exit
+    #[arg(long = "list-modules")]
+    pub list_modules: bool,
 
     /// Do not download anything, print destination paths instead
     #[arg(short = 's', long = "simulate")]
@@ -87,6 +151,18 @@ pub struct Cli {
     /// Do not preserve HTTP Last-Modified timestamp on downloaded files
     #[arg(long = "no-mtime")]
     pub no_mtime: bool,
+
+    /// Disable ANSI color codes
+    #[arg(long = "no-colors")]
+    pub no_colors: bool,
+
+    /// Write downloaded intermediary pages to files in the working directory
+    #[arg(long = "write-pages")]
+    pub write_pages: bool,
+
+    /// Print HTTP request/response traffic summary to stderr
+    #[arg(long = "print-traffic")]
+    pub print_traffic: bool,
 
     /// Maximum download rate (e.g. 500k, 2MiB)
     #[arg(short = 'r', long = "limit-rate", value_name = "RATE")]
@@ -156,21 +232,53 @@ pub struct Cli {
     #[arg(long = "path-restrict", value_name = "MODE")]
     pub path_restrict: Option<String>,
 
+    /// Sleep duration between downloads (seconds or `min-max`)
+    #[arg(long = "sleep", value_name = "SECONDS")]
+    pub sleep: Option<String>,
+
+    /// Sleep duration before starting each extractor (seconds or `min-max`)
+    #[arg(long = "sleep-extractor", value_name = "SECONDS")]
+    pub sleep_extractor: Option<String>,
+
+    /// Sleep duration after skipped downloads (seconds or `min-max`)
+    #[arg(long = "sleep-skip", value_name = "SECONDS")]
+    pub sleep_skip: Option<String>,
+
     /// Sleep duration between HTTP requests (seconds or `min-max`)
     #[arg(long = "sleep-request", value_name = "SECONDS")]
     pub sleep_request: Option<String>,
+
+    /// Sleep duration / schedule on retryable errors
+    #[arg(long = "sleep-retries", value_name = "SPEC")]
+    pub sleep_retries: Option<String>,
+
+    /// Sleep duration / schedule on HTTP 429 rate limits
+    #[arg(long = "sleep-429", value_name = "SPEC")]
+    pub sleep_429: Option<String>,
 
     /// Execute shell command after each downloaded file (`{}` = quoted path)
     #[arg(long = "exec", value_name = "CMD")]
     pub exec: Option<String>,
 
+    /// Execute shell command once after all downloads finish
+    #[arg(long = "exec-after", value_name = "CMD")]
+    pub exec_after: Option<String>,
+
+    /// Rename previously downloaded files formatted as FORMAT to current filename
+    #[arg(long = "rename", value_name = "FORMAT")]
+    pub rename_from: Option<String>,
+
+    /// Rename downloaded files to FORMAT
+    #[arg(long = "rename-to", value_name = "FORMAT")]
+    pub rename_to: Option<String>,
+
     /// Set file modification time from metadata field (default: date)
     #[arg(long = "mtime", value_name = "FIELD")]
     pub mtime_field: Option<String>,
 
-    /// Convert Pixiv ugoira archives to FMT via ffmpeg (e.g. webm, mp4, gif)
-    #[arg(long = "ugoira-conv", value_name = "FMT")]
-    pub ugoira_conv: Option<String>,
+    /// Convert Pixiv ugoira archives to FMT via ffmpeg (`webm`, `mp4`, `gif`, `vp8`, `vp9`, `vp9-lossless`, `copy`, `zip`)
+    #[arg(long = "ugoira", visible_alias = "ugoira-conv", value_name = "FMT")]
+    pub ugoira: Option<String>,
 
     /// Username for extractor login
     #[arg(short = 'u', long = "username", value_name = "USER")]
@@ -231,15 +339,15 @@ pub struct Cli {
     pub quiet: bool,
 
     /// Write status/log messages to FILE
-    #[arg(long = "logfile", value_name = "FILE")]
+    #[arg(long = "write-log", visible_alias = "logfile", value_name = "FILE")]
     pub logfile: Option<PathBuf>,
 
     /// Write failed URLs to FILE
-    #[arg(long = "errorfile", value_name = "FILE")]
+    #[arg(short = 'e', long = "error-file", visible_alias = "errorfile", value_name = "FILE")]
     pub errorfile: Option<PathBuf>,
 
     /// Write URLs with no matching extractor to FILE
-    #[arg(long = "unsupportedfile", value_name = "FILE")]
+    #[arg(long = "write-unsupported", visible_alias = "unsupportedfile", value_name = "FILE")]
     pub unsupportedfile: Option<PathBuf>,
 
     /// SQLite response/session cache path override

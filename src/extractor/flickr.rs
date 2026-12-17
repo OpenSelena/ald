@@ -105,6 +105,9 @@ async fn resolve_api_key(ctx: &Ctx<'_>) -> Result<String> {
     {
         return Ok(cfg_key.to_string());
     }
+    if let Some(cached) = ctx.cache_get("flickr:site_key") {
+        return Ok(cached);
+    }
     let html = ctx.client.get_text(&format!("{SITE_ROOT}/prints"), &[]).await?;
     let marker = ".flickr.api.site_key = \"";
     let start = html
@@ -115,7 +118,9 @@ async fn resolve_api_key(ctx: &Ctx<'_>) -> Result<String> {
     let end = rest
         .find('"')
         .ok_or_else(|| anyhow!("flickr: unterminated site_key"))?;
-    Ok(rest[..end].to_string())
+    let site_key = rest[..end].to_string();
+    ctx.cache_set("flickr:site_key", &site_key, Some(3600));
+    Ok(site_key)
 }
 
 async fn api_call(
