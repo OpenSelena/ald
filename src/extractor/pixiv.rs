@@ -122,10 +122,7 @@ fn clean_background_url(raw: &str) -> String {
     if let Some(pos) = url.find("/c/") {
         let prefix = &url[..pos];
         let rest = &url[pos + 3..];
-        let mut parts = rest.splitn(3, '/');
-        let _w = parts.next();
-        let _h = parts.next();
-        if let Some(tail) = parts.next() {
+        if let Some((_, tail)) = rest.split_once('/') {
             url = format!("{prefix}/{tail}");
         }
     }
