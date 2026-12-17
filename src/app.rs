@@ -1289,7 +1289,6 @@ async fn consume_entry_stream(
         if rx_open && in_flight.len() >= max_jobs {
             if let Some((src_url, reset, outcome)) = in_flight.next().await {
                 if handle_download_outcome(ctx, state, src_url, scope_id, reset, outcome).await {
-                    rx_open = false;
                     rx.close();
                     break;
                 }
@@ -1507,7 +1506,6 @@ async fn consume_entry_stream(
             }
             Some((src_url, reset, outcome)) = in_flight.next(), if !in_flight.is_empty() => {
                 if handle_download_outcome(ctx, state, src_url, scope_id, reset, outcome).await {
-                    rx_open = false;
                     rx.close();
                     break;
                 }
