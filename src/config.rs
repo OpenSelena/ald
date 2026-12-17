@@ -840,6 +840,15 @@ fn parse_str_or_array(val: Option<&Value>) -> Vec<String> {
     }
 }
 
+fn expand_tilde(raw: &str) -> PathBuf {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
 fn select_cookie_file(file: &Value, select_mode: Option<&str>) -> Option<PathBuf> {
     let val = file
         .pointer("/extractor/base/cookies")
