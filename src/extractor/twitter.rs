@@ -574,11 +574,6 @@ fn push_tweet_result_inner(
     }
 }
 
-fn parse_timeline(data: &Value, user_label: &str) -> (Vec<MediaItem>, Option<String>) {
-    let (items, cursor, _) = parse_timeline_with_twitpic(data, user_label);
-    (items, cursor)
-}
-
 fn parse_timeline_with_twitpic(
     data: &Value,
     user_label: &str,
@@ -1393,7 +1388,7 @@ mod tests {
                 }
             }
         });
-        let (items, cursor) = parse_timeline(&data, "alice");
+        let (items, cursor, _) = parse_timeline_with_twitpic(&data, "alice");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://pbs.twimg.com/media/XYZ.jpg?name=orig");
         assert_eq!(items[0].fields.get("user").map(String::as_str), Some("alice"));
