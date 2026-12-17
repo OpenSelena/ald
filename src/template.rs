@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::filter::{eval_expr, ExprVal};
+use crate::filter::eval_expr;
 
 /// Render a gallery-dl-compatible format string (standard, `\fE` expression,
 /// `\fF` f-string, `\fJ` Jinja-style, or `\fT`/`\fTF`/`\fTJ` template files).
@@ -1165,22 +1165,6 @@ fn shift_iso_offset(raw: &str, offset_spec: &str) -> String {
     epoch_to_iso_string(base_epoch + delta)
 }
 
-fn expr_val_to_fmt(val: ExprVal) -> FmtVal {
-    match val {
-        ExprVal::Null => FmtVal::Str(String::new()),
-        ExprVal::Bool(b) => FmtVal::Str(b.to_string()),
-        ExprVal::Num(n) => {
-            if n.fract() == 0.0 {
-                FmtVal::Str(format!("{}", n as i64))
-            } else {
-                FmtVal::Str(n.to_string())
-            }
-        }
-        ExprVal::Str(s) => FmtVal::Str(s),
-        ExprVal::List(items) => FmtVal::List(items.into_iter().map(|v| expr_val_to_fmt(v).into_string()).collect()),
-    }
-}
-
 fn eval_template_expr(expr: &str, fields: &BTreeMap<String, String>) -> FmtVal {
     let t = expr.trim();
     if t.is_empty() {
@@ -1189,7 +1173,6 @@ fn eval_template_expr(expr: &str, fields: &BTreeMap<String, String>) -> FmtVal {
     if let Some((lhs, rest)) = t.split_once(" if ") {
         if let Some((cond, rhs)) = rest.split_once(" else ") {
             let cond_ok = eval_expr(cond.trim(), fields)
-                .map(|v| v.truthy())
                 .unwrap_or_else(|_| eval_template_expr(cond.trim(), fields).is_truthy());
             return if cond_ok {
                 eval_template_expr(lhs.trim(), fields)
@@ -1217,8 +1200,8 @@ fn eval_template_expr(expr: &str, fields: &BTreeMap<String, String>) -> FmtVal {
     if let Some(val) = resolve_single_field(t, fields) {
         return val;
     }
-    if let Ok(ev) = eval_expr(t, fields) {
-        return expr_val_to_fmt(ev);
+    if let Ok(b) = eval_expr(t, fields) {
+        return FmtVal::Str(b.to_string());
     }
     FmtVal::Str(String::new())
 }
@@ -1346,7 +1329,6 @@ fn render_jinja(tmpl: &str, fields: &BTreeMap<String, String>) -> String {
                         continue;
                     };
                     let cond_ok = eval_expr(cond_str.trim(), fields)
-                        .map(|v| v.truthy())
                         .unwrap_or_else(|_| eval_template_expr(cond_str.trim(), fields).is_truthy());
                     if cond_ok {
                         out.push_str(&render_jinja(block_true, fields));
