@@ -244,6 +244,14 @@ fn push_page_images(
     }
 }
 
+fn apply_download_user_agent(items: &mut [MediaItem], ua: Option<&str>) {
+    let Some(ua) = ua else { return };
+    let hdr = serde_json::json!({ "User-Agent": ua }).to_string();
+    for item in items {
+        item.fields.insert("_http_headers".into(), hdr.clone());
+    }
+}
+
 #[async_trait]
 impl Extractor for WikimediaExtractor {
     fn name(&self) -> &'static str {
@@ -265,13 +273,18 @@ impl Extractor for WikimediaExtractor {
         } else {
             "Mozilla/5.0 (compatible; ald/0.1)"
         });
+        let download_ua = if ctx.config.user_agent.is_none() {
+            ua
+        } else {
+            None
+        };
         let subcats = ctx
             .config
             .extractor_value("wikimedia", "subcategories")
             .and_then(Value::as_bool)
             .unwrap_or(true);
 
-        match target.kind {
+        let mut extraction = match target.kind {
             Kind::WikiRoot => {
                 let pages = query_pages(
                     ctx,
@@ -284,10 +297,10 @@ impl Extractor for WikimediaExtractor {
                 for p in &pages {
                     push_page_images(p, &target.category, "all", target.format_original, &mut items);
                 }
-                Ok(Extraction {
+                Extraction {
                     items,
                     queue: Vec::new(),
-                })
+                }
             }
             Kind::File { title } => {
                 let pages = query_pages(ctx, &target.api_url, &[("titles", &title)], ua).await?;
@@ -295,10 +308,10 @@ impl Extractor for WikimediaExtractor {
                 for p in &pages {
                     push_page_images(p, &target.category, &title, target.format_original, &mut items);
                 }
-                Ok(Extraction {
+                Extraction {
                     items,
                     queue: Vec::new(),
-                })
+                }
             }
             Kind::Article { title } => {
                 let pages = query_pages(
@@ -312,10 +325,10 @@ impl Extractor for WikimediaExtractor {
                 for p in &pages {
                     push_page_images(p, &target.category, &title, target.format_original, &mut items);
                 }
-                Ok(Extraction {
+                Extraction {
                     items,
                     queue: Vec::new(),
-                })
+                }
             }
             Kind::Category { title } => {
                 let pages = query_pages(
@@ -360,9 +373,11 @@ impl Extractor for WikimediaExtractor {
                         }
                     }
                 }
-                Ok(Extraction { items, queue })
+                Extraction { items, queue }
             }
-        }
+        };
+        apply_download_user_agent(&mut extraction.items, download_ua);
+        Ok(extraction)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -412,5 +427,11 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://static.wikia.nocookie.net/zelda/images/Link.png?format=original");
         assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("Link (abcdef12)"));
+
+        apply_download_user_agent(&mut items, Some("Mozilla/5.0 (compatible; ald/0.1)"));
+        assert!(items[0]
+            .fields
+            .get("_http_headers")
+            .is_some_and(|h| h.contains("ald/0.1")));
     }
 }

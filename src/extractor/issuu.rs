@@ -40,8 +40,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn extract_balanced_object(s: &str) -> Option<&str> {
-    let start = s.find('{')?;
+fn extract_balanced_json(s: &str, open: char, close: char) -> Option<&str> {
+    let start = s.find(open)?;
     let mut depth = 0usize;
     let mut in_string = false;
     let mut escaped = false;
@@ -56,16 +56,15 @@ fn extract_balanced_object(s: &str) -> Option<&str> {
             }
             continue;
         }
-        match ch {
-            '"' => in_string = true,
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&s[start..start + idx + 1]);
-                }
+        if ch == '"' {
+            in_string = true;
+        } else if ch == open {
+            depth += 1;
+        } else if ch == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&s[start..start + idx + 1]);
             }
-            _ => {}
         }
     }
     None
@@ -85,7 +84,8 @@ fn find_json_string_end(s: &str) -> Option<usize> {
     None
 }
 
-fn parse_initial_document_data(html: &str) -> Result<Value> {
+fn find_json_by_key_in_next_f(html: &str, key: &str, open: char, close: char) -> Option<String> {
+    let needle = format!("\"{key}\":");
     let mut rest = html;
     while let Some(pos) = rest.find("self.__next_f.push([1,\"") {
         let lit = &rest[pos + "self.__next_f.push([1,".len()..];
@@ -96,25 +96,30 @@ fn parse_initial_document_data(html: &str) -> Result<Value> {
         let Ok(decoded) = serde_json::from_str::<String>(&lit[..=end]) else {
             continue;
         };
-        let Some(init_pos) = decoded.find("\"initialDocumentData\":") else {
+        let Some(key_pos) = decoded.find(&needle) else {
             continue;
         };
-        let after = &decoded[init_pos + "\"initialDocumentData\":".len()..];
-        let Some(obj) = extract_balanced_object(after) else {
-            continue;
-        };
-        return serde_json::from_str::<Value>(obj)
-            .map_err(|e| anyhow!("invalid issuu document JSON: {e}"));
+        let after = &decoded[key_pos + needle.len()..];
+        if let Some(slice) = extract_balanced_json(after, open, close) {
+            return Some(slice.to_string());
+        }
     }
 
-    let raw = between(html, r#"\"initialDocumentData\":"#, "\n\"])</script>");
-    if raw.is_empty() {
-        bail!("issuu publication metadata not found");
-    }
-    let unescaped = unescape_html(&raw.replace(r#"\""#, "\""));
-    let obj = extract_balanced_object(&unescaped)
-        .ok_or_else(|| anyhow!("issuu initialDocumentData object incomplete"))?;
-    serde_json::from_str::<Value>(obj).map_err(|e| anyhow!("invalid issuu document JSON: {e}"))
+    let escaped_needle = format!(r#"\"{key}\":"#);
+    let idx = html.find(&escaped_needle)?;
+    let tail = html[idx + escaped_needle.len()..]
+        .split("\n\"])</script>")
+        .next()
+        .unwrap_or("");
+    let unescaped = unescape_html(&tail.replace(r#"\""#, "\""));
+    extract_balanced_json(&unescaped, open, close).map(str::to_string)
+}
+
+fn parse_initial_document_data(html: &str) -> Result<Value> {
+    let json_str = find_json_by_key_in_next_f(html, "initialDocumentData", '{', '}')
+        .ok_or_else(|| anyhow!("issuu publication metadata not found"))?;
+    serde_json::from_str::<Value>(&json_str)
+        .map_err(|e| anyhow!("invalid issuu document JSON: {e}"))
 }
 
 fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
@@ -163,13 +168,10 @@ fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
 }
 
 fn parse_user_docs(html: &str) -> Vec<String> {
-    let raw = between(html, r#"\"docs\":"#, r#"}]\n"]"#);
-    if raw.is_empty() {
+    let Some(json_arr) = find_json_by_key_in_next_f(html, "docs", '[', ']') else {
         return Vec::new();
-    }
-    let json_arr = format!("{raw}}}]");
-    let unescaped = json_arr.replace(r#"\""#, "\"");
-    let Ok(docs) = serde_json::from_str::<Vec<Value>>(&unescaped) else {
+    };
+    let Ok(docs) = serde_json::from_str::<Vec<Value>>(&json_arr) else {
         return Vec::new();
     };
     docs.into_iter()
@@ -261,5 +263,11 @@ mod tests {
 
         let user_html = r#"<script>push([1,"\"docs\":[{\"uri\":\"alice/docs/zine1\"}]\n"])</script>"#;
         assert_eq!(parse_user_docs(user_html), vec!["https://issuu.com/alice/docs/zine1"]);
+
+        let user_next_html = r#"<script>self.__next_f.push([1,"[\"$\",\"$L1\",null,{\"docs\":[{\"uri\":\"issuu/docs/motions-1-2019\"}],\"featuredPublications\":[]}]\n"])</script>"#;
+        assert_eq!(
+            parse_user_docs(user_next_html),
+            vec!["https://issuu.com/issuu/docs/motions-1-2019"]
+        );
     }
 }

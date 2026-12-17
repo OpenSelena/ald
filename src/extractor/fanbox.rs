@@ -261,6 +261,13 @@ async fn fetch_and_extract_posts(
     Ok((items, queue))
 }
 
+fn extract_post_list(body: &Value) -> Option<&[Value]> {
+    body.as_array()
+        .or_else(|| body.get("items").and_then(Value::as_array))
+        .or_else(|| body.get("posts").and_then(Value::as_array))
+        .map(Vec::as_slice)
+}
+
 async fn paginate_list_endpoint(ctx: &Ctx<'_>, initial: String) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     let mut next_url = Some(initial);
@@ -268,7 +275,7 @@ async fn paginate_list_endpoint(ctx: &Ctx<'_>, initial: String) -> Result<Vec<Va
         let Some(u) = next_url.take() else { break };
         let resp = ctx.client.get_json(&u, &api_headers()).await?;
         let Some(body) = resp.get("body") else { break };
-        if let Some(arr) = body.get("items").and_then(Value::as_array) {
+        if let Some(arr) = extract_post_list(body) {
             out.extend(arr.iter().cloned());
         }
         next_url = body
@@ -328,7 +335,8 @@ impl Extractor for FanboxExtractor {
                     )
                     .await?;
                 let page_urls = pages_resp
-                    .get("body")
+                    .pointer("/body/pageUrls")
+                    .or_else(|| pages_resp.get("body"))
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
@@ -336,7 +344,7 @@ impl Extractor for FanboxExtractor {
                 for val in page_urls {
                     let Some(page_url) = val.as_str() else { continue };
                     let resp = ctx.client.get_json(page_url, &api_headers()).await?;
-                    if let Some(arr) = resp.get("body").and_then(Value::as_array) {
+                    if let Some(arr) = resp.get("body").and_then(extract_post_list) {
                         posts.extend(arr.iter().cloned());
                     }
                 }
@@ -429,5 +437,20 @@ mod tests {
         assert_eq!(items[0].url, "https://downloads.fanbox.cc/images/post/1/cover.png");
         assert_eq!(items[1].url, "https://downloads.fanbox.cc/images/post/1/a.png");
         assert_eq!(items[2].url, "https://downloads.fanbox.cc/files/post/1/pack.zip");
+    }
+
+    #[test]
+    fn extracts_creator_posts_and_nested_post_body() {
+        let page_resp = json!({
+            "body": {
+                "posts": [{ "id": "101", "creatorId": "xub" }]
+            }
+        });
+        let posts = page_resp.get("body").and_then(extract_post_list).unwrap();
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["id"], "101");
+
+        let detail = json!({ "body": { "post": { "id": "101", "creatorId": "xub" } } });
+        assert_eq!(unwrap_post_body(&detail).unwrap()["id"], "101");
     }
 }
