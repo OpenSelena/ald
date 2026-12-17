@@ -247,11 +247,18 @@ async fn fetch_and_extract_posts(
         if pid.is_empty() {
             continue;
         }
-        let detail_resp = ctx
-            .client
-            .get_json(&format!("{API_ROOT}/post.info?postId={pid}"), &api_headers())
-            .await
-            .ok();
+        let restricted = summary
+            .get("isRestricted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let detail_resp = if restricted {
+            None
+        } else {
+            ctx.client
+                .get_json(&format!("{API_ROOT}/post.info?postId={pid}"), &api_headers())
+                .await
+                .ok()
+        };
         let post_val = detail_resp
             .as_ref()
             .and_then(unwrap_post_body)
