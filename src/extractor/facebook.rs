@@ -572,9 +572,10 @@ async fn extract_set_items(
     ctx: &Ctx<'_>,
     mut set_data: FbSet,
     detect_jump: bool,
-) -> Result<Vec<MediaItem>> {
+    tx: &tokio::sync::mpsc::UnboundedSender<MediaItem>,
+) -> Result<()> {
     if set_data.first_photo_id.is_empty() || set_data.set_id.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let followups_enabled = ctx
         .config
@@ -584,7 +585,6 @@ async fn extract_set_items(
     let mut all_ids = vec![set_data.first_photo_id.clone()];
     let mut seen = HashSet::new();
     seen.insert(set_data.first_photo_id.clone());
-    let mut items = Vec::new();
     let mut idx = 0usize;
 
     while idx < all_ids.len() && idx < 5_000 {
@@ -619,7 +619,9 @@ async fn extract_set_items(
             }
         }
         if let Some(item) = photo_to_media_item(&photo, &set_data.title, idx + 1, &photo_url) {
-            items.push(item);
+            if tx.send(item).is_err() {
+                break;
+            }
         }
         if !photo.next_photo_id.is_empty() && seen.insert(photo.next_photo_id.clone()) {
             let jump_detected = if detect_jump && !set_data.set_id.starts_with("pcb.") {
@@ -636,7 +638,188 @@ async fn extract_set_items(
         }
         idx += 1;
     }
-    Ok(items)
+    Ok(())
+}
+
+async fn extract_mode(
+    ctx: &Ctx<'_>,
+    url: &Url,
+    tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+) -> Result<Vec<String>> {
+    let mode = parse_mode(url).ok_or_else(|| anyhow!("unsupported facebook URL"))?;
+    match mode {
+        Mode::Photo { fbid } => {
+            let photo_url = format!("{ROOT}/photo/?fbid={fbid}&set=");
+            let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
+            let photo = parse_photo_page(&page, &fbid);
+            let title = if !photo.set_id.is_empty() {
+                let set_html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/media/set/?set={}", photo.set_id), &fb_headers())
+                    .await
+                    .unwrap_or_default();
+                parse_set_page(&set_html).title
+            } else {
+                String::new()
+            };
+            if let Some(item) = photo_to_media_item(&photo, &title, 1, &photo_url) {
+                let _ = tx.send(item);
+            }
+            Ok(Vec::new())
+        }
+        Mode::Set {
+            mut set_id,
+            post_path,
+            first_photo_id,
+            detect_jump,
+        } => {
+            let mut dj = detect_jump;
+            let mut fallback_fbid = None;
+            if let Some(path) = post_path {
+                let post_html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/{path}"), &fb_headers())
+                    .await?;
+                let photo_block = between(&post_html, "\"__isMedia\":\"Photo\"", "\"target_group\"");
+                let first_photo_url = between(photo_block, "\"url\":\"", ",");
+                let sid = between(&post_html, "{\"mediaset_token\":\"", "\"");
+                if !sid.is_empty() {
+                    set_id = Some(sid.to_string());
+                } else if let Some((_, after)) = first_photo_url.split_once("set=") {
+                    if let Some(s) = after.split(['&', '"']).next().filter(|s| !s.is_empty()) {
+                        set_id = Some(s.to_string());
+                    }
+                }
+                if set_id.is_none() {
+                    if let Some((_, pid)) = first_photo_url.split_once("fbid=") {
+                        fallback_fbid = pid.split(['&', '"']).next().map(str::to_string);
+                    }
+                }
+                dj = false;
+            }
+            if let Some(pid) = fallback_fbid {
+                let photo_url = format!("{ROOT}/photo/?fbid={pid}&set=");
+                let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
+                let photo = parse_photo_page(&page, &pid);
+                if let Some(item) = photo_to_media_item(&photo, "", 1, &photo_url) {
+                    let _ = tx.send(item);
+                }
+                return Ok(Vec::new());
+            }
+            let sid = set_id.ok_or_else(|| anyhow!("missing facebook set id"))?;
+            let set_html = ctx
+                .client
+                .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
+                .await?;
+            let mut set_data = parse_set_page(&set_html);
+            if set_data.set_id.is_empty() {
+                set_data.set_id = sid;
+            }
+            if let Some(pid) = first_photo_id {
+                set_data.first_photo_id = pid;
+            }
+            extract_set_items(ctx, set_data, dj, &tx).await?;
+            Ok(Vec::new())
+        }
+        Mode::Video { id } | Mode::Reel { id } => {
+            let video_url = format!("{ROOT}/watch/?v={id}");
+            let html = ctx.client.get_text(&video_url, &fb_headers()).await?;
+            let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) else {
+                return Ok(Vec::new());
+            };
+            fields.insert("num".into(), "1".into());
+            let _ = tx.send(MediaItem {
+                url: best_url,
+                fields: fields.clone(),
+                referer: Some(video_url.clone()),
+            });
+            if let Some(aurl) = audio_url {
+                let mut af = fields;
+                af.insert("extension".into(), "m4a".into());
+                af.insert("num".into(), "2".into());
+                let _ = tx.send(MediaItem {
+                    url: aurl,
+                    fields: af,
+                    referer: Some(video_url),
+                });
+            }
+            Ok(Vec::new())
+        }
+        Mode::Info { user } => {
+            let _ = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                .await?;
+            Ok(Vec::new())
+        }
+        Mode::Albums { user, album_name } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}/photos_albums"), &fb_headers())
+                .await?;
+            Ok(parse_albums_page(&html, album_name.as_deref()))
+        }
+        Mode::Photos { user } | Mode::User { user } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}/photos_by"), &fb_headers())
+                .await?;
+            if html.contains("\"props\":{\"title\":\"This content isn't available right now\"") {
+                return Err(anyhow!(
+                    "facebook content unavailable for {user} (may require logged-in cookies via --cookies-from-browser firefox)"
+                ));
+            }
+            let sid = parse_profile_set_id(&html);
+            if sid.is_empty() {
+                return Ok(Vec::new());
+            }
+            let set_html = ctx
+                .client
+                .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
+                .await?;
+            let mut set_data = parse_set_page(&set_html);
+            if set_data.set_id.is_empty() {
+                set_data.set_id = sid;
+            }
+            extract_set_items(ctx, set_data, true, &tx).await?;
+            Ok(Vec::new())
+        }
+        Mode::Avatar { user } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                .await?;
+            let Some((target, uname)) = parse_profile_avatar(&html, &user) else {
+                return Ok(Vec::new());
+            };
+            if let Some(page_url) = target.strip_prefix("page:") {
+                let page_html = ctx.client.get_text(page_url, &fb_headers()).await?;
+                let photo = parse_photo_page(&page_html, "avatar");
+                if let Some(item) = photo_to_media_item(&photo, "Profile pictures", 1, page_url) {
+                    let _ = tx.send(item);
+                }
+                return Ok(Vec::new());
+            }
+            let mut fields = BTreeMap::new();
+            fields.insert("category".into(), "facebook".into());
+            fields.insert("id".into(), format!("{uname}_avatar"));
+            fields.insert("username".into(), uname.clone());
+            fields.insert("user".into(), uname);
+            fields.insert("title".into(), "Profile pictures".into());
+            fields.insert("num".into(), "1".into());
+            fields.insert("filename".into(), "avatar".into());
+            fields.insert(
+                "extension".into(),
+                extension_from_url(&target).unwrap_or_else(|| "jpg".into()),
+            );
+            let _ = tx.send(MediaItem {
+                url: target,
+                fields,
+                referer: Some(format!("{ROOT}/{user}/avatar")),
+            });
+            Ok(Vec::new())
+        }
+    }
 }
 
 #[async_trait]
@@ -654,204 +837,22 @@ impl Extractor for FacebookExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported facebook URL"))?;
-        match mode {
-            Mode::Photo { fbid } => {
-                let photo_url = format!("{ROOT}/photo/?fbid={fbid}&set=");
-                let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
-                let photo = parse_photo_page(&page, &fbid);
-                let title = if !photo.set_id.is_empty() {
-                    let set_html = ctx
-                        .client
-                        .get_text(&format!("{ROOT}/media/set/?set={}", photo.set_id), &fb_headers())
-                        .await
-                        .unwrap_or_default();
-                    parse_set_page(&set_html).title
-                } else {
-                    String::new()
-                };
-                let items = photo_to_media_item(&photo, &title, 1, &photo_url)
-                    .into_iter()
-                    .collect();
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Set {
-                mut set_id,
-                post_path,
-                first_photo_id,
-                detect_jump,
-            } => {
-                let mut dj = detect_jump;
-                let mut fallback_fbid = None;
-                if let Some(path) = post_path {
-                    let post_html = ctx
-                        .client
-                        .get_text(&format!("{ROOT}/{path}"), &fb_headers())
-                        .await?;
-                    let photo_block = between(&post_html, "\"__isMedia\":\"Photo\"", "\"target_group\"");
-                    let first_photo_url = between(photo_block, "\"url\":\"", ",");
-                    let sid = between(&post_html, "{\"mediaset_token\":\"", "\"");
-                    if !sid.is_empty() {
-                        set_id = Some(sid.to_string());
-                    } else if let Some((_, after)) = first_photo_url.split_once("set=") {
-                        if let Some(s) = after.split(['&', '"']).next().filter(|s| !s.is_empty()) {
-                            set_id = Some(s.to_string());
-                        }
-                    }
-                    if set_id.is_none() {
-                        if let Some((_, pid)) = first_photo_url.split_once("fbid=") {
-                            fallback_fbid = pid.split(['&', '"']).next().map(str::to_string);
-                        }
-                    }
-                    dj = false;
-                }
-                if let Some(pid) = fallback_fbid {
-                    let photo_url = format!("{ROOT}/photo/?fbid={pid}&set=");
-                    let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
-                    let photo = parse_photo_page(&page, &pid);
-                    let items = photo_to_media_item(&photo, "", 1, &photo_url)
-                        .into_iter()
-                        .collect();
-                    return Ok(Extraction {
-                        items,
-                        queue: Vec::new(),
-                    });
-                }
-                let sid = set_id.ok_or_else(|| anyhow!("missing facebook set id"))?;
-                let set_html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
-                    .await?;
-                let mut set_data = parse_set_page(&set_html);
-                if set_data.set_id.is_empty() {
-                    set_data.set_id = sid;
-                }
-                if let Some(pid) = first_photo_id {
-                    set_data.first_photo_id = pid;
-                }
-                let items = extract_set_items(ctx, set_data, dj).await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Video { id } | Mode::Reel { id } => {
-                let video_url = format!("{ROOT}/watch/?v={id}");
-                let html = ctx.client.get_text(&video_url, &fb_headers()).await?;
-                let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) else {
-                    return Ok(Extraction::default());
-                };
-                fields.insert("num".into(), "1".into());
-                let mut items = vec![MediaItem {
-                    url: best_url,
-                    fields: fields.clone(),
-                    referer: Some(video_url.clone()),
-                }];
-                if let Some(aurl) = audio_url {
-                    let mut af = fields;
-                    af.insert("extension".into(), "m4a".into());
-                    af.insert("num".into(), "2".into());
-                    items.push(MediaItem {
-                        url: aurl,
-                        fields: af,
-                        referer: Some(video_url),
-                    });
-                }
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Info { user } => {
-                let _ = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/{user}"), &fb_headers())
-                    .await?;
-                Ok(Extraction::default())
-            }
-            Mode::Albums { user, album_name } => {
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/{user}/photos_albums"), &fb_headers())
-                    .await?;
-                let queue = parse_albums_page(&html, album_name.as_deref());
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
-            Mode::Photos { user } | Mode::User { user } => {
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/{user}/photos_by"), &fb_headers())
-                    .await?;
-                if html.contains("\"props\":{\"title\":\"This content isn't available right now\"") {
-                    return Err(anyhow!(
-                        "facebook content unavailable for {user} (may require logged-in cookies via --cookies-from-browser firefox)"
-                    ));
-                }
-                let sid = parse_profile_set_id(&html);
-                if sid.is_empty() {
-                    return Ok(Extraction::default());
-                }
-                let set_html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
-                    .await?;
-                let mut set_data = parse_set_page(&set_html);
-                if set_data.set_id.is_empty() {
-                    set_data.set_id = sid;
-                }
-                let items = extract_set_items(ctx, set_data, true).await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Avatar { user } => {
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/{user}"), &fb_headers())
-                    .await?;
-                let Some((target, uname)) = parse_profile_avatar(&html, &user) else {
-                    return Ok(Extraction::default());
-                };
-                if let Some(page_url) = target.strip_prefix("page:") {
-                    let page_html = ctx.client.get_text(page_url, &fb_headers()).await?;
-                    let photo = parse_photo_page(&page_html, "avatar");
-                    let items = photo_to_media_item(&photo, "Profile pictures", 1, page_url)
-                        .into_iter()
-                        .collect();
-                    return Ok(Extraction {
-                        items,
-                        queue: Vec::new(),
-                    });
-                }
-                let mut fields = BTreeMap::new();
-                fields.insert("category".into(), "facebook".into());
-                fields.insert("id".into(), format!("{uname}_avatar"));
-                fields.insert("username".into(), uname.clone());
-                fields.insert("user".into(), uname);
-                fields.insert("title".into(), "Profile pictures".into());
-                fields.insert("num".into(), "1".into());
-                fields.insert("filename".into(), "avatar".into());
-                fields.insert(
-                    "extension".into(),
-                    extension_from_url(&target).unwrap_or_else(|| "jpg".into()),
-                );
-                Ok(Extraction {
-                    items: vec![MediaItem {
-                        url: target,
-                        fields,
-                        referer: Some(format!("{ROOT}/{user}/avatar")),
-                    }],
-                    queue: Vec::new(),
-                })
-            }
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let queue = extract_mode(ctx, &url, tx).await?;
+        let mut items = Vec::new();
+        while let Ok(item) = rx.try_recv() {
+            items.push(item);
         }
+        Ok(Extraction { items, queue })
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        extract_mode(ctx, &url, tx).await
     }
 
     fn filename_format(&self) -> &'static str {

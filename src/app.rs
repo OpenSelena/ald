@@ -1,5 +1,5 @@
 use anyhow::{anyhow, Context, Result};
-use futures_util::stream::{self, StreamExt};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::fs::OpenOptions;
@@ -664,7 +664,6 @@ pub async fn run(args: Cli) -> Result<()> {
         .map(RangeMatcher::parse)
         .transpose()?;
 
-    let mut tasks: Vec<(usize, bool, Task)> = Vec::new();
     let mut dump_records: Vec<Value> = Vec::new();
     let mut printed_keywords: HashSet<String> = HashSet::new();
     let mut post_batches: Vec<(PathBuf, BTreeMap<String, String>, String)> = Vec::new();
@@ -674,6 +673,55 @@ pub async fn run(args: Cli) -> Result<()> {
 
     let mut visited: HashSet<String> = HashSet::new();
     let mut processed = 0usize;
+
+    let opts = Arc::new(DownloadOptions {
+        force: config.force,
+        no_part: config.no_part,
+        simulate: config.simulate,
+        mtime: config.mtime,
+        quiet: config.quiet,
+        retries: config.retries,
+        chunk_size: config.chunk_size,
+        rate_limit: config.rate_limit,
+        filesize_min: config.filesize_min,
+        filesize_max: config.filesize_max,
+        sleep_ms: config.sleep_ms,
+        sleep_skip_ms: config.sleep_skip_ms,
+        adjust_extensions: config.adjust_extensions,
+        validate_html: config.validate_html,
+        consume_content: config.consume_content,
+        retry_codes: config.retry_codes.clone(),
+        progress: config.progress,
+        progress_enabled: config.output.progress,
+        progress_format: config.output.progress_format().map(str::to_string),
+        metadata_http: config.metadata_http.clone(),
+        metadata_path: config.metadata_path.clone(),
+        ytdl_module: config.ytdl_module.clone(),
+        ytdl_outtmpl: config.ytdl_outtmpl.clone(),
+        ytdl_forward_cookies: config.ytdl_forward_cookies,
+        ytdl_verify: config.ytdl_verify,
+        ytdl_progress: config.ytdl_progress,
+        ytdl_cmdline_args: config.ytdl_cmdline_args.clone(),
+        ytdl_config_file: config.ytdl_config_file.clone(),
+        ytdl_raw_options: config.ytdl_raw_options.clone(),
+        ytdl_deprecations: config.ytdl_deprecations,
+        ytdl_logging: config.ytdl_logging,
+        part_directory: config.part_directory.clone(),
+        fallback: config.fallback,
+        postprocessors: post_ops.clone(),
+    });
+    let mut dl_state = DownloadLoopState {
+        downloaded: 0,
+        skipped: 0,
+        skip_streak: 0,
+        last_scope: None,
+        compare_equal_streak: 0,
+        failed: 0,
+        any_tasks: false,
+        stop_run: false,
+        range_exhausted: false,
+    };
+    let abort_limit = config.terminate_after.or(config.abort_after);
 
     let print_and_action_prepare: Vec<PostOpSpec> = post_ops
         .iter()
@@ -691,6 +739,9 @@ pub async fn run(args: Cli) -> Result<()> {
         })
         .collect();
     while let Some(entry) = pending.pop_front() {
+        if dl_state.stop_run || dl_state.range_exhausted {
+            break;
+        }
         let raw = entry.url.clone();
         if !visited.insert(raw.clone()) {
             continue;
@@ -802,26 +853,87 @@ pub async fn run(args: Cli) -> Result<()> {
             client: isolated_client.as_ref().unwrap_or(&client),
             config: &config,
         };
+        let reverse_pages = config.extractor_bool(category, "page-reverse", config.page_reverse);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<extractor::MediaItem>();
+        let stream_ctx = StreamConsumeCtx {
+            config: &config,
+            client: &client,
+            archive: archive.as_deref(),
+            opts: &opts,
+            abort_limit,
+            category,
+            raw_category,
+            extractor_name: extractor.name(),
+            entry: &entry,
+            dir_fmt: &dir_fmt,
+            file_fmt: &file_fmt,
+            archive_fmt: &archive_fmt,
+            archive_prefix: &archive_prefix,
+            archive_table: &archive_table,
+            tags_whitelist: tags_whitelist.as_ref(),
+            tags_blacklist: tags_blacklist.as_ref(),
+            date_after,
+            date_before,
+            print_only,
+            print_and_action_prepare: &print_and_action_prepare,
+            follow_tmpl: follow_template_for(&config, category),
+            raw_input: &raw,
+        };
+        let mut range_state = StreamRangeState {
+            file_range: &mut file_range,
+            post_range: &mut post_range,
+            dump_records: &mut dump_records,
+            printed_keywords: &mut printed_keywords,
+            post_batches: &mut post_batches,
+            post_seen_dirs: &mut post_seen_dirs,
+            action_status: &mut action_status,
+            exit_override: &mut exit_override,
+            dl_state: &mut dl_state,
+        };
+        let (extract_res, consume_res) = if reverse_pages {
+            let ext_res = extractor.extract(&entry_ctx, url.clone()).await;
+            let q_res = match ext_res {
+                Ok(mut ext) => {
+                    ext.items.reverse();
+                    for item in ext.items {
+                        if tx.send(item).is_err() {
+                            break;
+                        }
+                    }
+                    drop(tx);
+                    Ok(ext.queue)
+                }
+                Err(e) => {
+                    drop(tx);
+                    Err(e)
+                }
+            };
+            let c_res = consume_entry_stream(&stream_ctx, &mut range_state, rx, processed).await;
+            (q_res, c_res)
+        } else {
+            tokio::join!(
+                extractor.extract_stream(&entry_ctx, url.clone(), tx),
+                consume_entry_stream(&stream_ctx, &mut range_state, rx, processed),
+            )
+        };
 
-        let mut extraction = match extractor.extract(&entry_ctx, url.clone()).await {
-            Ok(ext) => ext,
+        let mut raw_queue = match extract_res {
+            Ok(q) => q,
             Err(err) => {
                 failed_inputs.insert(raw.clone());
                 append_line(config.errorfile.as_ref(), &raw);
                 return Err(err).with_context(|| format!("{category} failed for {raw}"));
             }
         };
+        let consumed = consume_res?;
         if config.extractor_bool(category, "chapter-reverse", config.chapter_reverse) {
-            extraction.queue.reverse();
-        }
-        if config.extractor_bool(category, "page-reverse", config.page_reverse) {
-            extraction.items.reverse();
+            raw_queue.reverse();
         }
         if config.verbose {
             let msg = format!(
                 "[{category}] {} item(s), {} queued",
-                extraction.items.len(),
-                extraction.queue.len()
+                consumed.seen_items,
+                raw_queue.len()
             );
             let ctrl = emit_log(&config, &entry_actions, &mut action_status, "info", &msg).await;
             if ctrl.exit_code.is_some() {
@@ -835,23 +947,20 @@ pub async fn run(args: Cli) -> Result<()> {
 
         let parent_base = entry.parent_dir.as_deref().unwrap_or(&config.base_dir);
         let parent_dir_for_children = if config.extractor_bool(category, "parent-directory", config.parent_directory) {
-            extraction
-                .items
-                .first()
-                .and_then(|item| {
-                    build_dest_path_for(&config, category, parent_base, &dir_fmt, &file_fmt, &item.fields)
-                        .parent()
-                        .map(Path::to_path_buf)
-                })
+            consumed.first_item_fields.as_ref().and_then(|fields| {
+                build_dest_path_for(&config, category, parent_base, &dir_fmt, &file_fmt, fields)
+                    .parent()
+                    .map(Path::to_path_buf)
+            })
         } else {
             entry.parent_dir.clone()
         };
-        let child_parent_fields = extraction.items.first().map(|i| i.fields.clone());
+        let child_parent_fields = consumed.first_item_fields;
         let allow_follow = config.extractor_bool(category, "follow", config.follow)
             || matches!(raw_category, "urlshortener" | "recursive");
 
         if allow_follow {
-            for queued in extraction.queue {
+            for queued in raw_queue {
                 if let Some(ref expr) = config.chapter_filter {
                     let q_fields = BTreeMap::from([("url".into(), queued.clone())]);
                     if !eval_expr(expr, &q_fields)? {
@@ -890,193 +999,14 @@ pub async fn run(args: Cli) -> Result<()> {
                 });
             }
         }
-
-        let follow_tmpl = follow_template_for(&config, category);
-        let use_parent_dir =
-            entry.parent_dir.is_some() && config.extractor_bool(category, "parent-directory", config.parent_directory);
-        let effective_base = if use_parent_dir {
-            entry.parent_dir.as_deref().unwrap_or(&config.base_dir)
-        } else {
-            &config.base_dir
-        };
-
-        let mut last_post_key: Option<String> = None;
-        let mut last_post_verdict = RangeDecision::Match;
-        for (item_idx, mut item) in extraction.items.into_iter().enumerate() {
-            if category != raw_category {
-                item.fields.insert("category".into(), category.to_string());
-            }
-            inject_item_metadata(
-                &config,
-                category,
-                extractor.name(),
-                &item.url,
-                &entry,
-                &mut item.fields,
-            );
-            if let Some(ref tmpl) = follow_tmpl {
-                for furl in template::render(tmpl, &item.fields).split_whitespace() {
-                    if furl.starts_with("http://") || furl.starts_with("https://") {
-                        pending.push_back(QueueEntry {
-                            url: furl.to_string(),
-                            parent_fields: Some(item.fields.clone()),
-                            parent_dir_fmt: Some(dir_fmt.clone()),
-                            parent_category: Some(category.to_string()),
-                            parent_dir: parent_dir_for_children.clone(),
-                        });
-                    }
-                }
-            }
-            if date_after.is_some() || date_before.is_some() {
-                let date_str = item
-                    .fields
-                    .get("date")
-                    .or_else(|| item.fields.get("created_at"))
-                    .map(String::as_str)
-                    .unwrap_or("");
-                match check_date_bounds(date_str, date_after, date_before) {
-                    DateVerdict::Allow => {}
-                    DateVerdict::Skip => continue,
-                    DateVerdict::StopExtraction => break,
-                }
-            }
-            if let Some(ref fmt) = config.date_format {
-                if let Some(orig) = item.fields.get("date").cloned() {
-                    let formatted = template::format_date(&orig, fmt);
-                    if !formatted.is_empty() && formatted != orig {
-                        item.fields.insert("date".into(), formatted);
-                    }
-                }
-            }
-            if let Some(ref tw) = tags_whitelist {
-                if !tw.allows(&item.fields) {
-                    continue;
-                }
-            }
-            if let Some(ref tb) = tags_blacklist {
-                if !tb.allows(&item.fields) {
-                    continue;
-                }
-            }
-            if let Some(ref expr) = config.post_filter {
-                if !eval_expr(expr, &item.fields)? {
-                    continue;
-                }
-            }
-            if let Some(ref mut matcher) = post_range {
-                let post_key = item
-                    .fields
-                    .get("post_id")
-                    .or_else(|| item.fields.get("tweet_id"))
-                    .or_else(|| item.fields.get("submission_id"))
-                    .or_else(|| item.fields.get("id"))
-                    .cloned()
-                    .unwrap_or_else(|| format!("__idx_{item_idx}"));
-                if last_post_key.as_deref() != Some(&post_key) {
-                    last_post_key = Some(post_key);
-                    last_post_verdict = matcher.next_matches();
-                }
-                match last_post_verdict {
-                    RangeDecision::Match => {}
-                    RangeDecision::Skip => continue,
-                    RangeDecision::Stop => break,
-                }
-            }
-            if let Some(ref expr) = config.filter {
-                if !eval_expr(expr, &item.fields)? {
-                    continue;
-                }
-            }
-            if let Some(ref mut matcher) = file_range {
-                match matcher.next_matches() {
-                    RangeDecision::Match => {}
-                    RangeDecision::Skip => continue,
-                    RangeDecision::Stop => break,
-                }
-            }
-
-            let dest = build_dest_path_for(&config, category, effective_base, &dir_fmt, &file_fmt, &item.fields);
-            if let Some(ref k) = config.metadata_path {
-                item.fields.insert(k.clone(), dest.display().to_string());
-            }
-            if !print_and_action_prepare.is_empty() {
-                postprocess::apply_event(
-                    &print_and_action_prepare,
-                    PostEvent::Prepare,
-                    &dest,
-                    &mut item.fields,
-                    &item.url,
-                )?;
-            }
-
-            if print_only {
-                continue;
-            }
-            if config.get_urls {
-                println!("{}", item.url);
-                continue;
-            }
-            if config.list_keywords {
-                if printed_keywords.insert(category.to_string()) {
-                    println!("Keywords for '{category}':");
-                    for (k, v) in &item.fields {
-                        if !k.starts_with('_') {
-                            println!("  {k}: {v}");
-                        }
-                    }
-                }
-                continue;
-            }
-            if config.dump_json {
-                let mut meta = Map::new();
-                for (k, v) in &item.fields {
-                    if !k.starts_with('_') {
-                        meta.insert(k.clone(), Value::String(v.clone()));
-                    }
-                }
-                let rec = serde_json::json!({
-                    "category": category,
-                    "url": item.url,
-                    "metadata": meta,
-                });
-                if config.jsonl {
-                    println!("{}", serde_json::to_string(&rec)?);
-                } else {
-                    dump_records.push(rec);
-                }
-                continue;
-            }
-
-            if let Some(dir) = dest.parent() {
-                let dir_buf = dir.to_path_buf();
-                if post_seen_dirs.insert(dir_buf.clone()) {
-                    post_batches.push((dir_buf, item.fields.clone(), raw.clone()));
-                }
-            }
-
-            let archive_key = format!("{archive_prefix}{}", template::render(&archive_fmt, &item.fields));
-            let referer = config.extractor_referer(category).or(item.referer);
-            let reset_skip = entry.parent_category.is_some()
-                && !config.extractor_bool(category, "parent-skip", config.parent_skip);
-            tasks.push((
-                processed,
-                reset_skip,
-                Task {
-                    url: item.url,
-                    fallback: Vec::new(),
-                    dest,
-                    archive_key,
-                    archive_table: archive_table.clone(),
-                    referer,
-                    category: category.to_string(),
-                    fields: item.fields,
-                    http: TaskHttpConfig {
-                        verify_tls: config.extractor_verify_tls(category),
-                        headers: config.extractor_headers(category),
-                        retry_codes: config.extractor_retry_codes(category),
-                    },
-                },
-            ));
+        for furl in consumed.follow_urls {
+            pending.push_back(QueueEntry {
+                url: furl.0,
+                parent_fields: Some(furl.1),
+                parent_dir_fmt: Some(dir_fmt.clone()),
+                parent_category: Some(category.to_string()),
+                parent_dir: parent_dir_for_children.clone(),
+            });
         }
     }
 
@@ -1099,167 +1029,12 @@ pub async fn run(args: Cli) -> Result<()> {
         return Ok(());
     }
 
-    if tasks.is_empty() {
+    if !dl_state.any_tasks {
         if config.verbose {
             eprintln!("nothing to download");
         }
         update_input_files(&tracked_inputs, &failed_inputs);
         return Ok(());
-    }
-
-    let opts = Arc::new(DownloadOptions {
-        force: config.force,
-        no_part: config.no_part,
-        simulate: config.simulate,
-        mtime: config.mtime,
-        quiet: config.quiet,
-        retries: config.retries,
-        chunk_size: config.chunk_size,
-        rate_limit: config.rate_limit,
-        filesize_min: config.filesize_min,
-        filesize_max: config.filesize_max,
-        sleep_ms: config.sleep_ms,
-        sleep_skip_ms: config.sleep_skip_ms,
-        adjust_extensions: config.adjust_extensions,
-        validate_html: config.validate_html,
-        consume_content: config.consume_content,
-        retry_codes: config.retry_codes.clone(),
-        progress: config.progress,
-        progress_enabled: config.output.progress,
-        progress_format: config.output.progress_format().map(str::to_string),
-        metadata_http: config.metadata_http.clone(),
-        metadata_path: config.metadata_path.clone(),
-        ytdl_module: config.ytdl_module.clone(),
-        ytdl_outtmpl: config.ytdl_outtmpl.clone(),
-        ytdl_forward_cookies: config.ytdl_forward_cookies,
-        ytdl_verify: config.ytdl_verify,
-        ytdl_progress: config.ytdl_progress,
-        ytdl_cmdline_args: config.ytdl_cmdline_args.clone(),
-        ytdl_config_file: config.ytdl_config_file.clone(),
-        ytdl_raw_options: config.ytdl_raw_options.clone(),
-        ytdl_deprecations: config.ytdl_deprecations,
-        ytdl_logging: config.ytdl_logging,
-        part_directory: config.part_directory.clone(),
-        fallback: config.fallback,
-        postprocessors: post_ops.clone(),
-    });
-
-    let mut downloaded = 0usize;
-    let mut skipped = 0usize;
-    let mut skip_streak = 0usize;
-    let mut last_scope: Option<usize> = None;
-    let mut compare_equal_streak = 0usize;
-    let mut failed = 0usize;
-    let abort_limit = config.terminate_after.or(config.abort_after);
-
-    let stream = stream::iter(tasks.into_iter().map(|(scope_id, reset_skip, task)| {
-        let client = &client;
-        let archive = archive.as_deref();
-        let opts = opts.clone();
-        async move {
-            let url = task.url.clone();
-            let outcome = download_one(client, archive, task, &opts).await;
-            (url, scope_id, reset_skip, outcome)
-        }
-    }))
-    .buffer_unordered(config.jobs);
-
-    tokio::pin!(stream);
-    while let Some((src_url, scope_id, reset_skip, outcome)) = stream.next().await {
-        if last_scope != Some(scope_id) {
-            last_scope = Some(scope_id);
-            if reset_skip {
-                skip_streak = 0;
-            }
-        }
-        match outcome {
-            Outcome::Downloaded { dest, bytes } => {
-                downloaded += 1;
-                skip_streak = 0;
-                compare_equal_streak = 0;
-                if !config.quiet && !config.warning {
-                    if let Some(line) = config
-                        .output
-                        .format_saved(&dest.display().to_string(), Some(&human_bytes(bytes)))
-                    {
-                        println!("{line}");
-                    }
-                }
-                append_line(
-                    config.logfile.as_ref(),
-                    &format!("saved {} ({bytes} B)", dest.display()),
-                );
-            }
-            Outcome::Simulated { dest } => {
-                skip_streak = 0;
-                compare_equal_streak = 0;
-                if let Some(line) = config
-                    .output
-                    .format_saved(&dest.display().to_string(), None)
-                {
-                    println!("{line}");
-                }
-            }
-            Outcome::Skipped {
-                dest,
-                reason,
-                compare_action,
-            } => {
-                skipped += 1;
-                skip_streak += 1;
-                if config.verbose {
-                    if let Some(line) = config
-                        .output
-                        .format_skipped(&dest.display().to_string(), reason)
-                    {
-                        eprintln!("{line}");
-                    }
-                    append_line(
-                        config.logfile.as_ref(),
-                        &format!("skipped {} ({reason})", dest.display()),
-                    );
-                }
-                if let Some((action, max_hits)) = compare_action {
-                    compare_equal_streak += 1;
-                    if compare_equal_streak >= max_hits {
-                        if config.verbose {
-                            eprintln!(
-                                "compare equal threshold ({compare_equal_streak}) reached"
-                            );
-                        }
-                        if action == CompareEqualAction::Exit {
-                            std::process::exit(0);
-                        }
-                        break;
-                    }
-                } else {
-                    compare_equal_streak = 0;
-                }
-                if let Some(limit) = abort_limit {
-                    if skip_streak >= limit {
-                        if config.verbose {
-                            eprintln!("stopping after {skip_streak} consecutive skip(s)");
-                        }
-                        break;
-                    }
-                }
-            }
-            Outcome::Failed { dest, error } => {
-                failed += 1;
-                skip_streak = 0;
-                compare_equal_streak = 0;
-                let msg = format!("failed {}: {}", dest.display(), error);
-                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "error", &msg).await;
-                append_line(config.errorfile.as_ref(), &src_url);
-                if ctrl.exit_code.is_some() {
-                    exit_override = ctrl.exit_code;
-                    break;
-                }
-                if ctrl.terminate {
-                    break;
-                }
-            }
-        }
     }
 
     if !config.simulate {
@@ -1288,6 +1063,9 @@ pub async fn run(args: Cli) -> Result<()> {
 
     update_input_files(&tracked_inputs, &failed_inputs);
 
+    let downloaded = dl_state.downloaded;
+    let skipped = dl_state.skipped;
+    let failed = dl_state.failed;
     if config.verbose || failed > 0 {
         eprintln!("done: {downloaded} downloaded, {skipped} skipped, {failed} failed");
     }
@@ -1302,6 +1080,446 @@ pub async fn run(args: Cli) -> Result<()> {
         return Err(ExitCodeError(exit_code).into());
     }
     Ok(())
+}
+
+struct DownloadLoopState {
+    downloaded: usize,
+    skipped: usize,
+    skip_streak: usize,
+    last_scope: Option<usize>,
+    compare_equal_streak: usize,
+    failed: usize,
+    any_tasks: bool,
+    stop_run: bool,
+    range_exhausted: bool,
+}
+
+struct StreamConsumeCtx<'a> {
+    config: &'a RuntimeConfig,
+    client: &'a Client,
+    archive: Option<&'a Archive>,
+    opts: &'a Arc<DownloadOptions>,
+    abort_limit: Option<usize>,
+    category: &'a str,
+    raw_category: &'a str,
+    extractor_name: &'a str,
+    entry: &'a QueueEntry,
+    dir_fmt: &'a str,
+    file_fmt: &'a str,
+    archive_fmt: &'a str,
+    archive_prefix: &'a str,
+    archive_table: &'a Option<String>,
+    tags_whitelist: Option<&'a TagFilter>,
+    tags_blacklist: Option<&'a TagFilter>,
+    date_after: Option<i64>,
+    date_before: Option<i64>,
+    print_only: bool,
+    print_and_action_prepare: &'a [PostOpSpec],
+    follow_tmpl: Option<String>,
+    raw_input: &'a str,
+}
+
+struct StreamRangeState<'a> {
+    file_range: &'a mut Option<RangeMatcher>,
+    post_range: &'a mut Option<RangeMatcher>,
+    dump_records: &'a mut Vec<Value>,
+    printed_keywords: &'a mut HashSet<String>,
+    post_batches: &'a mut Vec<(PathBuf, BTreeMap<String, String>, String)>,
+    post_seen_dirs: &'a mut HashSet<PathBuf>,
+    action_status: &'a mut i32,
+    exit_override: &'a mut Option<i32>,
+    dl_state: &'a mut DownloadLoopState,
+}
+
+struct ConsumeSummary {
+    seen_items: usize,
+    first_item_fields: Option<BTreeMap<String, String>>,
+    follow_urls: Vec<(String, BTreeMap<String, String>)>,
+}
+
+async fn handle_download_outcome(
+    ctx: &StreamConsumeCtx<'_>,
+    state: &mut StreamRangeState<'_>,
+    src_url: String,
+    scope_id: usize,
+    reset_skip: bool,
+    outcome: Outcome,
+) -> bool {
+    let dl = &mut state.dl_state;
+    if dl.last_scope != Some(scope_id) {
+        dl.last_scope = Some(scope_id);
+        if reset_skip {
+            dl.skip_streak = 0;
+        }
+    }
+    match outcome {
+        Outcome::Downloaded { dest, bytes } => {
+            dl.downloaded += 1;
+            dl.skip_streak = 0;
+            dl.compare_equal_streak = 0;
+            if !ctx.config.quiet && !ctx.config.warning {
+                if let Some(line) = ctx
+                    .config
+                    .output
+                    .format_saved(&dest.display().to_string(), Some(&human_bytes(bytes)))
+                {
+                    println!("{line}");
+                }
+            }
+            append_line(
+                ctx.config.logfile.as_ref(),
+                &format!("saved {} ({bytes} B)", dest.display()),
+            );
+        }
+        Outcome::Simulated { dest } => {
+            dl.skip_streak = 0;
+            dl.compare_equal_streak = 0;
+            if let Some(line) = ctx
+                .config
+                .output
+                .format_saved(&dest.display().to_string(), None)
+            {
+                println!("{line}");
+            }
+        }
+        Outcome::Skipped {
+            dest,
+            reason,
+            compare_action,
+        } => {
+            dl.skipped += 1;
+            dl.skip_streak += 1;
+            if ctx.config.verbose {
+                if let Some(line) = ctx
+                    .config
+                    .output
+                    .format_skipped(&dest.display().to_string(), reason)
+                {
+                    eprintln!("{line}");
+                }
+                append_line(
+                    ctx.config.logfile.as_ref(),
+                    &format!("skipped {} ({reason})", dest.display()),
+                );
+            }
+            if let Some((action, max_hits)) = compare_action {
+                dl.compare_equal_streak += 1;
+                if dl.compare_equal_streak >= max_hits {
+                    if ctx.config.verbose {
+                        eprintln!(
+                            "compare equal threshold ({}) reached",
+                            dl.compare_equal_streak
+                        );
+                    }
+                    if action == CompareEqualAction::Exit {
+                        *state.exit_override = Some(0);
+                    }
+                    dl.stop_run = true;
+                    return true;
+                }
+            } else {
+                dl.compare_equal_streak = 0;
+            }
+            if ctx.abort_limit.is_some_and(|limit| dl.skip_streak >= limit) {
+                if ctx.config.verbose {
+                    eprintln!("stopping after {} consecutive skip(s)", dl.skip_streak);
+                }
+                dl.stop_run = true;
+                return true;
+            }
+        }
+        Outcome::Failed { dest, error } => {
+            dl.failed += 1;
+            dl.skip_streak = 0;
+            dl.compare_equal_streak = 0;
+            let msg = format!("failed {}: {}", dest.display(), error);
+            let ctrl = emit_log(
+                ctx.config,
+                &ctx.config.log_actions,
+                state.action_status,
+                "error",
+                &msg,
+            )
+            .await;
+            append_line(ctx.config.errorfile.as_ref(), &src_url);
+            if ctrl.exit_code.is_some() {
+                *state.exit_override = ctrl.exit_code;
+                dl.stop_run = true;
+                return true;
+            }
+            if ctrl.terminate {
+                dl.stop_run = true;
+                return true;
+            }
+        }
+    }
+    false
+}
+
+async fn consume_entry_stream(
+    ctx: &StreamConsumeCtx<'_>,
+    state: &mut StreamRangeState<'_>,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<extractor::MediaItem>,
+    scope_id: usize,
+) -> Result<ConsumeSummary> {
+    let use_parent_dir = ctx.entry.parent_dir.is_some()
+        && ctx
+            .config
+            .extractor_bool(ctx.category, "parent-directory", ctx.config.parent_directory);
+    let effective_base = if use_parent_dir {
+        ctx.entry.parent_dir.as_deref().unwrap_or(&ctx.config.base_dir)
+    } else {
+        &ctx.config.base_dir
+    };
+    let reset_skip = ctx.entry.parent_category.is_some()
+        && !ctx
+            .config
+            .extractor_bool(ctx.category, "parent-skip", ctx.config.parent_skip);
+    let max_jobs = ctx.config.jobs.max(1);
+
+    let mut seen_items = 0usize;
+    let mut first_item_fields: Option<BTreeMap<String, String>> = None;
+    let mut follow_urls: Vec<(String, BTreeMap<String, String>)> = Vec::new();
+    let mut last_post_key: Option<String> = None;
+    let mut last_post_verdict = RangeDecision::Match;
+    let mut in_flight: FuturesUnordered<_> = FuturesUnordered::new();
+    let mut rx_open = true;
+
+    while rx_open || !in_flight.is_empty() {
+        if rx_open && in_flight.len() >= max_jobs {
+            if let Some((src_url, reset, outcome)) = in_flight.next().await {
+                if handle_download_outcome(ctx, state, src_url, scope_id, reset, outcome).await {
+                    rx_open = false;
+                    rx.close();
+                    break;
+                }
+            }
+            continue;
+        }
+        tokio::select! {
+            maybe_item = rx.recv(), if rx_open => {
+                let Some(mut item) = maybe_item else {
+                    rx_open = false;
+                    continue;
+                };
+                if first_item_fields.is_none() {
+                    first_item_fields = Some(item.fields.clone());
+                }
+                let item_idx = seen_items;
+                seen_items += 1;
+
+                if ctx.category != ctx.raw_category {
+                    item.fields.insert("category".into(), ctx.category.to_string());
+                }
+                inject_item_metadata(
+                    ctx.config,
+                    ctx.category,
+                    ctx.extractor_name,
+                    &item.url,
+                    ctx.entry,
+                    &mut item.fields,
+                );
+                if let Some(ref tmpl) = ctx.follow_tmpl {
+                    for furl in template::render(tmpl, &item.fields).split_whitespace() {
+                        if furl.starts_with("http://") || furl.starts_with("https://") {
+                            follow_urls.push((furl.to_string(), item.fields.clone()));
+                        }
+                    }
+                }
+                if ctx.date_after.is_some() || ctx.date_before.is_some() {
+                    let date_str = item
+                        .fields
+                        .get("date")
+                        .or_else(|| item.fields.get("created_at"))
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    match check_date_bounds(date_str, ctx.date_after, ctx.date_before) {
+                        DateVerdict::Allow => {}
+                        DateVerdict::Skip => continue,
+                        DateVerdict::StopExtraction => {
+                            rx_open = false;
+                            rx.close();
+                            continue;
+                        }
+                    }
+                }
+                if let Some(ref fmt) = ctx.config.date_format {
+                    if let Some(orig) = item.fields.get("date").cloned() {
+                        let formatted = template::format_date(&orig, fmt);
+                        if !formatted.is_empty() && formatted != orig {
+                            item.fields.insert("date".into(), formatted);
+                        }
+                    }
+                }
+                if ctx.tags_whitelist.is_some_and(|tw| !tw.allows(&item.fields)) {
+                    continue;
+                }
+                if ctx.tags_blacklist.is_some_and(|tb| !tb.allows(&item.fields)) {
+                    continue;
+                }
+                if let Some(ref expr) = ctx.config.post_filter {
+                    if !eval_expr(expr, &item.fields)? {
+                        continue;
+                    }
+                }
+                if let Some(ref mut matcher) = state.post_range {
+                    let post_key = item
+                        .fields
+                        .get("post_id")
+                        .or_else(|| item.fields.get("tweet_id"))
+                        .or_else(|| item.fields.get("submission_id"))
+                        .or_else(|| item.fields.get("id"))
+                        .cloned()
+                        .unwrap_or_else(|| format!("__idx_{item_idx}"));
+                    if last_post_key.as_deref() != Some(&post_key) {
+                        last_post_key = Some(post_key);
+                        last_post_verdict = matcher.next_matches();
+                    }
+                    match last_post_verdict {
+                        RangeDecision::Match => {}
+                        RangeDecision::Skip => continue,
+                        RangeDecision::Stop => {
+                            state.dl_state.range_exhausted = true;
+                            rx_open = false;
+                            rx.close();
+                            continue;
+                        }
+                    }
+                }
+                if let Some(ref expr) = ctx.config.filter {
+                    if !eval_expr(expr, &item.fields)? {
+                        continue;
+                    }
+                }
+                if let Some(ref mut matcher) = state.file_range {
+                    match matcher.next_matches() {
+                        RangeDecision::Match => {}
+                        RangeDecision::Skip => continue,
+                        RangeDecision::Stop => {
+                            state.dl_state.range_exhausted = true;
+                            rx_open = false;
+                            rx.close();
+                            continue;
+                        }
+                    }
+                }
+
+                let dest = build_dest_path_for(
+                    ctx.config,
+                    ctx.category,
+                    effective_base,
+                    ctx.dir_fmt,
+                    ctx.file_fmt,
+                    &item.fields,
+                );
+                if let Some(ref k) = ctx.config.metadata_path {
+                    item.fields.insert(k.clone(), dest.display().to_string());
+                }
+                if !ctx.print_and_action_prepare.is_empty() {
+                    postprocess::apply_event(
+                        ctx.print_and_action_prepare,
+                        PostEvent::Prepare,
+                        &dest,
+                        &mut item.fields,
+                        &item.url,
+                    )?;
+                }
+
+                if ctx.print_only {
+                    continue;
+                }
+                if ctx.config.get_urls {
+                    println!("{}", item.url);
+                    continue;
+                }
+                if ctx.config.list_keywords {
+                    if state.printed_keywords.insert(ctx.category.to_string()) {
+                        println!("Keywords for '{}':", ctx.category);
+                        for (k, v) in &item.fields {
+                            if !k.starts_with('_') {
+                                println!("  {k}: {v}");
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if ctx.config.dump_json {
+                    let mut meta = Map::new();
+                    for (k, v) in &item.fields {
+                        if !k.starts_with('_') {
+                            meta.insert(k.clone(), Value::String(v.clone()));
+                        }
+                    }
+                    let rec = serde_json::json!({
+                        "category": ctx.category,
+                        "url": item.url,
+                        "metadata": meta,
+                    });
+                    if ctx.config.jsonl {
+                        println!("{}", serde_json::to_string(&rec)?);
+                    } else {
+                        state.dump_records.push(rec);
+                    }
+                    continue;
+                }
+
+                if let Some(dir) = dest.parent() {
+                    let dir_buf = dir.to_path_buf();
+                    if state.post_seen_dirs.insert(dir_buf.clone()) {
+                        state.post_batches.push((
+                            dir_buf,
+                            item.fields.clone(),
+                            ctx.raw_input.to_string(),
+                        ));
+                    }
+                }
+
+                let archive_key = format!(
+                    "{}{}",
+                    ctx.archive_prefix,
+                    template::render(ctx.archive_fmt, &item.fields)
+                );
+                let referer = ctx.config.extractor_referer(ctx.category).or(item.referer);
+                state.dl_state.any_tasks = true;
+                let task = Task {
+                    url: item.url,
+                    fallback: Vec::new(),
+                    dest,
+                    archive_key,
+                    archive_table: ctx.archive_table.clone(),
+                    referer,
+                    category: ctx.category.to_string(),
+                    fields: item.fields,
+                    http: TaskHttpConfig {
+                        verify_tls: ctx.config.extractor_verify_tls(ctx.category),
+                        headers: ctx.config.extractor_headers(ctx.category),
+                        retry_codes: ctx.config.extractor_retry_codes(ctx.category),
+                    },
+                };
+                let client = ctx.client;
+                let archive = ctx.archive;
+                let opts = ctx.opts.clone();
+                in_flight.push(async move {
+                    let src_url = task.url.clone();
+                    let outcome = download_one(client, archive, task, &opts).await;
+                    (src_url, reset_skip, outcome)
+                });
+            }
+            Some((src_url, reset, outcome)) = in_flight.next(), if !in_flight.is_empty() => {
+                if handle_download_outcome(ctx, state, src_url, scope_id, reset, outcome).await {
+                    rx_open = false;
+                    rx.close();
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(ConsumeSummary {
+        seen_items,
+        first_item_fields,
+        follow_urls,
+    })
 }
 
 fn human_bytes(n: u64) -> String {

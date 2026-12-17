@@ -299,6 +299,22 @@ pub trait Extractor: Send + Sync {
     fn matches(&self, url: &Url) -> bool;
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction>;
 
+    /// Streams extracted items incrementally when supported; falls back to `extract`.
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let ext = self.extract(ctx, url).await?;
+        for item in ext.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(ext.queue)
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}"
     }
