@@ -14,6 +14,7 @@ enum Mode {
     Post { url: String, user: String },
     UserListing { user: String, kind: &'static str, start_page: u32 },
     Favorites { user: String, kind: Option<String>, start_page: u32 },
+    Following { user: String, start_page: u32 },
     Search { path: String, query: String },
 }
 
@@ -110,13 +111,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             start_page,
         }),
         Some("favorites") => {
+            if segments.get(1).copied() == Some("following") {
+                return Some(Mode::Following { user, start_page });
+            }
             let kind = segments
                 .get(1)
                 .filter(|k| matches!(**k, "art" | "audio" | "movies"))
                 .map(|s| (*s).to_string());
-            if segments.get(1).copied() == Some("following") {
-                return None;
-            }
             Some(Mode::Favorites {
                 user,
                 kind,
@@ -289,6 +290,33 @@ fn href_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"href="([^"]+)""#).unwrap())
 }
 
+fn extract_following_users(comp: &str) -> Vec<String> {
+    let mut users = Vec::new();
+    let mut rest = comp;
+    let marker = "class=\"item-user";
+    while let Some(pos) = rest.find(marker) {
+        let after = &rest[pos + marker.len()..];
+        let Some(end) = after.find("\"><img") else {
+            break;
+        };
+        let chunk = &after[..end];
+        if let Some((_, raw_url)) = chunk.rsplit_once('"') {
+            let normalized = if raw_url.starts_with("//") {
+                format!("https:{raw_url}")
+            } else if raw_url.starts_with("http") {
+                raw_url.to_string()
+            } else {
+                String::new()
+            };
+            if !normalized.is_empty() && !users.contains(&normalized) {
+                users.push(normalized);
+            }
+        }
+        rest = &after[end..];
+    }
+    users
+}
+
 #[async_trait]
 impl Extractor for NewgroundsExtractor {
     fn name(&self) -> &'static str {
@@ -362,6 +390,37 @@ impl Extractor for NewgroundsExtractor {
                     queue,
                 })
             }
+            Mode::Following { user, start_page } => {
+                let base = format!("https://{user}.newgrounds.com/favorites/following");
+                let mut queue = Vec::new();
+                for page in (start_page..).take(100) {
+                    let Ok(data) = ctx
+                        .client
+                        .get_json(
+                            &format!("{base}?page={page}&isAjaxRequest=1"),
+                            &[("Referer", &base), ("X-Requested-With", "XMLHttpRequest")],
+                        )
+                        .await
+                    else {
+                        break;
+                    };
+                    let comp = data.get("component").and_then(Value::as_str).unwrap_or("");
+                    let found = extract_following_users(comp);
+                    let count = found.len();
+                    for u in found {
+                        if !queue.contains(&u) {
+                            queue.push(u);
+                        }
+                    }
+                    if count < 24 {
+                        break;
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
             Mode::Favorites {
                 user,
                 kind,
@@ -397,6 +456,37 @@ impl Extractor for NewgroundsExtractor {
                         if found < 24 {
                             break;
                         }
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
+            Mode::Following { user, start_page } => {
+                let base = format!("https://{user}.newgrounds.com/favorites/following");
+                let mut queue = Vec::new();
+                for page in (start_page..).take(100) {
+                    let Ok(data) = ctx
+                        .client
+                        .get_json(
+                            &format!("{base}?page={page}&isAjaxRequest=1"),
+                            &[("Referer", &base), ("X-Requested-With", "XMLHttpRequest")],
+                        )
+                        .await
+                    else {
+                        break;
+                    };
+                    let comp = data.get("component").and_then(Value::as_str).unwrap_or("");
+                    let found = extract_following_users(comp);
+                    let count = found.len();
+                    for u in found {
+                        if !queue.contains(&u) {
+                            queue.push(u);
+                        }
+                    }
+                    if count < 24 {
+                        break;
                     }
                 }
                 Ok(Extraction {
@@ -456,6 +546,37 @@ impl Extractor for NewgroundsExtractor {
                     queue,
                 })
             }
+            Mode::Following { user, start_page } => {
+                let base = format!("https://{user}.newgrounds.com/favorites/following");
+                let mut queue = Vec::new();
+                for page in (start_page..).take(100) {
+                    let Ok(data) = ctx
+                        .client
+                        .get_json(
+                            &format!("{base}?page={page}&isAjaxRequest=1"),
+                            &[("Referer", &base), ("X-Requested-With", "XMLHttpRequest")],
+                        )
+                        .await
+                    else {
+                        break;
+                    };
+                    let comp = data.get("component").and_then(Value::as_str).unwrap_or("");
+                    let found = extract_following_users(comp);
+                    let count = found.len();
+                    for u in found {
+                        if !queue.contains(&u) {
+                            queue.push(u);
+                        }
+                    }
+                    if count < 24 {
+                        break;
+                    }
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
         }
     }
 
@@ -488,6 +609,14 @@ mod tests {
             Some(Mode::UserListing { user, kind: "art", start_page: 2 }) if user == "alice"
         ));
         assert!(matches!(
+            parse_mode(&Url::parse("https://alice.newgrounds.com/favorites/following").unwrap()),
+            Some(Mode::Following { user, start_page: 1 }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://alice.newgrounds.com/favorites/following/page/3").unwrap()),
+            Some(Mode::Following { user, start_page: 3 }) if user == "alice"
+        ));
+        assert!(matches!(
             parse_mode(&Url::parse("https://art.ngfiles.com/images/100/12345_alice_sketch.png").unwrap()),
             Some(Mode::Post { user, .. }) if user == "alice"
         ));
@@ -502,6 +631,18 @@ mod tests {
         assert_eq!(
             pick_video_url(&sources, "1080p").as_deref(),
             Some("https://uploads.ungrounded.net/1080.mp4")
+        );
+    }
+
+    #[test]
+    fn extracts_following_user_urls() {
+        let html = r#"<div class="item-user"><a href="//bob.newgrounds.com"><img src="a.png"/></a></div><div class="item-user"><a href="https://carol.newgrounds.com"><img src="b.png"/></a></div>"#;
+        assert_eq!(
+            extract_following_users(html),
+            vec![
+                "https://bob.newgrounds.com".to_string(),
+                "https://carol.newgrounds.com".to_string(),
+            ]
         );
     }
 }

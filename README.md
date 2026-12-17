@@ -70,12 +70,12 @@ Supported sites so far:
 - `gofile`: folders (auto guest token + `X-Website-Token`, optional password and recursion)
 - `fantia`: posts, fanclubs, supporting plans via `/api/v1/posts`
 - `subscribestar`: `.com` and `.adult` posts and infinite-scroll user timelines
-- `newgrounds`: art, audio, portal movies, user tabs/favorites, search
+- `newgrounds`: art, audio, portal movies, user tabs/favorites, followed users (`/favorites/following`), search
 - `pinterest`: pins, related pins/boards (`#related`), carousels, story pins, videos, boards, board sections, search, `pin.it` short links
 - `civitai`: images, posts, models (incl. modelVersionId), collections, user collections, reactions, generated images (`/generate`), Meilisearch search, tags, user galleries via tRPC (`original=true`)
 - `unsplash`: photos, user uploads/likes, collections, search via `/napi/`
 - `pexels`: photos (`__NEXT_DATA__`), collections, user media, search via `/en-us/api/v3`
-- `inkbunny`: submissions, user galleries/scraps, pools, favorites, search with guest/account `api_login.php` session
+- `inkbunny`: submissions, user galleries/scraps, pools, favorites, unread/following watches, search with guest/account `api_login.php` session
 - `tapas`: comic episodes, series pagination, creator series lists
 - `furaffinity`: submissions, galleries, folders, scraps, favorites, search (`furaffinity.net`, `fx*` mirrors)
 - `toyhouse`: user `/art` galleries, `~images` pages, CDN links, auto warning acceptance

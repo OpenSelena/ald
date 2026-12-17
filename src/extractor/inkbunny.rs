@@ -13,6 +13,7 @@ enum Mode {
     User { user: String, scraps: Option<&'static str> },
     Pool { id: String, orderby: String },
     Favorite { user_id: String, orderby: String },
+    Following { url: String },
     Search { params: Vec<(String, String)> },
 }
 
@@ -52,6 +53,16 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             user_id,
             orderby: "fav_datetime".into(),
         }),
+        ["watchlist_process.php"] if qparam(url, "mode").as_deref() == Some("watching") => {
+            qparam(url, "user_id").map(|user_id| Mode::Following {
+                url: format!("{ROOT}/watchlist_process.php?mode=watching&user_id={user_id}"),
+            })
+        }
+        ["usersviewall.php"] if qparam(url, "mode").as_deref() == Some("watching") => {
+            Some(Mode::Following {
+                url: url.to_string(),
+            })
+        }
         ["submissionsviewall.php"] => match qparam(url, "mode").as_deref() {
             Some("pool") => qparam(url, "pool_id").map(|id| Mode::Pool {
                 id,
@@ -242,6 +253,50 @@ async fn search_all(ctx: &Ctx<'_>, sid: &str, params: &[(String, String)]) -> Re
     fetch_details(ctx, sid, &ids).await
 }
 
+fn extract_following_users(page: &str) -> Vec<String> {
+    let cutoff = page.find("id=\"changethumboriginal_form\"").unwrap_or(page.len());
+    let mut rest = &page[..cutoff];
+    let marker = "<a class=\"widget_userNameSmall\" href=\"";
+    let mut users = Vec::new();
+    while let Some(pos) = rest.find(marker) {
+        let after = &rest[pos + marker.len()..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        let href = &after[..end];
+        if !href.is_empty() {
+            let full = if href.starts_with("http") {
+                href.to_string()
+            } else {
+                format!("{ROOT}{href}")
+            };
+            if !users.contains(&full) {
+                users.push(full);
+            }
+        }
+        rest = &after[end..];
+    }
+    users
+}
+
+fn build_following_page_url(final_url: &Url, page_num: usize) -> String {
+    let mut next = final_url.clone();
+    let pairs: Vec<(String, String)> = final_url
+        .query_pairs()
+        .filter(|(k, _)| k != "page")
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    {
+        let mut qp = next.query_pairs_mut();
+        qp.clear();
+        for (k, v) in &pairs {
+            qp.append_pair(k, v);
+        }
+        qp.append_pair("page", &page_num.to_string());
+    }
+    next.to_string()
+}
+
 #[async_trait]
 impl Extractor for InkbunnyExtractor {
     fn name(&self) -> &'static str {
@@ -258,6 +313,29 @@ impl Extractor for InkbunnyExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported inkbunny URL"))?;
+        if let Mode::Following { url: start_url } = mode {
+            let (mut page, final_url) = ctx.client.get_text_final(&start_url, &[]).await?;
+            let start_page = qparam(&final_url, "page")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1);
+            let mut queue = Vec::new();
+            for offset in 0..100usize {
+                for u in extract_following_users(&page) {
+                    if !queue.contains(&u) {
+                        queue.push(u);
+                    }
+                }
+                if !page.contains("<a title='next page' ") {
+                    break;
+                }
+                let next_url = build_following_page_url(&final_url, start_page + offset + 1);
+                page = ctx.client.get_text(&next_url, &[]).await?;
+            }
+            return Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            });
+        }
         let sid = login_sid(ctx).await?;
         let items = match mode {
             Mode::Post { id } => fetch_details(ctx, &sid, &[id]).await?,
@@ -335,6 +413,26 @@ mod tests {
             parse_mode(&Url::parse("https://inkbunny.net/poolview_process.php?pool_id=77").unwrap()),
             Some(Mode::Pool { id, .. }) if id == "77"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://inkbunny.net/watchlist_process.php?mode=watching&user_id=12345").unwrap()),
+            Some(Mode::Following { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://inkbunny.net/usersviewall.php?mode=watching&user_id=12345").unwrap()),
+            Some(Mode::Following { .. })
+        ));
+    }
+
+    #[test]
+    fn extracts_following_widget_users() {
+        let html = r#"<a class="widget_userNameSmall" href="/alice">a</a><a class="widget_userNameSmall" href="/bob">b</a><form id="changethumboriginal_form"><a class="widget_userNameSmall" href="/ignored">x</a></form>"#;
+        assert_eq!(
+            extract_following_users(html),
+            vec![
+                "https://inkbunny.net/alice".to_string(),
+                "https://inkbunny.net/bob".to_string(),
+            ]
+        );
     }
 
     #[test]
