@@ -717,7 +717,8 @@ fn apply_conversion(val: FmtVal, conv: char) -> FmtVal {
     FmtVal::Str(converted)
 }
 
-fn apply_spec_chain(val: FmtVal, spec: &str) -> String {
+fn apply_spec_chain(val: FmtVal, raw_spec: &str) -> String {
+    let spec = raw_spec.strip_prefix(':').unwrap_or(raw_spec);
     if spec.is_empty() {
         return val.into_string();
     }
