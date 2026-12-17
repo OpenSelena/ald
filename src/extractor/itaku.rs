@@ -100,7 +100,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             })
         }
         _ => None,
-        assert!(item_urls_ready);
     }
 }
 
@@ -442,8 +441,8 @@ impl Extractor for ItakuExtractor {
                     queue: Vec::new(),
                 })
             }
-            Mode::UserFollowing { user } | Mode::UserFollowers { user } => {
-                let uid = resolve_user_id(ctx, &user).await?;
+            Mode::UserFollowing { ref user } | Mode::UserFollowers { ref user } => {
+                let uid = resolve_user_id(ctx, user).await?;
                 let param = if matches!(mode, Mode::UserFollowing { .. }) {
                     "followed_by"
                 } else {
