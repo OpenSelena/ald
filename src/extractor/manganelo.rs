@@ -22,6 +22,7 @@ const INSTANCES: &[Instance] = &[
 enum Mode {
     Chapter { manga_slug: String, chapter_slug: String },
     Manga { slug: String },
+    Bookmark,
 }
 
 pub struct ManganeloExtractor;
@@ -44,6 +45,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
+        ["bookmark"] => Some(Mode::Bookmark),
         ["manga", slug] => Some(Mode::Manga { slug: (*slug).into() }),
         ["manga", slug, chapter] if chapter.starts_with("chapter-") => Some(Mode::Chapter {
             manga_slug: (*slug).into(),
@@ -161,6 +163,35 @@ impl Extractor for ManganeloExtractor {
                 }
                 Ok(Extraction { items: Vec::new(), queue })
             }
+            Mode::Bookmark => {
+                let mut queue = Vec::new();
+                for page in 1..=200u32 {
+                    let html = ctx
+                        .client
+                        .get_text(&format!("{}/bookmark?page={page}", inst.root), &[])
+                        .await?;
+                    let urls = parse_bookmark_urls(&html, inst.root);
+                    if urls.is_empty() {
+                        if page == 1 && html.to_ascii_lowercase().contains("login") {
+                            anyhow::bail!("manganelo bookmarks require authenticated cookies");
+                        }
+                        break;
+                    }
+                    for u in urls {
+                        if !queue.contains(&u) {
+                            queue.push(u);
+                        }
+                    }
+                    let last = between(&html, ">Last(", ")")
+                        .trim()
+                        .parse::<u32>()
+                        .unwrap_or(1);
+                    if page >= last {
+                        break;
+                    }
+                }
+                Ok(Extraction { items: Vec::new(), queue })
+            }
         }
     }
 
@@ -177,6 +208,29 @@ impl Extractor for ManganeloExtractor {
     }
 }
 
+fn parse_bookmark_urls(html: &str, root: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut rest = html;
+    let marker = "class=\"user-bookmark-item ";
+    while let Some(pos) = rest.find(marker) {
+        let block = &rest[pos + marker.len()..];
+        let chunk = block.split("</a>").next().unwrap_or(block);
+        let href = between(chunk, " href=\"", "\"").trim();
+        if !href.is_empty() {
+            let abs = if href.starts_with("http://") || href.starts_with("https://") {
+                href.to_string()
+            } else {
+                format!("{root}{href}")
+            };
+            if !urls.contains(&abs) {
+                urls.push(abs);
+            }
+        }
+        rest = block;
+    }
+    urls
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +245,10 @@ mod tests {
             parse_mode(&Url::parse("https://www.manganato.gg/manga/one-piece/chapter-12").unwrap()),
             Some(Mode::Chapter { .. })
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.mangakakalot.gg/bookmark").unwrap()),
+            Some(Mode::Bookmark)
+        ));
         assert!(parse_mode(&Url::parse("https://example.org/manga/x/chapter-1").unwrap()).is_none());
     }
 
@@ -200,5 +258,15 @@ mod tests {
         assert_eq!(parse_chapter_images(html).len(), 2);
         assert_eq!(chapter_number_from_slug("chapter-12-3"), ("12".into(), ".3".into()));
         assert_eq!(chapter_number_from_slug("chapter-7"), ("7".into(), String::new()));
+
+        let bm = r#"<div class="user-bookmark-item col"><a href="/manga/solo">Solo</a></div>
+            <div class="user-bookmark-item col"><a href="https://www.mangakakalot.gg/manga/duo">Duo</a></div>"#;
+        assert_eq!(
+            parse_bookmark_urls(bm, "https://www.mangakakalot.gg"),
+            vec![
+                "https://www.mangakakalot.gg/manga/solo",
+                "https://www.mangakakalot.gg/manga/duo",
+            ]
+        );
     }
 }

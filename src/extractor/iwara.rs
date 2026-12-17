@@ -21,6 +21,9 @@ enum Mode {
     UserImages { user: String },
     UserVideos { user: String },
     UserPlaylists { user: String },
+    UserFollowing { user: String },
+    UserFollowers { user: String },
+    Favorites { media_type: String },
     User { user: String },
     Search { media_type: String, query: String },
     Tag { media_type: String, tags: String },
@@ -67,6 +70,21 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }),
         ["profile", user, "playlists"] => Some(Mode::UserPlaylists {
             user: (*user).to_string(),
+        }),
+        ["profile", user, "following"] => Some(Mode::UserFollowing {
+            user: (*user).to_string(),
+        }),
+        ["profile", user, "followers"] => Some(Mode::UserFollowers {
+            user: (*user).to_string(),
+        }),
+        ["favorites"] => Some(Mode::Favorites {
+            media_type: "videos".to_string(),
+        }),
+        ["favorites", "images" | "image"] => Some(Mode::Favorites {
+            media_type: "images".to_string(),
+        }),
+        ["favorites", "videos" | "video"] => Some(Mode::Favorites {
+            media_type: "videos".to_string(),
         }),
         ["profile", user] => Some(Mode::User {
             user: (*user).to_string(),
@@ -407,6 +425,23 @@ async fn fetch_profile_id(ctx: &Ctx<'_>, user: &str, host: &str, auth: &str) -> 
         .ok_or_else(|| anyhow!("iwara profile {user}: missing user id"))
 }
 
+fn collect_user_entries(
+    entries: &[Value],
+    key: &str,
+    site_root: &str,
+    queue: &mut Vec<String>,
+) {
+    for entry in entries {
+        let user_obj = entry.get(key).unwrap_or(entry);
+        if let Some(username) = user_obj.get("username").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            let url = format!("{site_root}/profile/{username}");
+            if !queue.contains(&url) {
+                queue.push(url);
+            }
+        }
+    }
+}
+
 fn collect_list_entries(
     entries: Vec<Value>,
     default_kind: &str,
@@ -511,6 +546,34 @@ impl Extractor for IwaraExtractor {
                     }
                 }
             }
+            Mode::UserFollowing { user } => {
+                let uid = fetch_profile_id(ctx, &user, &host, &auth).await?;
+                let results =
+                    paginate_results(ctx, &format!("/user/{uid}/following"), "", &host, &auth)
+                        .await?;
+                collect_user_entries(&results, "user", &site_root, &mut queue);
+            }
+            Mode::UserFollowers { user } => {
+                let uid = fetch_profile_id(ctx, &user, &host, &auth).await?;
+                let results =
+                    paginate_results(ctx, &format!("/user/{uid}/followers"), "", &host, &auth)
+                        .await?;
+                collect_user_entries(&results, "follower", &site_root, &mut queue);
+            }
+            Mode::Favorites { media_type } => {
+                if auth.is_empty() {
+                    return Err(anyhow!("iwara favorites require authentication (username & password)"));
+                }
+                let results =
+                    paginate_results(ctx, &format!("/favorites/{media_type}"), "", &host, &auth)
+                        .await?;
+                let default_kind = if media_type == "images" {
+                    "image"
+                } else {
+                    "video"
+                };
+                collect_list_entries(results, default_kind, &site_root, &mut queue);
+            }
             Mode::User { user } => {
                 queue.push(format!("{site_root}/profile/{user}/images"));
                 queue.push(format!("{site_root}/profile/{user}/videos"));
@@ -568,12 +631,20 @@ mod tests {
             "https://www.iwara.tv/profile/alice/images",
             "https://www.iwara.tv/profile/alice/videos",
             "https://www.iwara.tv/profile/alice/playlists",
+            "https://www.iwara.tv/profile/alice/following",
+            "https://www.iwara.tv/profile/alice/followers",
+            "https://www.iwara.tv/favorites/videos",
+            "https://www.iwara.tv/favorites/images",
             "https://www.iwara.tv/videos?tags=3d",
             "https://www.iwara.tv/search?query=dance&type=videos",
         ];
         for raw in cases {
             assert!(parse_mode(&Url::parse(raw).unwrap()).is_some(), "{raw}");
         }
+        let following = vec![json!({"user": {"username": "bob"}})];
+        let mut q = Vec::new();
+        collect_user_entries(&following, "user", "https://www.iwara.tv", &mut q);
+        assert_eq!(q, vec!["https://www.iwara.tv/profile/bob"]);
     }
 
     #[test]

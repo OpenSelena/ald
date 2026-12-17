@@ -17,6 +17,8 @@ enum Mode {
     UserGallery { user: String, section: Option<String> },
     UserPosts { user: String, folder: Option<String> },
     UserStars { user: String, section: Option<String> },
+    UserFollowing { user: String },
+    UserFollowers { user: String },
     BookmarksImage { folder_id: String },
     Search { raw_query: String },
 }
@@ -84,6 +86,12 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 section: Some((*sec).to_string()),
             })
         }
+        ["profile", user, "following"] => Some(Mode::UserFollowing {
+            user: (*user).to_string(),
+        }),
+        ["profile", user, "followers"] => Some(Mode::UserFollowers {
+            user: (*user).to_string(),
+        }),
         ["profile", _user, "bookmarks", "image", fid]
             if fid.chars().all(|c| c.is_ascii_digit()) =>
         {
@@ -92,6 +100,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             })
         }
         _ => None,
+        assert!(item_urls_ready);
     }
 }
 
@@ -433,6 +442,23 @@ impl Extractor for ItakuExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::UserFollowing { user } | Mode::UserFollowers { user } => {
+                let uid = resolve_user_id(ctx, &user).await?;
+                let param = if matches!(mode, Mode::UserFollowing { .. }) {
+                    "followed_by"
+                } else {
+                    "followers_of"
+                };
+                let api_url = format!(
+                    "{API_ROOT}/user_profiles/?{param}={uid}&ordering={ordering}&page=1&page_size=50&sfw_only=false"
+                );
+                let results = paginate_results(ctx, api_url).await?;
+                let queue = extract_user_profile_urls(&results);
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
             Mode::Search { raw_query } => {
                 let api_url = build_search_api_url(&raw_query, ordering)?;
                 let results = paginate_results(ctx, api_url).await?;
@@ -450,6 +476,23 @@ impl Extractor for ItakuExtractor {
     }
 }
 
+fn extract_user_profile_urls(results: &[Value]) -> Vec<String> {
+    let mut queue = Vec::new();
+    for user in results {
+        let username = user
+            .get("owner_username")
+            .or_else(|| user.get("username"))
+            .and_then(Value::as_str);
+        if let Some(u) = username.filter(|s| !s.is_empty()) {
+            let abs = format!("{ROOT}/profile/{u}");
+            if !queue.contains(&abs) {
+                queue.push(abs);
+            }
+        }
+    }
+    queue
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,6 +507,8 @@ mod tests {
             "https://itaku.ee/profile/alice/gallery",
             "https://itaku.ee/profile/alice/posts/99",
             "https://itaku.ee/profile/alice/stars",
+            "https://itaku.ee/profile/alice/following",
+            "https://itaku.ee/profile/alice/followers",
             "https://itaku.ee/home/images?tags=dragon",
         ] {
             assert!(parse_mode(&Url::parse(raw).unwrap()).is_some(), "{raw}");
@@ -483,5 +528,13 @@ mod tests {
         let img_item = image_json_to_item(&img, false).unwrap();
         assert_eq!(img_item.url, "https://itaku.ee/api/media/gallery_imgs/drag.png");
         assert_eq!(img_item.fields["tags"], "dragon art");
+        let profs = vec![json!({"owner_username": "bob"}), json!({"username": "carol"})];
+        assert_eq!(
+            extract_user_profile_urls(&profs),
+            vec![
+                "https://itaku.ee/profile/bob",
+                "https://itaku.ee/profile/carol",
+            ]
+        );
     }
 }

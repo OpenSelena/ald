@@ -28,6 +28,7 @@ enum Mode {
     TagSearch { tags: String },
     Post(String),
     Pool(String),
+    Popular { scale: String, query: String },
 }
 
 pub struct MoebooruExtractor;
@@ -57,6 +58,17 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             Some(Mode::TagSearch { tags })
         }
         ["post", "show", id] if is_digits(id) => Some(Mode::Post((*id).to_string())),
+        ["post", seg]
+            if matches!(
+                *seg,
+                "popular_by_day" | "popular_by_week" | "popular_by_month" | "popular_recent"
+            ) =>
+        {
+            Some(Mode::Popular {
+                scale: (*seg).to_string(),
+                query: url.query().unwrap_or("").to_string(),
+            })
+        }
         ["pool", "show", id] if is_digits(id) => Some(Mode::Pool((*id).to_string())),
         _ => None,
     }
@@ -69,6 +81,14 @@ fn endpoint(root: &str, tags: &str, page: u64) -> String {
         .append_pair("limit", PER_PAGE)
         .finish();
     format!("{root}/post.json?{query}")
+}
+
+fn popular_endpoint_url(root: &str, scale: &str, query: &str) -> String {
+    if query.is_empty() {
+        format!("{root}/post/{scale}.json")
+    } else {
+        format!("{root}/post/{scale}.json?{query}")
+    }
 }
 
 /// Convert epoch seconds to an ISO timestamp (UTC).
@@ -203,6 +223,30 @@ impl Extractor for MoebooruExtractor {
         let headers = [("Accept", "application/json")];
         let mut items = Vec::new();
 
+        if let Mode::Popular { scale, query } = mode {
+            let short_scale = scale
+                .strip_prefix("popular_")
+                .unwrap_or(&scale)
+                .strip_prefix("by_")
+                .unwrap_or_else(|| scale.strip_prefix("popular_").unwrap_or(&scale))
+                .to_string();
+            let mut extra = BTreeMap::new();
+            extra.insert("scale".into(), short_scale.clone());
+            extra.insert("search_tags".into(), format!("popular/{short_scale}"));
+            let data = ctx
+                .client
+                .get_json(&popular_endpoint_url(inst.root, &scale, &query), &headers)
+                .await?;
+            if let Value::Array(posts) = data {
+                for post in &posts {
+                    if let Some(item) = parse_post(post, &inst, &extra) {
+                        items.push(item);
+                    }
+                }
+            }
+            return Ok(Extraction { items, queue: Vec::new() });
+        }
+
         let (tags, search_tags, single, extra) = match mode {
             Mode::Post(id) => {
                 let mut extra = BTreeMap::new();
@@ -234,6 +278,7 @@ impl Extractor for MoebooruExtractor {
                 }
                 (format!("pool:{pool_id}"), extra.get("search_tags").cloned().unwrap_or_default(), false, extra)
             }
+            Mode::Popular { .. } => unreachable!(),
         };
         let _ = search_tags;
 
@@ -314,6 +359,18 @@ mod tests {
         assert!(parse_mode(&Url::parse("https://yande.re/post?tags=wolf").unwrap()).is_some());
         assert!(parse_mode(&Url::parse("https://konachan.net/post/show/1").unwrap()).is_some());
         assert!(parse_mode(&Url::parse("https://yande.re/pool/show/3").unwrap()).is_some());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://yande.re/post/popular_by_month?year=2026&month=12").unwrap()),
+            Some(Mode::Popular { scale, query }) if scale == "popular_by_month" && query == "year=2026&month=12"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://konachan.com/post/popular_recent").unwrap()),
+            Some(Mode::Popular { scale, .. }) if scale == "popular_recent"
+        ));
+        assert_eq!(
+            popular_endpoint_url("https://yande.re", "popular_by_day", "year=2026"),
+            "https://yande.re/post/popular_by_day.json?year=2026"
+        );
         assert!(parse_mode(&Url::parse("https://example.org/post?tags=x").unwrap()).is_none());
     }
 

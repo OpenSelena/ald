@@ -1,5 +1,6 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
@@ -22,6 +23,10 @@ enum Mode {
         base_path: String,
         title_no: String,
         start_page: u32,
+    },
+    Artist {
+        lang: String,
+        artist: String,
     },
 }
 
@@ -72,6 +77,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 start_page,
             })
         }
+        ["p", "community", lang, "u", artist] => Some(Mode::Artist {
+            lang: (*lang).to_string(),
+            artist: (*artist).to_string(),
+        }),
         _ => None,
     }
 }
@@ -141,6 +150,53 @@ fn parse_comic_episodes(html: &str) -> Vec<String> {
         rest = &after[end..];
     }
     urls
+}
+
+fn language_name(lang: &str) -> &'static str {
+    match lang.to_ascii_lowercase().as_str() {
+        "es" | "spanish" => "SPANISH",
+        "fr" | "french" => "FRENCH",
+        "de" | "german" => "GERMAN",
+        "id" | "indonesian" => "INDONESIAN",
+        "th" | "thai" => "THAI",
+        "zh-hant" | "zh-hans" | "zh" | "chinese" => "CHINESE",
+        "ko" | "korean" => "KOREAN",
+        "ja" | "japanese" => "JAPANESE",
+        _ => "ENGLISH",
+    }
+}
+
+fn parse_creator_id(html: &str) -> Option<String> {
+    for marker in ["\\\"creatorId\\\":\\\"", "\"creatorId\":\""] {
+        if let Some(pos) = html.find(marker) {
+            let rest = &html[pos + marker.len()..];
+            let end = rest.find(['\\', '"']).unwrap_or(rest.len());
+            let val = &rest[..end];
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn parse_creator_titles(data: &Value) -> Vec<String> {
+    let mut queue = Vec::new();
+    if let Some(titles) = data.pointer("/result/titles").and_then(Value::as_array) {
+        for item in titles {
+            if let Some(path) = item.pointer("/extra/episodeListPath").and_then(Value::as_str) {
+                let abs = if path.starts_with("http://") || path.starts_with("https://") {
+                    path.to_string()
+                } else {
+                    format!("{ROOT}{path}")
+                };
+                if !queue.contains(&abs) {
+                    queue.push(abs);
+                }
+            }
+        }
+    }
+    queue
 }
 
 #[async_trait]
@@ -242,6 +298,30 @@ impl Extractor for WebtoonsExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::Artist { lang, artist } => {
+                let language = language_name(&lang);
+                let html = ctx
+                    .client
+                    .get_text(
+                        &format!("{ROOT}/p/community/{lang}/u/{artist}"),
+                        &[("Cookie", AGE_GATE_COOKIE)],
+                    )
+                    .await?;
+                let creator_id = parse_creator_id(&html)
+                    .ok_or_else(|| anyhow!("webtoons creatorId not found for {artist}"))?;
+                let api_url = format!(
+                    "{ROOT}/p/community/api/v1/creator/{creator_id}/titles?language={language}&nextSize=50"
+                );
+                let data = ctx
+                    .client
+                    .get_json(&api_url, &[("Accept", "application/json"), ("language", language)])
+                    .await?;
+                let queue = parse_creator_titles(&data);
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
         }
     }
 
@@ -272,6 +352,31 @@ mod tests {
             parse_mode(&Url::parse("https://www.webtoons.com/en/action/solo/list?title_no=10").unwrap()),
             Some(Mode::Comic { title_no, start_page: 1, .. }) if title_no == "10"
         ));
+        assert!(!matches!(
+            parse_mode(&Url::parse("https://www.webtoons.com/en/p/community/es/u/artistname").unwrap()),
+            Some(Mode::Artist { .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.webtoons.com/p/community/es/u/artistname").unwrap()),
+            Some(Mode::Artist { lang, artist }) if lang == "es" && artist == "artistname"
+        ));
+    }
+
+    #[test]
+    fn parses_creator_id_and_titles() {
+        let html = r#"<script>self.__next_f.push("{\"creatorId\":\"cr_123\"}")</script>"#;
+        assert_eq!(parse_creator_id(html).as_deref(), Some("cr_123"));
+        let data = serde_json::json!({
+            "result": {
+                "titles": [
+                    {"extra": {"episodeListPath": "/en/comedy/demo/list?title_no=99"}}
+                ]
+            }
+        });
+        assert_eq!(
+            parse_creator_titles(&data),
+            vec!["https://www.webtoons.com/en/comedy/demo/list?title_no=99"]
+        );
     }
 
     #[test]

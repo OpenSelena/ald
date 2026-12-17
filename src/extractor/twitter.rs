@@ -34,6 +34,7 @@ enum Mode {
     Background { username: String },
     Followers { username: String },
     Following { username: String },
+    DirectImage { id: String, fmt: String },
 }
 
 pub struct TwitterExtractor;
@@ -61,7 +62,38 @@ fn is_reserved_user(s: &str) -> bool {
     )
 }
 
+fn is_pbs_twimg(url: &Url) -> bool {
+    url.host_str()
+        .map(|h| h.eq_ignore_ascii_case("pbs.twimg.com"))
+        .unwrap_or(false)
+}
+
 fn parse_mode(url: &Url) -> Option<Mode> {
+    if is_pbs_twimg(url) {
+        let segments: Vec<&str> = url
+            .path_segments()?
+            .filter(|s| !s.is_empty())
+            .collect();
+        if let ["media", raw_id] = segments.as_slice() {
+            if let Some((_, fmt)) = url.query_pairs().find(|(k, _)| k == "format") {
+                if !raw_id.is_empty() && !fmt.is_empty() {
+                    return Some(Mode::DirectImage {
+                        id: (*raw_id).to_string(),
+                        fmt: fmt.into_owned(),
+                    });
+                }
+            }
+            if let Some((stem, ext)) = raw_id.rsplit_once('.') {
+                if !stem.is_empty() && !ext.is_empty() {
+                    return Some(Mode::DirectImage {
+                        id: stem.to_string(),
+                        fmt: ext.to_string(),
+                    });
+                }
+            }
+        }
+        return None;
+    }
     if !is_x_host(url) {
         return None;
     }
@@ -189,8 +221,6 @@ fn video_re() -> &'static regex::Regex {
 }
 
 /// Scrape media URLs from a timeline/search page's initial embedded data.
-/// This covers the first page of results; full pagination requires the
-/// GraphQL API (not implemented).
 async fn scrape_timeline(ctx: &Ctx<'_>, page_url: &str, user_label: &str) -> Vec<MediaItem> {
     let Ok(html) = ctx.client.get_text(page_url, &[]).await else {
         return Vec::new();
@@ -1167,6 +1197,12 @@ impl Extractor for TwitterExtractor {
                     queue: Vec::new(),
                 });
             }
+            Mode::DirectImage { id, fmt } => {
+                return Ok(Extraction {
+                    items: vec![direct_image_item(&id, &fmt)],
+                    queue: Vec::new(),
+                });
+            }
             Mode::Status { .. } => {}
         }
         let (username, id) = match mode {
@@ -1254,6 +1290,27 @@ impl Extractor for TwitterExtractor {
 
     fn archive_format(&self) -> &'static str {
         "{id}_{num}"
+    }
+}
+
+fn direct_image_item(id: &str, fmt: &str) -> MediaItem {
+    let base = format!("https://pbs.twimg.com/media/{id}?format={fmt}&name=");
+    let fallbacks = ["4096x4096", "large", "medium", "small"]
+        .into_iter()
+        .map(|sz| format!("{base}{sz}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "twitter".into());
+    fields.insert("id".into(), id.to_string());
+    fields.insert("num".into(), "1".into());
+    fields.insert("filename".into(), id.to_string());
+    fields.insert("extension".into(), fmt.to_string());
+    fields.insert("_fallback".into(), fallbacks);
+    MediaItem {
+        url: format!("{base}orig"),
+        fields,
+        referer: None,
     }
 }
 
@@ -1419,5 +1476,23 @@ mod tests {
             parse_twitpic_image(html).as_deref(),
             Some("https://d3j5vwomefv46c.cloudfront.net/photos/large/abc.jpg")
         );
+    }
+
+    #[test]
+    fn parses_pbs_twimg_direct_image() {
+        let u1 = Url::parse("https://pbs.twimg.com/media/ABCDE123?format=jpg&name=orig").unwrap();
+        assert!(matches!(
+            parse_mode(&u1),
+            Some(Mode::DirectImage { id, fmt }) if id == "ABCDE123" && fmt == "jpg"
+        ));
+        let u2 = Url::parse("https://pbs.twimg.com/media/XYZ999.png").unwrap();
+        assert!(matches!(
+            parse_mode(&u2),
+            Some(Mode::DirectImage { id, fmt }) if id == "XYZ999" && fmt == "png"
+        ));
+        let item = direct_image_item("ABCDE123", "jpg");
+        assert_eq!(item.url, "https://pbs.twimg.com/media/ABCDE123?format=jpg&name=orig");
+        assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpg"));
+        assert!(item.fields.get("_fallback").is_some_and(|f| f.contains("name=4096x4096")));
     }
 }

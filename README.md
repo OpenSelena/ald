@@ -8,24 +8,24 @@ from-scratch Rust implementation covering gallery-dl's feature set.
 | Area | State |
 |---|---|
 | CLI | `-d`, `-D`, `-f`, `-c` / `--config-yaml` / `--config-json` / `--config-toml` (repeatable), `--ignore-config` (`--config-ignore`), `--config-create`/`--config-open`/`--config-status`/`--config-type`, `-i` / `-I` (`--input-file-comment`) / `--input-file-delete` / `--no-input`, `-o`, `-s`/`--no-download`, `-g`/`--get-urls`, `-G`/`--resolve-urls`, `-J`/`--resolve-json`, `--dump-json`/`--jsonl`, `-N`/`--print`/`--Print`/`--print-to-file`, `-K`/`--list-keywords`, `-E`/`--extractor-info`, `-j`/`--jobs`, `-q`, `-w`/`--warning`, `--download-archive`, `-C`, `--cookies-export`, `--cookies-from-browser`, `--proxy`, `--source-address`, `--xff`, `--timeout` (`--http-timeout`), `-4`/`-6` (`--force-ipv4`/`--force-ipv6`), `--no-check-certificate`, `-r`/`--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `--range`/`--post-range`/`--chapter-range`/`--file-range`, `--filter`/`--post-filter`/`--chapter-filter`/`--file-filter`, `--date-before`/`--date-after`, `--blacklist`/`--whitelist`, `--tags-blacklist`/`--tags-whitelist`, `--abort`/`--terminate`, `--path-restrict` (`--restrict-filenames`/`--windows-filenames`), `--sleep`/`--sleep-extractor`/`--sleep-skip`/`--sleep-request`/`--sleep-retries`/`--sleep-429`, `--no-part`, `--force` (`--no-skip`), `--no-mtime`, `--write-pages`, `--print-traffic`, `-P`/`-O`/`--no-postprocessors`, `--write-metadata`/`--write-info-json`/`--write-tags`, `--exec`/`--exec-after`, `--rename`/`--rename-to`, `--mtime` (`--mtime-from-date`), `--ugoira-conv` / `--ugoira-conv-copy` / `--ugoira-conv-lossless`, `--zip`, `--cbz`, `-u`/`-p`/`--netrc`, `--compat`, `--write-log`/`-e`/`--write-unsupported`, `--cache-status`/`--cache-show`/`--cache-vacuum`/`--clear-cache` (`--cache-clear`), `-U`/`--update`/`--update-check`/`--update-to`, `--list-modules`, `--list-extractors` (`--extractors`) |
-| Config | JSON / TOML / YAML (`~/.config/ald/config.json`, `-c FILE` / `--config-yaml FILE` repeatable, `--ignore-config`, `~/.netrc`), `extractor.<category>.*` / `extractor.base.*` (`parent-directory`, `parent-metadata`, `parent-skip`, `category-transfer`, `follow`, `init`, `keywords-global`, `keywords-eval`, `date-format`, `metadata-*`, per-extractor `verify`/`headers`/`referer`/`retry-codes`), plus `postprocessors` |
+| Config | JSON / TOML / YAML (`~/.config/ald/config.json`, `-c FILE` / `--config-yaml FILE` repeatable, `--ignore-config`, `~/.netrc`), `extractor.<category>.*` / `extractor.base.*` (`parent-directory`, `parent-metadata`, `parent-skip`, `parent-session`, `category-transfer`, `chapter-reverse`, `page-reverse`, `archive-format`, `archive-prefix`, `archive-table`, `archive-pragma`, `follow`, `init`, `keywords-global`, `keywords-eval`, `date-format`, `metadata-*`, per-extractor `verify`/`headers`/`referer`/`retry-codes`), plus `postprocessors` |
 | Template engine | `{field}`, padding/alignment (`<`/`>`/`^`/`0N`), slices (`[start:end:step]`), chained specifiers (`?`, `L`, `J`, `R`, `D`, `A`, `M`, `O`, `S`, `X`, `C`, `I`), fallback (`\|`) & globals (`_now`/`_env`/`_lit`/`_nul`), conversions (`!l/!u/!c/!t/!s/!r/!a/!C/!D/!H/!I/!J/!L/!O/!Q/!R/!S/!T/!U/!W/!g/!n/!d/!i/!f`), strftime dates, special formatters (`\fE`/`\fF`/`\fJ`/`\fT`), `path-restrict` sanitization |
 | HTTP | `reqwest` + `rustls`, HTTP/HTTPS/SOCKS proxy (`proxy-env`), TLS 1.2 / `truststore`, default `headers`, custom `retry-codes`, `--timeout`, `--source-address`, `--xff` geo/CIDR headers, IPv4/IPv6, `--no-check-certificate`, Netscape `cookies.txt` import/export (`cookies-select`), `--cookies-from-browser`, retries + `Retry-After` |
 | Cache & Archive | SQLite download archive (`--download-archive`) and SQLite KV cache (`~/.cache/ald/cache.sqlite3`, `--cache-vacuum`) |
-| Downloader | async streaming, `.part` `Range` resume, `--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `adjust-extensions` sniffing, `validate-html`, `consume-content`, `progress`, HTTP `Last-Modified` mtime, `text:` inline writer, `yt-dlp` (`ytdl:` with `module`/`outtmpl`/`forward-cookies`/`verify`/`progress`), queued URL following |
-| Postprocessors | `rename` (`from`/`to`/`skip`), `exec` (`commands`, `async`, `output`, `session`, `success`/`error`, `verbose`), `metadata` (`content-format`, `extension-format`, `metadata-path`, `include`/`exclude`/`private`, `indent`/`separators`/`ascii`/`newline`/`encoding`/`open`, `base-directory`/`skip`), `mtime` (`key`/`value`), `zip` (`compression`/`files`/`keep-files`), `ugoira` (`ffmpeg-*`/`mkvmerge-*`/`framerate`/`twopass`/`keep-files`/`libx264-prevent-odd`/`repeat-last-frame`/`skip`), `classify`, `directory`, `hash` (`chunk-size`), `compare` (`replace`/`enumerate`), `actions`, plus per-op `filter` conditions |
+| Downloader | async streaming, `.part` / `part-directory` `Range` resume, `_fallback` URL retries, `--limit-rate`, `--chunk-size`, `--filesize-min`/`--filesize-max`, `adjust-extensions` sniffing, `validate-html`, `consume-content`, `progress`, HTTP `Last-Modified` mtime, `text:` inline writer, `yt-dlp` (`ytdl:` with `module`/`outtmpl`/`forward-cookies`/`verify`/`progress`), per-item `_http_*`/`_ytdl_*` hooks, queued URL following |
+| Postprocessors | `rename` (`from`/`to`/`skip`), `exec` (`commands`, `async`, `output`, `session`, `success`/`error`, `verbose`), `metadata` (`json`/`infojson`/`tags`/`custom`/`print`/`jsonl`/`modify`/`delete`, `content-format`, `extension-format`, `metadata-path`, `include`/`exclude`/`private`, `indent`/`separators`/`ascii`/`newline`/`encoding`/`open`, `base-directory`/`skip`), `mtime` (`key`/`value`), `zip` (`compression`/`files`/`keep-files`/`mode:safe`), `ugoira` (`ffmpeg-*`/`mkvmerge-*`/`image2`/`framerate`/`twopass`/`keep-files`/`libx264-prevent-odd`/`repeat-last-frame`/`skip`), `classify`, `directory`, `hash` (`chunk-size`), `compare` (`replace`/`enumerate`), `actions`, plus per-op `filter` and `archive` options |
 | Extractors | Full `gallery-dl` site coverage (249 extractor modules / 252 registered extractors across boorus, manga/comics, social platforms, imageboards/forums, blogs/docs, audio/video/file hosts, and galleries, plus `oauth`, `urlshortener`, `recursive`, `noop`, `directlink`, `ytdl`, and `generic` HTML fallback) |
 
 Supported sites so far:
 
-- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, feeds, lists, follows, avatars, banners, bookmarks (`/saved`), search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
+- `bluesky`: profiles (`/profile/<handle>`), media/posts/replies/videos, likes, info, feeds, lists, follows, avatars, banners, bookmarks (`/saved`), search, hashtags, single posts (`bsky.app`, `bsky.social`, `fxbsky.app`/`vxbsky.app`/`cbsky.app`)
 - `e621`, `e926`, `e6ai`: tag searches, pools, popular, favorites, artist lookup/search, and single posts (`e621.net`, `e621.cc`, `e621.anthro.fr`)
 - `danbooru` (+ `atfbooru`, `aibooru`, `booruvar`): tag searches, single posts, media assets, popular, pools, favorite groups, random, artist lookup/search
 - `gelbooru` (`gelbooru.com`), `safebooru`, `rule34`, `tbib`, `hypnohub`, `xbooru`: Gelbooru 0.2.5 / 0.2 listings, pools, favorites, redirects, and single posts
 - Gelbooru 0.1 sites (`the-collection`, `illusioncardsbooru`, `allgirlbooru`, `drawfriends`, `vidyart2`)
-- `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools
+- `yandere`, `konachan`, `sakugabooru`, `lolibooru`: tag searches, single posts, pools, popular (`popular_by_day`/`week`/`month`/`recent`)
 - `bcbnsfw`, `snootbooru`, `visuabusters`: searches and single posts
-- `realbooru`: additional booru-family site
+- `realbooru`: tag searches, single posts, favorites, and pools
 - `3dbooru`: tag searches, single posts, pools, and popular pages on `behoimi.org` via `/post/index.json`
 - `scatbooru`: tag searches, favorites, and single posts on `scatbooru.co.uk`
 - `reddit`: home feed, subreddit/user/search listings, single submissions (`redd.it`), share redirects (`/s/`), galleries
@@ -36,15 +36,15 @@ Supported sites so far:
 - Chevereto hosts (`jpgfish`, `imglike`, `putmega`): files, albums, categories, users
 - `sankaku`, `sankakucomplex`, `idolcomplex`: tag searches, single posts, pools (sankakuapi v2, `sankaku.app`) and `news.sankakucomplex.com` articles
 - `pixiv`, `pixiv-novel`: artworks (incl. multi-page & unlisted), users, bookmarks, following, followed feed (`/bookmark_new_illust.php`), dashboard, avatars, backgrounds, series, search (`/search.php` & `/tags/`), ranking, `pixiv.me`, `sketch.pixiv.net`, `pixivision.net`, and Pixiv novels (`/novel/`)
-- `dynastyscans`: series → chapters, chapters, images, search
-- `comick`: manga → chapters, chapters
+- `dynastyscans`: series → chapters, anthologies, chapters, images, search
+- `comick`: manga → chapters, covers, chapters
 - `bunkr`: albums (queued files), file pages
 - `catbox`: albums
 - `sizebooru`, `twibooru`: posts, searches, galleries
 - `misskey`: user notes, info/avatars/backgrounds, following, favorites, and single notes (Misskey instances)
 - `mastodon`: user statuses, bookmarks, favorites, lists, following, tags, and single statuses (Mastodon instances)
-- `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters
-- `twitter`: single tweets, quotes, user timelines (`tweets`/`with_replies`/`media`/`likes`/`highlights`), search, hashtags, home, bookmarks, lists & list members, communities, events, followers/following, avatars, banners via GraphQL/syndication, plus optional legacy `twitpic` resolution (`extractor.twitter.twitpic`)
+- `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters, bookmarks
+- `twitter`: single tweets, quotes, user timelines (`tweets`/`with_replies`/`media`/`likes`/`highlights`), search, hashtags, home, bookmarks, lists & list members, communities, events, followers/following, avatars, banners via GraphQL/syndication, direct `pbs.twimg.com/media/` images, plus optional legacy `twitpic` resolution (`extractor.twitter.twitpic`)
 - `instagram`: single posts/reels, user feeds/posts/reels/tagged/highlights/saved/collections, guides, stories & stories tray, tags, followers/following, info, avatars via REST/GraphQL/embed
 - `tiktok`: single video/photo posts, `vm.tiktok.com`/`vt.tiktok.com` shortlinks, and paginated user posts, avatars, reposts, stories, likes, saved, and following feeds
 - `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
@@ -52,7 +52,7 @@ Supported sites so far:
 - `mangahere`: manga pages queue chapters; mobile chapter reader images
 - `mangapark`: manga pages queue chapters; chapters via GraphQL (`/apo/`)
 - `weebcentral`: series full-chapter list and long-strip chapter images
-- `webtoons`: comic episode pagination and episode image lists
+- `webtoons`: comic episode pagination, creator artist feeds (`/p/community/.../u/...`), and episode image lists
 - `lolisafe`: generic Lolisafe albums (`/a/<id>`) via `/api/album/get`
 - `patreon`: API v2 paginated creator/collection/home posts + single-post bootstrap (with OpenGraph fallback)
 - `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
@@ -77,7 +77,7 @@ Supported sites so far:
 - `pexels`: photos (`__NEXT_DATA__`), collections, user media, search via `/en-us/api/v3`
 - `inkbunny`: submissions, user galleries/scraps, pools, favorites, unread/following watches, search with guest/account `api_login.php` session
 - `tapas`: comic episodes, series pagination, creator series lists
-- `furaffinity`: submissions, galleries, folders, scraps, favorites, search (`furaffinity.net`, `fx*` mirrors)
+- `furaffinity`: submissions, galleries, folders, scraps, favorites, watchlist/following, search (`furaffinity.net`, `fx*` mirrors)
 - `toyhouse`: user `/art` galleries, `~images` pages, CDN links, auto warning acceptance
 - `wikimedia`: Wikipedia, Wikimedia Commons, Fandom, Wiki.gg, Bulbapedia, MarioWiki files, categories, and articles
 - `boosty`: posts, user blogs, media albums, subscription feeds, dialogs via `api.boosty.to`
@@ -89,7 +89,7 @@ Supported sites so far:
 - `vsco`: user galleries, collections, single images/videos (`.m3u8` via `ytdl`), avatars, and spaces (`__PRELOADED_STATE__` + APIs)
 - `pillowfort`: posts and user blogs (`/json/`) with inline image extraction and configurable reblog filtering
 - `weasyl`: submissions, journals, user galleries, folders, and favorites with optional `X-Weasyl-API-Key`
-- `iwara`: images, videos (with SHA-1 `X-Version` source resolution), playlists, profiles, search, and tags on `iwara.tv` / `iwara.ai`
+- `iwara`: images, videos (with SHA-1 `X-Version` source resolution), playlists, profiles, following/followers, favorites, search, and tags on `iwara.tv` / `iwara.ai`
 - `rule34xyz`: posts, playlists, and tag searches on `rule34.xyz` / `rule34.world` via `/api/v2`
 - `imhentai`: galleries, tag/artist/parody/category/character listings, and search across `imhentai.xxx`, `hentaiera.com`, `hentairox.com`, `hentaifox.com`, `hentaienvy.com`, `hentaizap.com`
 - `mangareader`: `mangareader.to` manga series and chapters/volumes via AJAX image lists (`lang` filter)
@@ -123,7 +123,7 @@ Supported sites so far:
 - `luscious`: albums and album searches via `members.luscious.net/graphql/nobatch` (`gif` toggle)
 - `nozomi`: posts, index/tag `.nozomi` big-endian streams, and tag intersection/exclusion search on `nozomi.la`
 - `booth`: items (`data-origin` + `.json` fallback with `adult=t`), shops, and browse listings on `*.booth.pm`
-- `itaku`: images, videos, posts, galleries, stars, bookmarks, and tag searches via `/api` on `itaku.ee`
+- `itaku`: images, videos, posts, galleries, stars, bookmarks, following/followers, and tag searches via `/api` on `itaku.ee`
 - `imgpile`: posts (`/p/<slug>`) and user libraries (`/api/v1/posts`) on `imgpile.com`
 - `foriio`: works (images via `foriio.imgix.net`, videos/audio via `ytdl`, web articles) and creator portfolios on `foriio.com` / `fori.io`
 - `poipiku`: posts (authenticated `ShowIllustDetailF` and unauthenticated `ShowAppendFileF` AJAX) and user listings on `poipiku.com`
