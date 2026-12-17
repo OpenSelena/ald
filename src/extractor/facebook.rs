@@ -44,12 +44,51 @@ fn qparam(url: &Url, key: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
+fn fb_headers() -> [(&'static str, &'static str); 4] {
+    [
+        (
+            "Accept",
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/png,image/svg+xml,*/*;q=0.8",
+        ),
+        ("Sec-Fetch-Dest", "empty"),
+        ("Sec-Fetch-Mode", "navigate"),
+        ("Sec-Fetch-Site", "same-origin"),
+    ]
+}
+
 fn is_reserved_top(seg: &str) -> bool {
     matches!(
         seg,
-        "photo" | "photo.php" | "media" | "watch" | "reel" | "login" | "groups"
-            | "events" | "permalink.php" | "share" | "plugins" | "help" | "policies"
+        "photo"
+            | "photo.php"
+            | "profile.php"
+            | "people"
+            | "media"
+            | "watch"
+            | "reel"
+            | "login"
+            | "groups"
+            | "events"
+            | "permalink.php"
+            | "share"
+            | "plugins"
+            | "help"
+            | "policies"
     )
+}
+
+fn user_tab_mode(user: String, tab: Option<&str>) -> Option<Mode> {
+    match tab {
+        None | Some("") => Some(Mode::User { user }),
+        Some("photos") | Some("photos_by") => Some(Mode::Photos { user }),
+        Some("photos_albums") => Some(Mode::Albums {
+            user,
+            album_name: None,
+        }),
+        Some("info") | Some("about") => Some(Mode::Info { user }),
+        Some("avatar") => Some(Mode::Avatar { user }),
+        _ => None,
+    }
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
@@ -69,6 +108,17 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["watch"] => v.map(|id| Mode::Video { id }),
         ["reel"] => v.map(|id| Mode::Reel { id }),
         ["reel", id] => Some(Mode::Reel { id: (*id).to_string() }),
+        ["profile.php"] => {
+            let uid = qparam(url, "id").filter(|s| !s.is_empty())?;
+            let sk = qparam(url, "sk");
+            user_tab_mode(uid, sk.as_deref())
+        }
+        ["people", _name, id] if !id.is_empty() => Some(Mode::User {
+            user: (*id).to_string(),
+        }),
+        ["people", _name, id, tab] if !id.is_empty() => {
+            user_tab_mode((*id).to_string(), Some(*tab))
+        }
         ["photo"] | ["photo.php"] => {
             if let (Some(pid), Some(sid)) = (fbid.clone(), set.clone()) {
                 if has_setextract {
@@ -540,7 +590,15 @@ async fn extract_set_items(
     while idx < all_ids.len() && idx < 5_000 {
         let pid = all_ids[idx].clone();
         let photo_url = format!("{ROOT}/photo/?fbid={pid}&set={}", set_data.set_id);
-        let page = ctx.client.get_text(&photo_url, &[]).await?;
+        let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
+        if page.contains("{\"__dr\":\"CometErrorRoot.react\"}") {
+            if idx == 0 {
+                return Err(anyhow!(
+                    "facebook blocked photo access (CometErrorRoot / login or rate limit; try --cookies-from-browser firefox)"
+                ));
+            }
+            break;
+        }
         let mut photo = parse_photo_page(&page, &pid);
         if photo.set_id.is_empty() {
             photo.set_id = set_data.set_id.clone();
@@ -600,12 +658,12 @@ impl Extractor for FacebookExtractor {
         match mode {
             Mode::Photo { fbid } => {
                 let photo_url = format!("{ROOT}/photo/?fbid={fbid}&set=");
-                let page = ctx.client.get_text(&photo_url, &[]).await?;
+                let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
                 let photo = parse_photo_page(&page, &fbid);
                 let title = if !photo.set_id.is_empty() {
                     let set_html = ctx
                         .client
-                        .get_text(&format!("{ROOT}/media/set/?set={}", photo.set_id), &[])
+                        .get_text(&format!("{ROOT}/media/set/?set={}", photo.set_id), &fb_headers())
                         .await
                         .unwrap_or_default();
                     parse_set_page(&set_html).title
@@ -629,7 +687,10 @@ impl Extractor for FacebookExtractor {
                 let mut dj = detect_jump;
                 let mut fallback_fbid = None;
                 if let Some(path) = post_path {
-                    let post_html = ctx.client.get_text(&format!("{ROOT}/{path}"), &[]).await?;
+                    let post_html = ctx
+                        .client
+                        .get_text(&format!("{ROOT}/{path}"), &fb_headers())
+                        .await?;
                     let photo_block = between(&post_html, "\"__isMedia\":\"Photo\"", "\"target_group\"");
                     let first_photo_url = between(photo_block, "\"url\":\"", ",");
                     let sid = between(&post_html, "{\"mediaset_token\":\"", "\"");
@@ -649,7 +710,7 @@ impl Extractor for FacebookExtractor {
                 }
                 if let Some(pid) = fallback_fbid {
                     let photo_url = format!("{ROOT}/photo/?fbid={pid}&set=");
-                    let page = ctx.client.get_text(&photo_url, &[]).await?;
+                    let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
                     let photo = parse_photo_page(&page, &pid);
                     let items = photo_to_media_item(&photo, "", 1, &photo_url)
                         .into_iter()
@@ -662,7 +723,7 @@ impl Extractor for FacebookExtractor {
                 let sid = set_id.ok_or_else(|| anyhow!("missing facebook set id"))?;
                 let set_html = ctx
                     .client
-                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &[])
+                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
                     .await?;
                 let mut set_data = parse_set_page(&set_html);
                 if set_data.set_id.is_empty() {
@@ -679,7 +740,7 @@ impl Extractor for FacebookExtractor {
             }
             Mode::Video { id } | Mode::Reel { id } => {
                 let video_url = format!("{ROOT}/watch/?v={id}");
-                let html = ctx.client.get_text(&video_url, &[]).await?;
+                let html = ctx.client.get_text(&video_url, &fb_headers()).await?;
                 let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) else {
                     return Ok(Extraction::default());
                 };
@@ -705,13 +766,16 @@ impl Extractor for FacebookExtractor {
                 })
             }
             Mode::Info { user } => {
-                let _ = ctx.client.get_text(&format!("{ROOT}/{user}"), &[]).await?;
+                let _ = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                    .await?;
                 Ok(Extraction::default())
             }
             Mode::Albums { user, album_name } => {
                 let html = ctx
                     .client
-                    .get_text(&format!("{ROOT}/{user}/photos_albums"), &[])
+                    .get_text(&format!("{ROOT}/{user}/photos_albums"), &fb_headers())
                     .await?;
                 let queue = parse_albums_page(&html, album_name.as_deref());
                 Ok(Extraction {
@@ -722,15 +786,20 @@ impl Extractor for FacebookExtractor {
             Mode::Photos { user } | Mode::User { user } => {
                 let html = ctx
                     .client
-                    .get_text(&format!("{ROOT}/{user}/photos_by"), &[])
+                    .get_text(&format!("{ROOT}/{user}/photos_by"), &fb_headers())
                     .await?;
+                if html.contains("\"props\":{\"title\":\"This content isn't available right now\"") {
+                    return Err(anyhow!(
+                        "facebook content unavailable for {user} (may require logged-in cookies via --cookies-from-browser firefox)"
+                    ));
+                }
                 let sid = parse_profile_set_id(&html);
                 if sid.is_empty() {
                     return Ok(Extraction::default());
                 }
                 let set_html = ctx
                     .client
-                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &[])
+                    .get_text(&format!("{ROOT}/media/set/?set={sid}"), &fb_headers())
                     .await?;
                 let mut set_data = parse_set_page(&set_html);
                 if set_data.set_id.is_empty() {
@@ -743,12 +812,15 @@ impl Extractor for FacebookExtractor {
                 })
             }
             Mode::Avatar { user } => {
-                let html = ctx.client.get_text(&format!("{ROOT}/{user}"), &[]).await?;
+                let html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                    .await?;
                 let Some((target, uname)) = parse_profile_avatar(&html, &user) else {
                     return Ok(Extraction::default());
                 };
                 if let Some(page_url) = target.strip_prefix("page:") {
-                    let page_html = ctx.client.get_text(page_url, &[]).await?;
+                    let page_html = ctx.client.get_text(page_url, &fb_headers()).await?;
                     let photo = parse_photo_page(&page_html, "avatar");
                     let items = photo_to_media_item(&photo, "Profile pictures", 1, page_url)
                         .into_iter()
@@ -821,6 +893,19 @@ mod tests {
             parse_mode(&Url::parse("https://www.facebook.com/alice").unwrap()),
             Some(Mode::User { user }) if user == "alice"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/profile.php?id=61566916974878").unwrap()),
+            Some(Mode::User { user }) if user == "61566916974878"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/profile.php?id=61566916974878&sk=photos_by").unwrap()),
+            Some(Mode::Photos { user }) if user == "61566916974878"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/people/Sample-Name/61566916974878/").unwrap()),
+            Some(Mode::User { user }) if user == "61566916974878"
+        ));
+        assert!(parse_mode(&Url::parse("https://www.facebook.com/profile.php").unwrap()).is_none());
         assert!(parse_mode(&Url::parse("https://example.org/alice/posts/1").unwrap()).is_none());
     }
 
