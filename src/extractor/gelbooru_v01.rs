@@ -28,6 +28,7 @@ const INSTANCES: &[Instance] = &[
 enum Mode {
     List { tags: String },
     View { id: String },
+    Favorites { id: String },
 }
 
 pub struct GelbooruV01Extractor;
@@ -41,19 +42,27 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     resolve(url)?;
     let params: std::collections::HashMap<String, String> =
         url.query_pairs().into_owned().collect();
-    if params.get("page").map(String::as_str) != Some("post") {
-        return None;
-    }
-    match params.get("s").map(String::as_str) {
-        Some("list") => Some(Mode::List {
+    let page = params.get("page").map(String::as_str).unwrap_or("");
+    let s = params.get("s").map(String::as_str).unwrap_or("");
+    match (page, s) {
+        ("post", "list") => Some(Mode::List {
             tags: params.get("tags").cloned().unwrap_or_default(),
         }),
-        Some("view") => params
+        ("post", "view") => params
             .get("id")
             .filter(|id| !id.is_empty())
             .map(|id| Mode::View { id: id.clone() }),
+        ("favorites", "view") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| Mode::Favorites { id: id.clone() }),
         _ => None,
     }
+}
+
+fn fav_post_id_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"posts\[(\d+)\]"#).unwrap())
 }
 
 fn thumb_id_re() -> &'static Regex {
@@ -210,6 +219,49 @@ impl Extractor for GelbooruV01Extractor {
                     pid += 20;
                 }
             }
+            Mode::Favorites { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("favorite_id".into(), id.clone());
+                let mut seen = std::collections::HashSet::new();
+                let mut pid = 0usize;
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("page", "favorites")
+                        .append_pair("s", "view")
+                        .append_pair("id", &id)
+                        .append_pair("pid", &pid.to_string())
+                        .finish();
+                    let page = ctx
+                        .client
+                        .get_text(&format!("{}{}?{query}", inst.root, inst.base), &[])
+                        .await?;
+                    let mut ids: Vec<String> = fav_post_id_re()
+                        .captures_iter(&page)
+                        .map(|cap| cap[1].to_string())
+                        .collect();
+                    if ids.is_empty() {
+                        ids = thumb_id_re()
+                            .captures_iter(&page)
+                            .map(|cap| cap[1].to_string())
+                            .collect();
+                    }
+                    let count = ids.len();
+                    if count == 0 {
+                        break;
+                    }
+                    for post_id in &ids {
+                        if seen.insert(post_id.clone()) {
+                            if let Some(item) = parse_post_page(ctx, &inst, post_id, &extra).await {
+                                items.push(item);
+                            }
+                        }
+                    }
+                    if count < 50 || pid > 1_000_000 {
+                        break;
+                    }
+                    pid += 50;
+                }
+            }
         }
         Ok(Extraction { items, queue: Vec::new() })
     }
@@ -231,6 +283,10 @@ mod tests {
     fn matches_urls() {
         assert!(parse_mode(&Url::parse("https://allgirl.booru.org/index.php?page=post&s=list&tags=x").unwrap()).is_some());
         assert!(parse_mode(&Url::parse("https://drawfriends.booru.org/index.php?page=post&s=view&id=3").unwrap()).is_some());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://allgirl.booru.org/index.php?page=favorites&s=view&id=77").unwrap()),
+            Some(Mode::Favorites { id }) if id == "77"
+        ));
         assert!(parse_mode(&Url::parse("https://example.org/index.php?page=post&s=list").unwrap()).is_none());
     }
 
@@ -242,5 +298,11 @@ mod tests {
             Some("https://x.org/a.jpg")
         );
         assert_eq!(extract_between(page, "Size: ", " <"), Some("800x600"));
+        let fav_html = "posts[10]=1; posts[22]=2;";
+        let ids: Vec<String> = fav_post_id_re()
+            .captures_iter(fav_html)
+            .map(|c| c[1].to_string())
+            .collect();
+        assert_eq!(ids, vec!["10", "22"]);
     }
 }

@@ -11,6 +11,7 @@ const ROOT: &str = "https://comick.io";
 enum Mode {
     Manga { slug: String },
     Chapter { slug: String, chapter_string: String },
+    Covers { slug: String },
 }
 
 pub struct ComickExtractor;
@@ -32,7 +33,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .collect();
     match segments.as_slice() {
         ["comic", slug] => Some(Mode::Manga { slug: (*slug).into() }),
-        ["comic", slug, chapter_string] if *chapter_string != "cover" => Some(Mode::Chapter {
+        ["comic", slug, "cover"] => Some(Mode::Covers { slug: (*slug).into() }),
+        ["comic", slug, chapter_string] => Some(Mode::Chapter {
             slug: (*slug).into(),
             chapter_string: (*chapter_string).into(),
         }),
@@ -224,6 +226,16 @@ impl Extractor for ComickExtractor {
                 let items = chapter_items(ctx, &slug, &chapter_string).await?;
                 Ok(Extraction { items, queue: Vec::new() })
             }
+            Mode::Covers { slug } => {
+                let html = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/comic/{slug}/cover"), &[])
+                    .await?;
+                let data = extract_next_data(&html)
+                    .ok_or_else(|| anyhow::anyhow!("__NEXT_DATA__ not found for {slug}/cover"))?;
+                let items = parse_cover_items(&data, &slug);
+                Ok(Extraction { items, queue: Vec::new() })
+            }
             Mode::Manga { slug } => {
                 let html = ctx
                     .client
@@ -260,6 +272,76 @@ impl Extractor for ComickExtractor {
     }
 }
 
+fn str_val(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn parse_cover_items(data: &Value, slug: &str) -> Vec<MediaItem> {
+    let comic = data.pointer("/props/pageProps/comic");
+    let manga_title = comic
+        .and_then(|c| c.get("title"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let manga_slug = comic
+        .and_then(|c| c.get("slug"))
+        .and_then(Value::as_str)
+        .unwrap_or(slug)
+        .to_string();
+    let mut covers = comic
+        .and_then(|c| c.get("md_covers"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    covers.reverse();
+
+    let mut items = Vec::new();
+    for (index, cover) in covers.iter().enumerate() {
+        let Some(b2key) = cover.get("b2key").and_then(Value::as_str) else {
+            continue;
+        };
+        if b2key.is_empty() {
+            continue;
+        }
+        let url = format!("https://meo.comick.pictures/{b2key}");
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "comick".into());
+        fields.insert("manga".into(), manga_title.clone());
+        fields.insert("manga_slug".into(), manga_slug.clone());
+        fields.insert("chapter".into(), "Covers".into());
+        fields.insert("chapter_hid".into(), format!("c_{}", str_val(cover.get("id"))));
+        fields.insert("id".into(), str_val(cover.get("id")));
+        fields.insert("volume".into(), str_val(cover.get("vol")));
+        fields.insert("lang".into(), str_val(cover.get("locale")));
+        fields.insert("size".into(), str_val(cover.get("s")));
+        fields.insert("width".into(), str_val(cover.get("w")));
+        fields.insert("height".into(), str_val(cover.get("h")));
+        fields.insert("page".into(), (index + 1).to_string());
+        fields.insert("num".into(), (index + 1).to_string());
+        let stem = b2key
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+            .map(|(s, _)| s.to_string())
+            .unwrap_or_else(|| (index + 1).to_string());
+        fields.insert("filename".into(), stem);
+        fields.insert(
+            "extension".into(),
+            extension_from_url(&url).unwrap_or_else(|| "jpg".into()),
+        );
+        items.push(MediaItem {
+            url,
+            fields,
+            referer: Some(format!("{ROOT}/comic/{manga_slug}/cover")),
+        });
+    }
+    items
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,8 +357,35 @@ mod tests {
             parse_mode(&Url::parse("https://comick.io/comic/one-piece/abc123-chapter-1-en").unwrap()),
             Some(Mode::Chapter { .. })
         ));
-        assert!(parse_mode(&Url::parse("https://comick.io/comic/one-piece/cover").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://comick.io/comic/one-piece/cover").unwrap()),
+            Some(Mode::Covers { slug }) if slug == "one-piece"
+        ));
         assert!(parse_mode(&Url::parse("https://example.org/comic/x").unwrap()).is_none());
+    }
+
+    #[test]
+    fn parses_cover_next_data() {
+        let data = json!({
+            "props": {
+                "pageProps": {
+                    "comic": {
+                        "title": "One Piece",
+                        "slug": "one-piece",
+                        "md_covers": [
+                            {"id": 2, "b2key": "v2.jpg", "vol": "2", "locale": "en", "w": 800, "h": 1200, "s": 5000},
+                            {"id": 1, "b2key": "v1.png", "vol": "1", "locale": "ja", "w": 700, "h": 1100, "s": 4000}
+                        ]
+                    }
+                }
+            }
+        });
+        let items = parse_cover_items(&data, "one-piece");
+        assert_eq!(items.len(), 2);
+        // Covers are reversed like upstream ComickCoversExtractor.
+        assert_eq!(items[0].url, "https://meo.comick.pictures/v1.png");
+        assert_eq!(items[0].fields.get("volume").map(String::as_str), Some("1"));
+        assert_eq!(items[0].fields.get("lang").map(String::as_str), Some("ja"));
     }
 
     #[test]

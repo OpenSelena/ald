@@ -13,6 +13,7 @@ const ROOT: &str = "https://dynasty-scans.com";
 enum Mode {
     Chapter { slug: String },
     Series { slug: String },
+    Anthology { slug: String },
     Image { id: String },
     Search { query: String },
 }
@@ -37,6 +38,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     match segments.as_slice() {
         ["chapters", slug] => Some(Mode::Chapter { slug: (*slug).to_string() }),
         ["series", slug] => Some(Mode::Series { slug: (*slug).to_string() }),
+        ["anthologies", slug] => Some(Mode::Anthology { slug: (*slug).to_string() }),
         ["images", id] => Some(Mode::Image { id: (*id).to_string() }),
         ["images"] => {
             let raw_query = url.query().unwrap_or("");
@@ -233,6 +235,12 @@ impl Extractor for DynastyscansExtractor {
                 }
                 Ok(Extraction { items: Vec::new(), queue })
             }
+            Mode::Anthology { slug } => {
+                let atom_url = format!("{ROOT}/anthologies/{slug}.atom");
+                let xml = ctx.client.get_text(&atom_url, &[]).await?;
+                let queue = parse_anthology_atom_urls(&xml)?;
+                Ok(Extraction { items: Vec::new(), queue })
+            }
             Mode::Search { query } => {
                 let page_url = format!("{ROOT}/images?{query}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
@@ -269,6 +277,38 @@ impl Extractor for DynastyscansExtractor {
     }
 }
 
+fn parse_anthology_atom_urls(xml: &str) -> Result<Vec<String>> {
+    let doc = roxmltree::Document::parse(xml)?;
+    let mut queue = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in doc
+        .root_element()
+        .children()
+        .filter(|n| n.is_element() && n.tag_name().name() == "entry")
+    {
+        let raw_href = entry
+            .children()
+            .filter(|n| n.is_element() && n.tag_name().name() == "link")
+            .find_map(|link| {
+                link.attribute("href")
+                    .or_else(|| link.text())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            });
+        if let Some(raw) = raw_href {
+            let abs = if raw.starts_with("http://") || raw.starts_with("https://") {
+                raw.to_string()
+            } else {
+                format!("{ROOT}{raw}")
+            };
+            if seen.insert(abs.clone()) {
+                queue.push(abs);
+            }
+        }
+    }
+    Ok(queue)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,7 +327,34 @@ mod tests {
             parse_mode(&Url::parse("https://dynasty-scans.com/images/123").unwrap()),
             Some(Mode::Image { .. })
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://dynasty-scans.com/anthologies/sample_anthology").unwrap()),
+            Some(Mode::Anthology { slug }) if slug == "sample_anthology"
+        ));
         assert!(parse_mode(&Url::parse("https://example.org/chapters/x").unwrap()).is_none());
+    }
+
+    #[test]
+    fn parses_anthology_atom() {
+        let atom = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Sample</title>
+          <entry>
+            <id>tag:dynasty-scans.com,2005:Chapter/1</id>
+            <link rel="alternate" type="text/html" href="https://dynasty-scans.com/chapters/ch_1"/>
+          </entry>
+          <entry>
+            <link>/chapters/ch_2</link>
+          </entry>
+        </feed>"#;
+        let urls = parse_anthology_atom_urls(atom).unwrap();
+        assert_eq!(
+            urls,
+            vec![
+                "https://dynasty-scans.com/chapters/ch_1",
+                "https://dynasty-scans.com/chapters/ch_2",
+            ]
+        );
     }
 
     #[test]

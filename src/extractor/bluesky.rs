@@ -40,6 +40,8 @@ enum Target {
     Feed { actor: String, rkey: String },
     List { actor: String, rkey: String },
     Follows { actor: String },
+    Likes { actor: String },
+    Info { actor: String },
     Avatar { actor: String },
     Banner { actor: String },
     Search { query: String },
@@ -106,6 +108,8 @@ fn parse_target(url: &Url) -> Option<Target> {
             "replies" => Some(Target::Profile { actor, kind: FeedKind::Replies }),
             "video" => Some(Target::Profile { actor, kind: FeedKind::Video }),
             "follows" => Some(Target::Follows { actor }),
+            "likes" => Some(Target::Likes { actor }),
+            "info" => Some(Target::Info { actor }),
             "avatar" => Some(Target::Avatar { actor }),
             "banner" | "background" => Some(Target::Banner { actor }),
             _ => None,
@@ -526,6 +530,111 @@ impl Extractor for BlueskyExtractor {
                     }
                 }
             }
+            Target::Info { actor } => {
+                let _ = get_profile(ctx, &actor).await?;
+            }
+            Target::Likes { actor } => {
+                let profile = get_profile(ctx, &actor).await?;
+                let endpoint = ctx
+                    .config
+                    .extractor_value("bluesky", "endpoint")
+                    .and_then(Value::as_str);
+                let mut cursor: Option<String> = None;
+                let mut seen_cursors: HashSet<String> = HashSet::new();
+                if endpoint == Some("getActorLikes") {
+                    let bearer = bluesky_auth_bearer(ctx).await?;
+                    for _ in 0..50 {
+                        let mut api_url = format!(
+                            "https://bsky.social/xrpc/app.bsky.feed.getActorLikes?actor={}&limit=100",
+                            encode(&profile.did)
+                        );
+                        if let Some(c) = &cursor {
+                            api_url.push_str("&cursor=");
+                            api_url.push_str(&encode(c));
+                        }
+                        let data = ctx
+                            .client
+                            .get_json(
+                                &api_url,
+                                &[
+                                    ("Accept", "application/json"),
+                                    ("Authorization", bearer.as_str()),
+                                ],
+                            )
+                            .await?;
+                        let feed = data
+                            .get("feed")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        if feed.is_empty() {
+                            break;
+                        }
+                        for entry in &feed {
+                            if let Some(post) = entry.get("post") {
+                                items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                            }
+                        }
+                        match data.get("cursor").and_then(Value::as_str) {
+                            Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                                cursor = Some(next.to_string());
+                            }
+                            _ => break,
+                        }
+                    }
+                } else {
+                    let pds = self.pds_endpoint(ctx, &profile.did).await?;
+                    for _ in 0..50 {
+                        let mut api_url = format!(
+                            "{pds}/xrpc/com.atproto.repo.listRecords?repo={}&collection=app.bsky.feed.like&limit=100",
+                            encode(&profile.did)
+                        );
+                        if let Some(c) = &cursor {
+                            api_url.push_str("&cursor=");
+                            api_url.push_str(&encode(c));
+                        }
+                        let data = ctx
+                            .client
+                            .get_json(&api_url, &[("Accept", "application/json")])
+                            .await?;
+                        let records = data
+                            .get("records")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        if records.is_empty() {
+                            break;
+                        }
+                        for rec in &records {
+                            let Some(uri) = rec.pointer("/value/subject/uri").and_then(Value::as_str) else {
+                                continue;
+                            };
+                            if !uri.contains("/app.bsky.feed.post/") {
+                                continue;
+                            }
+                            let thread_url = format!(
+                                "{API}/app.bsky.feed.getPostThread?uri={}&depth=0&parentHeight=0",
+                                encode(uri)
+                            );
+                            if let Ok(tdata) = ctx
+                                .client
+                                .get_json(&thread_url, &[("Accept", "application/json")])
+                                .await
+                            {
+                                if let Some(post) = tdata.pointer("/thread/post").or_else(|| tdata.get("thread")) {
+                                    items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                                }
+                            }
+                        }
+                        match data.get("cursor").and_then(Value::as_str) {
+                            Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
+                                cursor = Some(next.to_string());
+                            }
+                            _ => break,
+                        }
+                    }
+                }
+            }
             Target::Avatar { ref actor } | Target::Banner { ref actor } => {
                 let is_avatar = matches!(target, Target::Avatar { .. });
                 let prof_json = ctx
@@ -686,6 +795,14 @@ mod tests {
         assert!(matches!(
             parse_target(&Url::parse("https://bsky.app/saved").unwrap()),
             Some(Target::Bookmark)
+        ));
+        assert!(matches!(
+            parse_target(&Url::parse("https://bsky.app/profile/bsky.app/likes").unwrap()),
+            Some(Target::Likes { actor }) if actor == "bsky.app"
+        ));
+        assert!(matches!(
+            parse_target(&Url::parse("https://bsky.app/profile/bsky.app/info").unwrap()),
+            Some(Target::Info { actor }) if actor == "bsky.app"
         ));
         assert!(parse_target(&Url::parse("https://bsky.app/profile/bsky.app/unknown").unwrap()).is_none());
         assert!(parse_target(&Url::parse("https://example.com/profile/bsky.app").unwrap()).is_none());

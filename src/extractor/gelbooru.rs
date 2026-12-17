@@ -34,6 +34,8 @@ const INSTANCES: &[Instance] = &[
 enum Target {
     List { tags: String },
     View { id: String },
+    Pool { id: String },
+    Favorites { id: String },
 }
 
 pub struct GelbooruExtractor;
@@ -57,19 +59,30 @@ fn parse_target(url: &Url) -> Option<Target> {
     resolve(url)?;
     let params = query_map(url);
     let page = params.get("page").map(String::as_str).unwrap_or("");
+    let s = params.get("s").map(String::as_str).unwrap_or("");
     if page == "post" {
-        match params.get("s").map(String::as_str) {
-            Some("list") => Some(Target::List {
+        match s {
+            "list" => Some(Target::List {
                 tags: params.get("tags").cloned().unwrap_or_default(),
             }),
-            Some("view") => params
+            "view" => params
                 .get("id")
                 .filter(|id| !id.is_empty())
                 .map(|id| Target::View { id: id.clone() }),
             _ => None,
         }
+    } else if page == "pool" && s == "show" {
+        params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| Target::Pool { id: id.clone() })
+    } else if page == "favorites" && s == "view" {
+        params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| Target::Favorites { id: id.clone() })
     } else if page == "dapi"
-        && params.get("s").map(String::as_str) == Some("post")
+        && s == "post"
         && params.get("q").map(String::as_str) == Some("index")
     {
         Some(Target::List {
@@ -126,40 +139,89 @@ impl Extractor for GelbooruExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported gelbooru host"))?;
         let target = parse_target(&url).ok_or_else(|| anyhow::anyhow!("unsupported gelbooru URL"))?;
-        let (tags, single) = match target {
-            Target::View { id } => (format!("id:{id}"), true),
-            Target::List { tags } => {
-                let tags = tags.replace('+', " ");
-                (if tags.trim() == "all" { String::new() } else { tags }, false)
-            }
-        };
-
-        let mut extra = BTreeMap::new();
-        extra.insert("search_tags".into(), tags.clone());
         let mut items = Vec::new();
-        let mut pid = 0usize;
-        loop {
-            let xml = ctx
-                .client
-                .get_text(&api_url(&inst, &tags, pid), &[])
-                .await?;
-            if xml.trim().is_empty() {
-                break;
+
+        match target {
+            Target::View { id } => {
+                let tags = format!("id:{id}");
+                let extra = BTreeMap::new();
+                fetch_v02_paginated(ctx, &inst, &tags, true, &extra, &mut items).await?;
             }
-            let (total, batch) = parse_posts_xml(&xml, &inst, &extra)?;
-            let batch_len = batch.len();
-            items.extend(batch);
-            if single || batch_len < PER_PAGE {
-                break;
+            Target::List { tags } => {
+                let raw = tags.replace('+', " ");
+                let effective = if raw.trim() == "all" { String::new() } else { raw };
+                let mut extra = BTreeMap::new();
+                extra.insert("search_tags".into(), effective.clone());
+                fetch_v02_paginated(ctx, &inst, &effective, false, &extra, &mut items).await?;
             }
-            if total > 0 && items.len() >= total {
-                break;
+            Target::Pool { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("pool".into(), id.clone());
+                let mut seen = HashSet::new();
+                if inst.category == "rule34" {
+                    let mut offset = 0usize;
+                    for _ in 0..200 {
+                        let html = ctx
+                            .client
+                            .get_text(
+                                &format!("{}/index.php?page=pool&s=show&id={id}&pid={offset}", inst.root),
+                                &[],
+                            )
+                            .await?;
+                        if offset == 0 {
+                            let name = unescape_html(between(&html, "<h4>Pool: ", "</h4>").trim());
+                            if !name.is_empty() {
+                                extra.insert("pool_name".into(), name);
+                            }
+                        }
+                        let pids = v02_thumb_ids(&html);
+                        let count = pids.len();
+                        fetch_v02_posts_by_ids(ctx, &inst, &pids, &extra, &mut items, &mut seen)
+                            .await?;
+                        if count < 45 {
+                            break;
+                        }
+                        offset += 45;
+                    }
+                } else {
+                    let html = ctx
+                        .client
+                        .get_text(&format!("{}/index.php?page=pool&s=show&id={id}", inst.root), &[])
+                        .await?;
+                    let name = unescape_html(between(&html, "<h4>Pool: ", "</h4>").trim());
+                    if !name.is_empty() {
+                        extra.insert("pool_name".into(), name);
+                    }
+                    let pids = v02_thumb_ids(&html);
+                    fetch_v02_posts_by_ids(ctx, &inst, &pids, &extra, &mut items, &mut seen).await?;
+                }
             }
-            pid += 1;
-            if pid > 100_000 {
-                break;
+            Target::Favorites { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("favorite_id".into(), id.clone());
+                let mut seen = HashSet::new();
+                let mut offset = 0usize;
+                for _ in 0..200 {
+                    let html = ctx
+                        .client
+                        .get_text(
+                            &format!(
+                                "{}/index.php?page=favorites&s=view&id={id}&pid={offset}",
+                                inst.root
+                            ),
+                            &[],
+                        )
+                        .await?;
+                    let pids = v02_thumb_ids(&html);
+                    let count = pids.len();
+                    fetch_v02_posts_by_ids(ctx, &inst, &pids, &extra, &mut items, &mut seen)
+                        .await?;
+                    if count < 50 {
+                        break;
+                    }
+                    offset += 50;
+                }
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
         }
         Ok(Extraction { items, queue: Vec::new() })
     }
@@ -167,6 +229,81 @@ impl Extractor for GelbooruExtractor {
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
     }
+}
+
+fn v02_thumb_ids(html: &str) -> Vec<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"\sid="p(\d+)""#).unwrap());
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for cap in re.captures_iter(html) {
+        let id = cap[1].to_string();
+        if seen.insert(id.clone()) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+async fn fetch_v02_paginated(
+    ctx: &Ctx<'_>,
+    inst: &Instance,
+    tags: &str,
+    single: bool,
+    extra: &BTreeMap<String, String>,
+    items: &mut Vec<MediaItem>,
+) -> Result<()> {
+    let mut pid = 0usize;
+    loop {
+        let xml = ctx
+            .client
+            .get_text(&api_url(inst, tags, pid), &[])
+            .await?;
+        if xml.trim().is_empty() {
+            break;
+        }
+        let (total, batch) = parse_posts_xml(&xml, inst, extra)?;
+        let batch_len = batch.len();
+        items.extend(batch);
+        if single || batch_len < PER_PAGE {
+            break;
+        }
+        if total > 0 && items.len() >= total {
+            break;
+        }
+        pid += 1;
+        if pid > 100_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    Ok(())
+}
+
+async fn fetch_v02_posts_by_ids(
+    ctx: &Ctx<'_>,
+    inst: &Instance,
+    pids: &[String],
+    extra: &BTreeMap<String, String>,
+    items: &mut Vec<MediaItem>,
+    seen: &mut HashSet<String>,
+) -> Result<()> {
+    for post_id in pids {
+        if !seen.insert(post_id.clone()) {
+            continue;
+        }
+        let xml = ctx
+            .client
+            .get_text(&api_url(inst, &format!("id:{post_id}"), 0), &[])
+            .await?;
+        if !xml.trim().is_empty() {
+            if let Ok((_, batch)) = parse_posts_xml(&xml, inst, extra) {
+                items.extend(batch);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    Ok(())
 }
 
 fn parse_posts_xml(
@@ -268,10 +405,16 @@ mod tests {
     fn matches_list_and_view_urls() {
         let list = Url::parse("https://safebooru.org/index.php?page=post&s=list&tags=hololive").unwrap();
         let view = Url::parse("https://tbib.org/index.php?page=post&s=view&id=42").unwrap();
-        let other = Url::parse("https://rule34.xxx/index.php?page=pool&s=show&id=1").unwrap();
-        assert!(parse_target(&list).is_some());
-        assert!(parse_target(&view).is_some());
-        assert!(parse_target(&other).is_none());
+        let pool = Url::parse("https://rule34.xxx/index.php?page=pool&s=show&id=1").unwrap();
+        let fav = Url::parse("https://safebooru.org/index.php?page=favorites&s=view&id=9").unwrap();
+        assert!(matches!(parse_target(&list), Some(Target::List { .. })));
+        assert!(matches!(parse_target(&view), Some(Target::View { id }) if id == "42"));
+        assert!(matches!(parse_target(&pool), Some(Target::Pool { id }) if id == "1"));
+        assert!(matches!(parse_target(&fav), Some(Target::Favorites { id }) if id == "9"));
+        assert_eq!(
+            v02_thumb_ids(r#"<span class="thumb" id="p101"></span><a id="p202"></a>"#),
+            vec!["101", "202"]
+        );
         assert!(resolve(&Url::parse("https://example.org/index.php?page=post&s=list").unwrap()).is_none());
     }
 

@@ -14,6 +14,7 @@ enum Mode {
     Listing { kind: &'static str, user: String, folder: Option<String> },
     Favorites { user: String, start_path: Option<String> },
     User { user: String },
+    Following { user: String },
     Submissions { path: String },
     Search { query: Vec<(String, String)> },
 }
@@ -69,6 +70,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             start_path: Some(format!("{fid}/{dir}")),
         }),
         ["user", user] => Some(Mode::User {
+            user: (*user).to_string(),
+        }),
+        ["watchlist", "by", user] => Some(Mode::Following {
             user: (*user).to_string(),
         }),
         ["msg", "submissions", ..] => Some(Mode::Submissions {
@@ -196,6 +200,35 @@ impl Extractor for FuraffinityExtractor {
                 items: Vec::new(),
                 queue: vec![format!("{ROOT}/gallery/{user}/")],
             }),
+            Mode::Following { user } => {
+                let mut cur_url = format!("{ROOT}/watchlist/by/{user}/");
+                let mut queue = Vec::new();
+                let mut seen_pages = std::collections::HashSet::new();
+                for _ in 0..100 {
+                    if !seen_pages.insert(cur_url.clone()) {
+                        break;
+                    }
+                    let html = ctx.client.get_text(&cur_url, &[]).await?;
+                    for u in extract_watchlist_users(&html) {
+                        if !queue.contains(&u) {
+                            queue.push(u);
+                        }
+                    }
+                    let next_path = extract_last_action(&html);
+                    if next_path.is_empty() || cur_url.ends_with(&next_path) {
+                        break;
+                    }
+                    cur_url = if next_path.starts_with("http://") || next_path.starts_with("https://") {
+                        next_path
+                    } else {
+                        format!("{ROOT}{next_path}")
+                    };
+                }
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
             Mode::Listing { kind, user, folder } => {
                 let folder_part = folder
                     .map(|f| format!("/folder/{f}/a"))
@@ -342,6 +375,31 @@ impl Extractor for FuraffinityExtractor {
     }
 }
 
+fn extract_watchlist_users(html: &str) -> Vec<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r#"<a href="(/user/[^"/?#]+/?)""#).unwrap());
+    let mut out = Vec::new();
+    for cap in re.captures_iter(html) {
+        let mut path = cap[1].to_string();
+        if !path.ends_with('/') {
+            path.push('/');
+        }
+        let abs = format!("{ROOT}{path}");
+        if !out.contains(&abs) {
+            out.push(abs);
+        }
+    }
+    out
+}
+
+fn extract_last_action(html: &str) -> String {
+    let Some(pos) = html.rfind("action=\"") else {
+        return String::new();
+    };
+    let rest = &html[pos + "action=\"".len()..];
+    rest.split('"').next().unwrap_or("").replace("&amp;", "&")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,6 +414,27 @@ mod tests {
             parse_mode(&Url::parse("https://fxfuraffinity.net/gallery/alice/folder/77/art").unwrap()),
             Some(Mode::Listing { kind: "gallery", user, folder: Some(f) }) if user == "alice" && f == "77"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.furaffinity.net/watchlist/by/alice/").unwrap()),
+            Some(Mode::Following { user }) if user == "alice"
+        ));
+    }
+
+    #[test]
+    fn parses_watchlist_users_and_next_action() {
+        let html = r#"
+            <a href="/user/bob/">bob</a>
+            <a href="/user/carol">carol</a>
+            <form action="/watchlist/by/alice/2/" method="post"></form>
+        "#;
+        assert_eq!(
+            extract_watchlist_users(html),
+            vec![
+                "https://www.furaffinity.net/user/bob/",
+                "https://www.furaffinity.net/user/carol/",
+            ]
+        );
+        assert_eq!(extract_last_action(html), "/watchlist/by/alice/2/");
     }
 
     #[test]

@@ -14,6 +14,8 @@ const ROOT: &str = "https://realbooru.com";
 enum Mode {
     List { tags: String },
     View { id: String },
+    Favorites { id: String },
+    Pool { id: String },
 }
 
 pub struct RealbooruExtractor;
@@ -31,19 +33,31 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
     let params: std::collections::HashMap<String, String> =
         url.query_pairs().into_owned().collect();
-    if params.get("page").map(String::as_str) != Some("post") {
-        return None;
-    }
-    match params.get("s").map(String::as_str) {
-        Some("list") => Some(Mode::List {
+    let page = params.get("page").map(String::as_str).unwrap_or("");
+    let s = params.get("s").map(String::as_str).unwrap_or("");
+    match (page, s) {
+        ("post", "list") => Some(Mode::List {
             tags: params.get("tags").cloned().unwrap_or_default(),
         }),
-        Some("view") => params
+        ("post", "view") => params
             .get("id")
             .filter(|id| !id.is_empty())
             .map(|id| Mode::View { id: id.clone() }),
+        ("favorites", "view") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| Mode::Favorites { id: id.clone() }),
+        ("pool", "show") => params
+            .get("id")
+            .filter(|id| !id.is_empty())
+            .map(|id| Mode::Pool { id: id.clone() }),
         _ => None,
     }
+}
+
+fn thumb_id_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"\sid="p(\d+)""#).unwrap())
 }
 
 fn post_link_re() -> &'static Regex {
@@ -245,6 +259,62 @@ impl Extractor for RealbooruExtractor {
                     pid += 1;
                 }
             }
+            Mode::Favorites { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("favorite_id".into(), id.clone());
+                let mut pid = 0usize;
+                let mut seen: HashSet<String> = HashSet::new();
+                loop {
+                    let query = Serializer::new(String::new())
+                        .append_pair("page", "favorites")
+                        .append_pair("s", "view")
+                        .append_pair("id", &id)
+                        .append_pair("pid", &pid.to_string())
+                        .finish();
+                    let page = ctx
+                        .client
+                        .get_text(&format!("{ROOT}/index.php?{query}"), &[])
+                        .await?;
+                    let ids = extract_thumb_ids(&page);
+                    let count = ids.len();
+                    if count == 0 {
+                        break;
+                    }
+                    for post_id in &ids {
+                        if seen.insert(post_id.clone()) {
+                            if let Some(item) = fetch_post(ctx, post_id, &extra).await {
+                                items.push(item);
+                            }
+                        }
+                    }
+                    if count < 50 || pid > 1_000_000 {
+                        break;
+                    }
+                    pid += 50;
+                }
+            }
+            Mode::Pool { id } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("pool".into(), id.clone());
+                let page = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/index.php?page=pool&s=show&id={id}"), &[])
+                    .await?;
+                if let Some(name) = extract_between(&page, "<h4>Pool: ", "</h4>") {
+                    let trimmed = unescape(name.trim());
+                    if !trimmed.is_empty() {
+                        extra.insert("pool_name".into(), trimmed);
+                    }
+                }
+                let mut seen: HashSet<String> = HashSet::new();
+                for post_id in extract_thumb_ids(&page) {
+                    if seen.insert(post_id.clone()) {
+                        if let Some(item) = fetch_post(ctx, &post_id, &extra).await {
+                            items.push(item);
+                        }
+                    }
+                }
+            }
         }
         Ok(Extraction { items, queue: Vec::new() })
     }
@@ -256,6 +326,18 @@ impl Extractor for RealbooruExtractor {
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
     }
+}
+
+fn extract_thumb_ids(page: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut seen = HashSet::new();
+    for cap in thumb_id_re().captures_iter(page) {
+        let id = cap[1].to_string();
+        if seen.insert(id.clone()) {
+            ids.push(id);
+        }
+    }
+    ids
 }
 
 #[cfg(test)]
@@ -283,6 +365,18 @@ mod tests {
     fn matches_urls() {
         assert!(parse_mode(&Url::parse("https://realbooru.com/index.php?page=post&s=list&tags=x").unwrap()).is_some());
         assert!(parse_mode(&Url::parse("https://realbooru.com/index.php?page=post&s=view&id=1").unwrap()).is_some());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://realbooru.com/index.php?page=favorites&s=view&id=55").unwrap()),
+            Some(Mode::Favorites { id }) if id == "55"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://realbooru.com/index.php?page=pool&s=show&id=12").unwrap()),
+            Some(Mode::Pool { id }) if id == "12"
+        ));
         assert!(parse_mode(&Url::parse("https://example.com/index.php?page=post&s=list").unwrap()).is_none());
+        assert_eq!(
+            extract_thumb_ids(r#"<span class="thumb" id="p11"></span><a id="p22"></a>"#),
+            vec!["11", "22"]
+        );
     }
 }
