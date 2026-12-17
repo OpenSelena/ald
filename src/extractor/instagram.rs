@@ -572,7 +572,7 @@ impl PolarisSession {
             .doc_ids
             .get(op)
             .map(String::as_str)
-            .or_else(|| match op {
+            .or(match op {
                 "PolarisProfilePostsTabContentQuery_connection" => Some(DEFAULT_POSTS_DOC_ID),
                 "PolarisProfileReelsTabContentQuery_connection" => Some(DEFAULT_REELS_DOC_ID),
                 _ => None,
