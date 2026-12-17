@@ -330,27 +330,27 @@ struct ParsedPolarisPage {
 }
 
 fn parse_polaris_page(html: &str) -> ParsedPolarisPage {
-    static LSD_RE: OnceLock<Regex> = OnceLock::new();
-    static DTSG_RE: OnceLock<Regex> = OnceLock::new();
-    static CSRF_RE: OnceLock<Regex> = OnceLock::new();
-    static PID_RE: OnceLock<Regex> = OnceLock::new();
-    static JS_RE: OnceLock<Regex> = OnceLock::new();
+    static LSD_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static DTSG_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CSRF_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PID_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static JS_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
 
     let lsd_re = LSD_RE.get_or_init(|| {
-        Regex::new(r#""LSD",\[\],\{"token":"([^"]+)"|name="lsd"\s+value="([^"]+)""#).unwrap()
+        regex::Regex::new(r#""LSD",\[\],\{"token":"([^"]+)"|name="lsd"\s+value="([^"]+)""#).unwrap()
     });
     let dtsg_re = DTSG_RE.get_or_init(|| {
-        Regex::new(r#""DTSGInitialData",\[\],\{"token":"([^"]+)"|"dtsg":\{"token":"([^"]+)""#)
+        regex::Regex::new(r#""DTSGInitialData",\[\],\{"token":"([^"]+)"|"dtsg":\{"token":"([^"]+)""#)
             .unwrap()
     });
-    let csrf_re = CSRF_RE.get_or_init(|| Regex::new(r#""csrf_token":"([^"]+)""#).unwrap());
-    let pid_re = PID_RE.get_or_init(|| Regex::new(r#""profile_id":"(\d+)""#).unwrap());
+    let csrf_re = CSRF_RE.get_or_init(|| regex::Regex::new(r#""csrf_token":"([^"]+)""#).unwrap());
+    let pid_re = PID_RE.get_or_init(|| regex::Regex::new(r#""profile_id":"(\d+)""#).unwrap());
     let js_re = JS_RE.get_or_init(|| {
-        Regex::new(r#"https://static\.cdninstagram\.com/rsrc\.php/[^"'\\]+\.js(?:\?[^"'\\]+)?"#)
+        regex::Regex::new(r#"https://static\.cdninstagram\.com/rsrc\.php/[^"'\\]+\.js(?:\?[^"'\\]+)?"#)
             .unwrap()
     });
 
-    let first_cap = |re: &Regex, hay: &str| -> String {
+    let first_cap = |re: &regex::Regex, hay: &str| -> String {
         re.captures(hay)
             .and_then(|c| c.get(1).or_else(|| c.get(2)))
             .map(|m| m.as_str().to_string())
@@ -402,21 +402,21 @@ fn scan_relay_js(
     doc_ids: &mut BTreeMap<String, String>,
     op_pvs: &mut BTreeMap<String, Vec<String>>,
 ) {
-    static DOC_RE: OnceLock<Regex> = OnceLock::new();
-    static PRELOAD_RE: OnceLock<Regex> = OnceLock::new();
-    static REQ_RE: OnceLock<Regex> = OnceLock::new();
-    static PV_RE: OnceLock<Regex> = OnceLock::new();
+    static DOC_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PRELOAD_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static REQ_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PV_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
 
     let doc_re = DOC_RE.get_or_init(|| {
-        Regex::new(r#"__d\("([^"]+)_instagramRelayOperation"[^;]{0,160}exports="(\d+)""#).unwrap()
+        regex::Regex::new(r#"__d\("([^"]+)_instagramRelayOperation"[^;]{0,160}exports="(\d+)""#).unwrap()
     });
     let preload_re = PRELOAD_RE.get_or_init(|| {
-        Regex::new(r#"params:\{id:[A-Za-z0-9_]+\("([^"]+)_instagramRelayOperation"\),metadata:\{[^}]*\},name:"([^"]+)",operationKind:"query",text:null(?:,providedVariables:\{([^}]*)\})?"#).unwrap()
+        regex::Regex::new(r#"params:\{id:[A-Za-z0-9_]+\("([^"]+)_instagramRelayOperation"\),metadata:\{[^}]*\},name:"([^"]+)",operationKind:"query",text:null(?:,providedVariables:\{([^}]*)\})?"#).unwrap()
     });
     let req_re = REQ_RE.get_or_init(|| {
-        Regex::new(r#"fragment:\{[^}]*?name:"([^"]+)"[^}]*?\},kind:"Request",operation:\{argumentDefinitions:\[([^\]]+)\]"#).unwrap()
+        regex::Regex::new(r#"fragment:\{[^}]*?name:"([^"]+)"[^}]*?\},kind:"Request",operation:\{argumentDefinitions:\[([^\]]+)\]"#).unwrap()
     });
-    let pv_re = PV_RE.get_or_init(|| Regex::new(r#"__relay_internal__pv__[A-Za-z0-9_]+"#).unwrap());
+    let pv_re = PV_RE.get_or_init(|| regex::Regex::new(r#"__relay_internal__pv__[A-Za-z0-9_]+"#).unwrap());
 
     for cap in doc_re.captures_iter(body) {
         doc_ids.insert(cap[1].to_string(), cap[2].to_string());
