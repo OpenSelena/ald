@@ -17,6 +17,7 @@ enum Mode {
     Following { user: String },
     Challenge { id: String, sorting: String },
     Search { query: String, sorting: String },
+    Artwork { query_params: Vec<(String, String)> },
 }
 
 pub struct ArtstationExtractor;
@@ -56,6 +57,12 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         return Some(Mode::Project {
             hash_id: (*hash_id).to_string(),
         });
+    }
+    if segments.as_slice() == ["artwork"] {
+        let query_params: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        if !query_params.is_empty() {
+            return Some(Mode::Artwork { query_params });
+        }
     }
     if let Some(user) = sub_user {
         return match segments.as_slice() {
@@ -517,6 +524,22 @@ impl Extractor for ArtstationExtractor {
                     queue: Vec::new(),
                 })
             }
+            Mode::Artwork { query_params } => {
+                let extra: Vec<(&str, &str)> = query_params
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                let hash_ids =
+                    paginate_projects(ctx, &format!("{ROOT}/projects.json"), &extra).await?;
+                let queue = hash_ids
+                    .into_iter()
+                    .map(|hid| format!("{ROOT}/artwork/{hid}"))
+                    .collect();
+                Ok(Extraction {
+                    items: Vec::new(),
+                    queue,
+                })
+            }
         }
     }
 
@@ -555,6 +578,10 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.artstation.com/challenges/medieval/categories/123?sorting=latest").unwrap()),
             Some(Mode::Challenge { id, sorting }) if id == "123" && sorting == "latest"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.artstation.com/artwork?sorting=trending").unwrap()),
+            Some(Mode::Artwork { .. })
         ));
     }
 

@@ -12,7 +12,7 @@ const ROOT: &str = "https://www.pillowfort.social";
 
 enum Mode {
     Post { id: String },
-    User { user: String },
+    User { item: String, user: String },
 }
 
 pub struct PillowfortExtractor;
@@ -45,6 +45,27 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 id: (*id).to_string(),
             })
         }
+        [user, "tagged", tag]
+            if !matches!(
+                *user,
+                "posts"
+                    | "users"
+                    | "about"
+                    | "privacy"
+                    | "tos"
+                    | "login"
+                    | "signup"
+                    | "explore"
+                    | "search"
+                    | "tags"
+                    | "not_found"
+            ) =>
+        {
+            Some(Mode::User {
+                item: format!("{user}/tagged/{tag}"),
+                user: (*user).to_string(),
+            })
+        }
         [user] | [user, "json"]
             if !matches!(
                 *user,
@@ -62,6 +83,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             ) =>
         {
             Some(Mode::User {
+                item: (*user).to_string(),
                 user: (*user).to_string(),
             })
         }
@@ -184,11 +206,11 @@ impl Extractor for PillowfortExtractor {
                     .await?;
                 items.extend(extract_post_items(&post, ""));
             }
-            Mode::User { user } => {
+            Mode::User { item, user } => {
                 for page in 1..=200 {
                     let resp = ctx
                         .client
-                        .get_json(&format!("{ROOT}/{user}/json/?p={page}"), &[])
+                        .get_json(&format!("{ROOT}/{item}/json/?p={page}"), &[])
                         .await?;
                     let posts = resp
                         .get("posts")
@@ -239,7 +261,11 @@ mod tests {
         ));
         assert!(matches!(
             parse_mode(&Url::parse("https://www.pillowfort.social/alice").unwrap()),
-            Some(Mode::User { user }) if user == "alice"
+            Some(Mode::User { item, user }) if item == "alice" && user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.pillowfort.social/alice/tagged/sketch").unwrap()),
+            Some(Mode::User { item, user }) if item == "alice/tagged/sketch" && user == "alice"
         ));
         assert!(
             parse_mode(&Url::parse("https://www.pillowfort.social/explore").unwrap()).is_none()

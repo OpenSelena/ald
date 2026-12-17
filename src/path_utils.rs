@@ -266,6 +266,8 @@ pub struct PathSanitizer {
     remove_controls: bool,
     strip_chars: String,
     extension_map: BTreeMap<String, String>,
+    path_convert: Option<String>,
+    pub path_extended: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -349,7 +351,40 @@ impl PathSanitizer {
             remove_controls: !remove.is_empty(),
             strip_chars,
             extension_map,
+            path_convert: None,
+            path_extended: true,
         }
+    }
+
+    pub fn with_convert_and_extended(
+        mut self,
+        convert: Option<&str>,
+        path_extended: bool,
+    ) -> Self {
+        self.path_convert = convert
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.path_extended = path_extended;
+        self
+    }
+
+    pub fn with_restrict_map(mut self, map: BTreeMap<char, String>) -> Self {
+        self.restrict = RestrictMode::Map(map);
+        self
+    }
+
+    pub fn finalize_dir(&self, dir: &std::path::Path) -> std::path::PathBuf {
+        if !cfg!(windows) || !self.path_extended {
+            return dir.to_path_buf();
+        }
+        let abs = if dir.is_absolute() {
+            dir.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(dir))
+                .unwrap_or_else(|_| dir.to_path_buf())
+        };
+        std::path::PathBuf::from(extend_windows_path(&abs.to_string_lossy()))
     }
 
     pub fn clean_segment(&self, raw: &str) -> String {
@@ -428,6 +463,9 @@ impl PathSanitizer {
         if s == "." || s == ".." {
             s = format!("{s}{}", self.replace);
         }
+        if let Some(ref conv) = self.path_convert {
+            s = crate::template::apply_conversions(conv, &s);
+        }
         s
     }
 
@@ -451,6 +489,17 @@ impl PathSanitizer {
             }
         }
         cleaned
+    }
+}
+
+/// Prefix a Windows path with `\\?\` or `\\?\UNC\` (`path-extended`).
+pub fn extend_windows_path(raw: &str) -> String {
+    if raw.starts_with(r"\\?\") {
+        raw.to_string()
+    } else if let Some(unc) = raw.strip_prefix(r"\\") {
+        format!(r"\\?\UNC\{unc}")
+    } else {
+        format!(r"\\?\{raw}")
     }
 }
 
@@ -504,5 +553,18 @@ mod tests {
 
         let ascii_plus = PathSanitizer::new("ascii+", "_", "", "unix", None);
         assert_eq!(ascii_plus.clean_segment("a/b:c [1]!"), "a_b_c [1]!");
+
+        let conv = ascii_plus.with_convert_and_extended(Some("lg"), false);
+        assert_eq!(conv.clean_segment("Hello World!"), "hello-world");
+        assert!(!conv.path_extended);
+        assert_eq!(extend_windows_path(r"C:\art\file.jpg"), r"\\?\C:\art\file.jpg");
+        assert_eq!(
+            extend_windows_path(r"\\nas\share\file.jpg"),
+            r"\\?\UNC\nas\share\file.jpg"
+        );
+        assert_eq!(
+            extend_windows_path(r"\\?\C:\already"),
+            r"\\?\C:\already"
+        );
     }
 }

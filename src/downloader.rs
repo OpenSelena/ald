@@ -73,6 +73,8 @@ pub struct DownloadOptions {
     pub consume_content: bool,
     pub retry_codes: Vec<u16>,
     pub progress: Option<u64>,
+    pub progress_enabled: bool,
+    pub progress_format: Option<String>,
     pub metadata_http: Option<String>,
     pub metadata_path: Option<String>,
     pub ytdl_module: Option<String>,
@@ -80,6 +82,11 @@ pub struct DownloadOptions {
     pub ytdl_forward_cookies: bool,
     pub ytdl_verify: bool,
     pub ytdl_progress: bool,
+    pub ytdl_cmdline_args: Vec<String>,
+    pub ytdl_config_file: Option<String>,
+    pub ytdl_raw_options: BTreeMap<String, serde_json::Value>,
+    pub ytdl_deprecations: bool,
+    pub ytdl_logging: bool,
     pub part_directory: Option<PathBuf>,
     pub fallback: bool,
     pub postprocessors: Vec<PostOpSpec>,
@@ -105,6 +112,8 @@ impl Default for DownloadOptions {
             consume_content: false,
             retry_codes: Vec::new(),
             progress: None,
+            progress_enabled: true,
+            progress_format: None,
             metadata_http: None,
             metadata_path: None,
             ytdl_module: None,
@@ -112,6 +121,11 @@ impl Default for DownloadOptions {
             ytdl_forward_cookies: false,
             ytdl_verify: true,
             ytdl_progress: true,
+            ytdl_cmdline_args: Vec::new(),
+            ytdl_config_file: None,
+            ytdl_raw_options: BTreeMap::new(),
+            ytdl_deprecations: true,
+            ytdl_logging: true,
             part_directory: None,
             fallback: true,
             postprocessors: Vec::new(),
@@ -453,6 +467,146 @@ impl Drop for TempCookieGuard {
     }
 }
 
+fn push_ytdl_raw_options(args: &mut Vec<String>, raw_opts: &BTreeMap<String, serde_json::Value>) {
+    use serde_json::Value;
+    for (key, val) in raw_opts {
+        match (key.as_str(), val) {
+            ("format", Value::String(v)) => {
+                args.push("-f".into());
+                args.push(v.clone());
+            }
+            ("merge_output_format", Value::String(v)) => {
+                args.push("--merge-output-format".into());
+                args.push(v.clone());
+            }
+            ("proxy", Value::String(v)) => {
+                args.push("--proxy".into());
+                args.push(v.clone());
+            }
+            ("cookies", Value::String(v)) => {
+                args.push("--cookies".into());
+                args.push(v.clone());
+            }
+            ("retries", Value::Number(n)) => {
+                args.push("--retries".into());
+                args.push(n.to_string());
+            }
+            ("concurrent_fragment_downloads", Value::Number(n)) => {
+                args.push("-N".into());
+                args.push(n.to_string());
+            }
+            ("ratelimit", Value::Number(n)) => {
+                args.push("-r".into());
+                args.push(n.to_string());
+            }
+            ("writesubtitles", Value::Bool(true)) => args.push("--write-subs".into()),
+            ("writeautomaticsub", Value::Bool(true)) => args.push("--write-auto-subs".into()),
+            ("subtitleslangs", Value::Array(arr)) => {
+                let langs: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
+                if !langs.is_empty() {
+                    args.push("--sub-langs".into());
+                    args.push(langs.join(","));
+                }
+            }
+            ("embedsubtitles", Value::Bool(true)) => args.push("--embed-subs".into()),
+            ("embedthumbnail", Value::Bool(true)) => args.push("--embed-thumbnail".into()),
+            ("addmetadata" | "embedmetadata", Value::Bool(true)) => {
+                args.push("--embed-metadata".into())
+            }
+            ("yes_playlist", Value::Bool(true)) => args.push("--yes-playlist".into()),
+            ("yes_playlist", Value::Bool(false)) => args.push("--no-playlist".into()),
+            _ => {
+                let flag = key.replace('_', "-");
+                match val {
+                    Value::Bool(true) => args.push(format!("--{flag}")),
+                    Value::Bool(false) => args.push(format!("--no-{flag}")),
+                    Value::String(s) => {
+                        args.push(format!("--{flag}"));
+                        args.push(s.clone());
+                    }
+                    Value::Number(n) => {
+                        args.push(format!("--{flag}"));
+                        args.push(n.to_string());
+                    }
+                    Value::Array(arr) => {
+                        let vals: Vec<String> = arr
+                            .iter()
+                            .filter_map(|item| match item {
+                                Value::String(s) => Some(s.clone()),
+                                Value::Number(n) => Some(n.to_string()),
+                                _ => None,
+                            })
+                            .collect();
+                        if !vals.is_empty() {
+                            args.push(format!("--{flag}"));
+                            args.push(vals.join(","));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn build_ytdl_args(
+    opts: &DownloadOptions,
+    template: &str,
+    cookie_path: Option<&Path>,
+    task: &Task,
+    original: &str,
+) -> Vec<String> {
+    let mut args = vec!["-o".into(), template.to_string(), "--no-playlist".into()];
+    if !opts.ytdl_verify {
+        args.push("--no-check-certificates".into());
+    }
+    if !opts.ytdl_progress {
+        args.push("--no-progress".into());
+    }
+    if !opts.ytdl_logging {
+        args.push("--quiet".into());
+        args.push("--no-warnings".into());
+    } else if !opts.ytdl_deprecations {
+        args.push("--no-warnings".into());
+    }
+    if let Some(ref cfg) = opts.ytdl_config_file {
+        if cfg == "__IGNORE__" {
+            args.push("--ignore-config".into());
+        } else {
+            args.push("--config-location".into());
+            args.push(cfg.clone());
+        }
+    }
+    if let Some(cpath) = cookie_path {
+        args.push("--cookies".into());
+        args.push(cpath.to_string_lossy().into_owned());
+    } else if let Some(cfile) = task.fields.get("_ytdl_manifest_cookies").filter(|s| !s.is_empty()) {
+        args.push("--cookies".into());
+        args.push(cfile.clone());
+    }
+    if let Some(hdrs) = task.fields.get("_ytdl_manifest_headers") {
+        if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(hdrs) {
+            for (k, v) in map {
+                if let Some(vs) = v.as_str() {
+                    args.push("--add-header".into());
+                    args.push(format!("{k}:{vs}"));
+                }
+            }
+        }
+    }
+    if let Some(raw_params) = task.fields.get("_ytdl_params") {
+        if let Ok(arr) = serde_json::from_str::<Vec<String>>(raw_params) {
+            args.extend(arr);
+        } else {
+            args.extend(raw_params.split_whitespace().map(str::to_string));
+        }
+    }
+    push_ytdl_raw_options(&mut args, &opts.ytdl_raw_options);
+    args.extend(opts.ytdl_cmdline_args.iter().cloned());
+    args.push(original.to_string());
+    args
+}
+
 async fn download_ytdl(
     client: &Client,
     archive: Option<&Archive>,
@@ -503,35 +657,9 @@ async fn download_ytdl(
             None => format!("{}.%(ext)s", part.display()),
         };
         let mut cmd = tokio::process::Command::new(bin);
-        cmd.arg("-o").arg(&template).arg("--no-playlist");
-        if !opts.ytdl_verify {
-            cmd.arg("--no-check-certificates");
-        }
-        if !opts.ytdl_progress {
-            cmd.arg("--no-progress").arg("--quiet");
-        }
-        if let Some(ref cookie_path) = cookie_guard.0 {
-            cmd.arg("--cookies").arg(cookie_path);
-        } else if let Some(cfile) = task.fields.get("_ytdl_manifest_cookies").filter(|s| !s.is_empty()) {
-            cmd.arg("--cookies").arg(cfile);
-        }
-        if let Some(hdrs) = task.fields.get("_ytdl_manifest_headers") {
-            if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(hdrs) {
-                for (k, v) in map {
-                    if let Some(vs) = v.as_str() {
-                        cmd.arg("--add-header").arg(format!("{k}:{vs}"));
-                    }
-                }
-            }
-        }
-        if let Some(raw_params) = task.fields.get("_ytdl_params") {
-            if let Ok(arr) = serde_json::from_str::<Vec<String>>(raw_params) {
-                cmd.args(arr);
-            } else {
-                cmd.args(raw_params.split_whitespace());
-            }
-        }
-        let result = cmd.arg(original).status().await;
+        let cli_args = build_ytdl_args(opts, &template, cookie_guard.0.as_deref(), &task, original);
+        cmd.args(&cli_args);
+        let result = cmd.status().await;
         match result {
             Ok(status) if status.success() => {
                 let produced = part.parent().and_then(|parent| {
@@ -833,17 +961,26 @@ async fn try_once(
             if opts.filesize_max.is_some_and(|max| total > max) {
                 return AttemptResult::Skipped("filesize");
             }
-            if !opts.quiet {
+            if !opts.quiet && opts.progress_enabled {
                 if let Some(delay_ms) = opts.progress {
                     if started.elapsed().as_millis() as u64 >= delay_ms
                         && last_progress.elapsed() >= Duration::from_secs(1)
                     {
                         last_progress = Instant::now();
-                        eprintln!(
-                            "downloading {}: {} B",
-                            task.dest.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-                            total
-                        );
+                        let fname = task
+                            .dest
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("file");
+                        if let Some(ref fmt) = opts.progress_format {
+                            eprint!(
+                                "{}",
+                                fmt.replace("{0}", &total.to_string())
+                                    .replace("{1}", fname)
+                            );
+                        } else {
+                            eprintln!("downloading {fname}: {total} B");
+                        }
                     }
                 }
             }
@@ -1173,5 +1310,35 @@ mod tests {
             Some("text/html"),
             b"<!DOCTYPE html><html></html>",
         ));
+    }
+
+    #[test]
+    fn builds_ytdl_passthrough_args() {
+        let opts = DownloadOptions {
+            ytdl_verify: false,
+            ytdl_progress: false,
+            ytdl_logging: false,
+            ytdl_deprecations: false,
+            ytdl_config_file: Some("/tmp/ytdl.conf".into()),
+            ytdl_cmdline_args: vec!["--embed-chapters".into()],
+            ytdl_raw_options: BTreeMap::from([
+                ("format".into(), serde_json::json!("bestvideo+bestaudio")),
+                ("writesubtitles".into(), serde_json::json!(true)),
+                ("subtitleslangs".into(), serde_json::json!(["en", "ja"])),
+            ]),
+            ..Default::default()
+        };
+        let task = Task::default();
+        let args = build_ytdl_args(&opts, "/tmp/x.%(ext)s", None, &task, "https://example.test/v");
+        assert!(args.contains(&"--no-check-certificates".to_string()));
+        assert!(args.contains(&"--no-progress".to_string()));
+        assert!(args.contains(&"--quiet".to_string()));
+        assert!(args.contains(&"--no-warnings".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--config-location", "/tmp/ytdl.conf"]));
+        assert!(args.windows(2).any(|w| w == ["-f", "bestvideo+bestaudio"]));
+        assert!(args.contains(&"--write-subs".to_string()));
+        assert!(args.windows(2).any(|w| w == ["--sub-langs", "en,ja"]));
+        assert!(args.contains(&"--embed-chapters".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("https://example.test/v"));
     }
 }

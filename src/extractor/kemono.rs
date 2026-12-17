@@ -15,6 +15,7 @@ enum Mode {
         service: String,
         user: String,
         post_id: String,
+        revision: Option<Option<String>>,
     },
     User {
         category: &'static str,
@@ -96,12 +97,29 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     let tag = query_param(url, "tag");
 
     match segments.as_slice() {
+        [service, "user", user, "post", post_id, "revision" | "revisions", rev_id] => Some(Mode::Post {
+            category,
+            root,
+            service: (*service).to_string(),
+            user: (*user).to_string(),
+            post_id: (*post_id).to_string(),
+            revision: Some(Some((*rev_id).to_string())),
+        }),
+        [service, "user", user, "post", post_id, "revision" | "revisions"] => Some(Mode::Post {
+            category,
+            root,
+            service: (*service).to_string(),
+            user: (*user).to_string(),
+            post_id: (*post_id).to_string(),
+            revision: Some(None),
+        }),
         [service, "user", user, "post", post_id, ..] => Some(Mode::Post {
             category,
             root,
             service: (*service).to_string(),
             user: (*user).to_string(),
             post_id: (*post_id).to_string(),
+            revision: None,
         }),
         [service, "user", user] => Some(Mode::User {
             category,
@@ -220,6 +238,132 @@ fn resolve_data_url(root: &str, raw_path: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RevisionOpts {
+    enabled: bool,
+    unique: bool,
+    reverse: bool,
+}
+
+fn revision_opts(ctx: &Ctx<'_>, category: &str) -> RevisionOpts {
+    let raw = ctx.config.extractor_value(category, "revisions");
+    let (enabled, unique) = match raw {
+        Some(Value::Bool(b)) => (*b, false),
+        Some(Value::String(s)) => (!s.is_empty(), s == "unique"),
+        _ => (false, false),
+    };
+    let reverse = ctx
+        .config
+        .extractor_value(category, "order-revisions")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.starts_with(['r', 'a']));
+    RevisionOpts {
+        enabled,
+        unique,
+        reverse,
+    }
+}
+
+fn extract_embedded_revisions(root_post: &Value) -> Option<Vec<Value>> {
+    let arr = root_post
+        .get("props")
+        .and_then(|p| p.get("revisions"))
+        .and_then(Value::as_array)?;
+    let mut revs = Vec::new();
+    for pair in arr {
+        if let Some(rev) = pair.as_array().and_then(|a| a.get(1)) {
+            if rev.get("revision_id").is_some() {
+                revs.push(rev.clone());
+            }
+        }
+    }
+    Some(revs)
+}
+
+fn normalize_revision_sig(rev: &Value) -> String {
+    let mut obj = rev.get("post").unwrap_or(rev).clone();
+    if let Some(map) = obj.as_object_mut() {
+        for drop_key in ["revision_id", "added", "next", "prev"] {
+            map.remove(drop_key);
+        }
+        for field_key in ["file", "attachments"] {
+            if let Some(Value::String(raw)) = map.get(field_key) {
+                if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
+                    map.insert(field_key.into(), parsed);
+                }
+            }
+        }
+        if let Some(file_map) = map.get_mut("file").and_then(Value::as_object_mut) {
+            file_map.remove("name");
+        }
+        if let Some(atts) = map.get_mut("attachments").and_then(Value::as_array_mut) {
+            for att in atts {
+                if let Some(amap) = att.as_object_mut() {
+                    amap.remove("name");
+                }
+            }
+        }
+    }
+    serde_json::to_string(&obj).unwrap_or_default()
+}
+
+fn prepare_revisions(
+    base_post: Option<&Value>,
+    mut revs: Vec<Value>,
+    opts: RevisionOpts,
+) -> Vec<Value> {
+    if let Some(bp) = base_post {
+        let mut head = bp.get("post").unwrap_or(bp).clone();
+        if let Some(map) = head.as_object_mut() {
+            map.insert("revision_id".into(), Value::Number(0.into()));
+        }
+        revs.insert(0, head);
+    }
+    if opts.unique {
+        let mut uniq = Vec::with_capacity(revs.len());
+        let mut last = String::new();
+        for rev in revs {
+            let sig = normalize_revision_sig(&rev);
+            if sig != last {
+                last = sig;
+                uniq.push(rev);
+            }
+        }
+        revs = uniq;
+    }
+    let count = revs.len();
+    for (i, rev) in revs.iter_mut().enumerate() {
+        let rev_index = count - i;
+        if let Some(map) = rev.as_object_mut() {
+            map.insert("_rev_index".into(), Value::from(rev_index as u64));
+            map.insert("_rev_count".into(), Value::from(count as u64));
+        }
+    }
+    if opts.reverse {
+        revs.reverse();
+    }
+    revs
+}
+
+async fn fetch_revisions(ctx: &Ctx<'_>, root: &str, post: &Value) -> Vec<Value> {
+    if let Some(embedded) = extract_embedded_revisions(post) {
+        return embedded;
+    }
+    let core = post.get("post").unwrap_or(post);
+    let service = str_val(core.get("service"));
+    let user = str_val(core.get("user"));
+    let post_id = str_val(core.get("id"));
+    if service.is_empty() || user.is_empty() || post_id.is_empty() {
+        return Vec::new();
+    }
+    let rev_url = format!("{root}/api/v1/{service}/user/{user}/post/{post_id}/revisions");
+    api_get(ctx, &rev_url)
+        .await
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
 fn collect_post_files(category: &str, root: &str, post: &Value, items_out: &mut Vec<MediaItem>) {
     let post = post.get("post").unwrap_or(post);
     let post_id = str_val(post.get("id"));
@@ -303,12 +447,25 @@ fn collect_post_files(category: &str, root: &str, post: &Value, items_out: &mut 
             }
         };
 
+        let rev_id = str_val(post.get("revision_id"));
+        let rev_idx = str_val(post.get("_rev_index"));
+        let rev_cnt = str_val(post.get("_rev_count"));
+
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), category.into());
         fields.insert("service".into(), service.clone());
         fields.insert("user".into(), user.clone());
         fields.insert("id".into(), post_id.clone());
         fields.insert("title".into(), title.clone());
+        if !rev_id.is_empty() {
+            fields.insert("revision_id".into(), rev_id);
+        }
+        if !rev_idx.is_empty() {
+            fields.insert("revision_index".into(), rev_idx);
+        }
+        if !rev_cnt.is_empty() {
+            fields.insert("revision_count".into(), rev_cnt);
+        }
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), stem);
@@ -336,6 +493,24 @@ fn compare_json_field(a: Option<&Value>, b: Option<&Value>) -> std::cmp::Orderin
     key(a).cmp(&key(b))
 }
 
+async fn collect_with_revisions(
+    ctx: &Ctx<'_>,
+    category: &str,
+    root: &str,
+    post: &Value,
+    rev_opts: RevisionOpts,
+    items: &mut Vec<MediaItem>,
+) {
+    if !rev_opts.enabled {
+        collect_post_files(category, root, post, items);
+        return;
+    }
+    let revs = fetch_revisions(ctx, root, post).await;
+    for rev in prepare_revisions(Some(post), revs, rev_opts) {
+        collect_post_files(category, root, &rev, items);
+    }
+}
+
 #[async_trait]
 impl Extractor for KemonoExtractor {
     fn name(&self) -> &'static str {
@@ -352,6 +527,16 @@ impl Extractor for KemonoExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported kemono/coomer URL"))?;
+        let rev_opts = revision_opts(
+            ctx,
+            match &mode {
+                Mode::Post { category, .. }
+                | Mode::User { category, .. }
+                | Mode::Posts { category, .. }
+                | Mode::DiscordChannel { category, .. } => category,
+                _ => "kemono",
+            },
+        );
         match mode {
             Mode::Post {
                 category,
@@ -359,11 +544,36 @@ impl Extractor for KemonoExtractor {
                 service,
                 user,
                 post_id,
+                revision,
             } => {
                 let api_url = format!("{root}/api/v1/{service}/user/{user}/post/{post_id}");
                 let post = api_get(ctx, &api_url).await?;
                 let mut items = Vec::new();
-                collect_post_files(category, &root, &post, &mut items);
+                if let Some(target_rev) = revision {
+                    let raw_revs = fetch_revisions(ctx, &root, &post).await;
+                    let revs = prepare_revisions(
+                        None,
+                        raw_revs,
+                        RevisionOpts {
+                            enabled: true,
+                            unique: false,
+                            reverse: rev_opts.reverse,
+                        },
+                    );
+                    if let Some(wanted) = target_rev {
+                        let matched = revs
+                            .into_iter()
+                            .find(|r| str_val(r.get("revision_id")) == wanted)
+                            .ok_or_else(|| anyhow!("revision {wanted} not found"))?;
+                        collect_post_files(category, &root, &matched, &mut items);
+                    } else {
+                        for rev in revs {
+                            collect_post_files(category, &root, &rev, &mut items);
+                        }
+                    }
+                } else {
+                    collect_with_revisions(ctx, category, &root, &post, rev_opts, &mut items).await;
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -398,7 +608,7 @@ impl Extractor for KemonoExtractor {
                         break;
                     }
                     for post in arr {
-                        collect_post_files(category, &root, post, &mut items);
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut items).await;
                     }
                     if arr.len() < 50 {
                         break;
@@ -439,7 +649,7 @@ impl Extractor for KemonoExtractor {
                         break;
                     }
                     for post in arr {
-                        collect_post_files(category, &root, post, &mut items);
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut items).await;
                     }
                     if arr.len() < 50 {
                         break;
@@ -649,8 +859,16 @@ mod tests {
     fn matches_kemono_and_coomer_urls() {
         assert!(matches!(
             parse_mode(&Url::parse("https://kemono.cr/patreon/user/12345/post/67890").unwrap()),
-            Some(Mode::Post { category: "kemono", service, user, post_id, .. })
+            Some(Mode::Post { category: "kemono", service, user, post_id, revision: None, .. })
                 if service == "patreon" && user == "12345" && post_id == "67890"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://kemono.cr/patreon/user/12345/post/67890/revisions").unwrap()),
+            Some(Mode::Post { revision: Some(None), .. })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://kemono.cr/patreon/user/12345/post/67890/revision/42").unwrap()),
+            Some(Mode::Post { revision: Some(Some(rid)), .. }) if rid == "42"
         ));
         assert!(matches!(
             parse_mode(&Url::parse("https://coomer.party/onlyfans/user/alice?o=50").unwrap()),
@@ -691,5 +909,44 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, format!("https://kemono.cr/data{path}"));
         assert_eq!(items[1].url, "https://kemono.cr/data/bb/bb/extra.jpg");
+    }
+
+    #[test]
+    fn prepares_unique_and_reversed_revisions() {
+        let base = json!({
+            "id": "10",
+            "service": "patreon",
+            "user": "1",
+            "file": { "path": "/aa/aa/v1.png", "name": "head.png" },
+            "attachments": []
+        });
+        let dup_rev = json!({
+            "revision_id": 100,
+            "id": "10",
+            "service": "patreon",
+            "user": "1",
+            "file": { "path": "/aa/aa/v1.png", "name": "renamed.png" },
+            "attachments": []
+        });
+        let older_rev = json!({
+            "revision_id": 90,
+            "id": "10",
+            "service": "patreon",
+            "user": "1",
+            "file": { "path": "/bb/bb/v0.png", "name": "old.png" },
+            "attachments": []
+        });
+        let revs = prepare_revisions(
+            Some(&base),
+            vec![dup_rev, older_rev],
+            RevisionOpts {
+                enabled: true,
+                unique: true,
+                reverse: true,
+            },
+        );
+        assert_eq!(revs.len(), 2);
+        assert_eq!(str_val(revs[0].get("revision_id")), "90");
+        assert_eq!(str_val(revs[1].get("revision_id")), "0");
     }
 }

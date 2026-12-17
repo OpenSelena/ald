@@ -1,6 +1,8 @@
 use anyhow::{anyhow, Context, Result};
+use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::io::IsTerminal;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,6 +59,7 @@ pub struct RuntimeConfig {
     pub date_format: Option<String>,
     pub init_expr: Option<String>,
     pub keywords_eval: bool,
+    pub keywords_default: Option<String>,
     pub parent_directory: bool,
     pub parent_metadata: Option<String>,
     pub parent_skip: bool,
@@ -81,6 +84,11 @@ pub struct RuntimeConfig {
     pub ytdl_forward_cookies: bool,
     pub ytdl_verify: bool,
     pub ytdl_progress: bool,
+    pub ytdl_cmdline_args: Vec<String>,
+    pub ytdl_config_file: Option<String>,
+    pub ytdl_raw_options: BTreeMap<String, Value>,
+    pub ytdl_deprecations: bool,
+    pub ytdl_logging: bool,
     pub blacklist: Option<String>,
     pub whitelist: Option<String>,
     pub tags_blacklist: Option<String>,
@@ -99,6 +107,11 @@ pub struct RuntimeConfig {
     pub no_part: bool,
     pub mtime: bool,
     pub no_colors: bool,
+    pub output: OutputStyle,
+    pub logfile_append: bool,
+    pub log_actions: Vec<LogActionRule>,
+    pub signals_ignore: Vec<String>,
+    pub signals_actions: BTreeMap<String, Vec<String>>,
     pub no_input: bool,
     pub write_pages: bool,
     pub print_traffic: bool,
@@ -118,6 +131,185 @@ pub enum IpFamily {
     V4,
     V6,
     Custom(IpAddr),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputShorten {
+    None,
+    Chars,
+    Eaw,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutputMode {
+    Auto,
+    Pipe,
+    Terminal,
+    Color,
+    Null,
+    Custom {
+        skip: Option<String>,
+        start: Option<String>,
+        success: Option<String>,
+        progress: Option<String>,
+        progress_total: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct OutputStyle {
+    pub mode: OutputMode,
+    pub skip: bool,
+    pub progress: bool,
+    pub shorten: OutputShorten,
+    pub colors: Option<BTreeMap<String, String>>,
+    pub log_format: Option<String>,
+    pub log_level: Option<String>,
+}
+
+impl Default for OutputStyle {
+    fn default() -> Self {
+        Self {
+            mode: OutputMode::Auto,
+            skip: true,
+            progress: true,
+            shorten: OutputShorten::Chars,
+            colors: Some(default_colors_map()),
+            log_format: None,
+            log_level: None,
+        }
+    }
+}
+
+impl OutputStyle {
+    pub fn effective_is_color(&self) -> bool {
+        if self.colors.is_none() {
+            return false;
+        }
+        match self.mode {
+            OutputMode::Color => true,
+            OutputMode::Auto => std::io::stdout().is_terminal(),
+            _ => false,
+        }
+    }
+
+    pub fn effective_is_term(&self) -> bool {
+        match self.mode {
+            OutputMode::Terminal | OutputMode::Color => true,
+            OutputMode::Auto => std::io::stdout().is_terminal(),
+            _ => false,
+        }
+    }
+
+    pub fn color_wrap(&self, level: &str, text: &str) -> String {
+        let Some(ref map) = self.colors else {
+            return text.to_string();
+        };
+        let key = level.to_ascii_lowercase();
+        let Some(code) = map.get(&key).filter(|c| !c.is_empty()) else {
+            return text.to_string();
+        };
+        format!("\x1b[{code}m{text}\x1b[0m")
+    }
+
+    pub fn shorten_text(&self, text: &str, max_cols: usize) -> String {
+        match self.shorten {
+            OutputShorten::None => text.to_string(),
+            OutputShorten::Chars => shorten_chars(text, max_cols),
+            OutputShorten::Eaw => shorten_eaw(text, max_cols),
+        }
+    }
+
+    pub fn format_saved(&self, dest: &str, bytes_str: Option<&str>) -> Option<String> {
+        let line = match &self.mode {
+            OutputMode::Null => return None,
+            OutputMode::Custom { success, .. } => success
+                .as_deref()
+                .map(|fmt| fmt.replace("{}", dest).replace("{0}", dest))
+                .unwrap_or_else(|| dest.to_string()),
+            OutputMode::Color if self.colors.is_some() => {
+                let s = self.shorten_text(dest, 110);
+                self.color_wrap("success", &s)
+            }
+            OutputMode::Terminal | OutputMode::Color => {
+                self.shorten_text(&format!("✔ {dest}"), 110)
+            }
+            OutputMode::Pipe => match bytes_str {
+                Some(b) => format!("saved {dest} ({b})"),
+                None => dest.to_string(),
+            },
+            OutputMode::Auto => {
+                if self.effective_is_color() {
+                    let s = self.shorten_text(dest, 110);
+                    self.color_wrap("success", &s)
+                } else {
+                    match bytes_str {
+                        Some(b) => format!("saved {dest} ({b})"),
+                        None => dest.to_string(),
+                    }
+                }
+            }
+        };
+        Some(line)
+    }
+
+    pub fn format_skipped(&self, dest: &str, reason: &str) -> Option<String> {
+        if !self.skip {
+            return None;
+        }
+        let line = match &self.mode {
+            OutputMode::Null => return None,
+            OutputMode::Custom { skip, .. } => skip
+                .as_deref()
+                .map(|fmt| fmt.replace("{}", dest).replace("{0}", dest))
+                .unwrap_or_else(|| format!("skipped {dest} ({reason})")),
+            OutputMode::Color if self.colors.is_some() => {
+                let s = self.shorten_text(&format!("{dest} ({reason})"), 110);
+                self.color_wrap("skip", &s)
+            }
+            OutputMode::Terminal | OutputMode::Color => {
+                self.shorten_text(&format!("# {dest} ({reason})"), 110)
+            }
+            OutputMode::Pipe | OutputMode::Auto => {
+                if self.effective_is_color() {
+                    let s = self.shorten_text(&format!("{dest} ({reason})"), 110);
+                    self.color_wrap("skip", &s)
+                } else {
+                    format!("skipped {dest} ({reason})")
+                }
+            }
+        };
+        Some(line)
+    }
+
+    pub fn progress_format(&self) -> Option<&str> {
+        match &self.mode {
+            OutputMode::Custom { progress, .. } => progress.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn format_log(&self, level: &str, msg: &str) -> String {
+        let formatted = match self.log_format.as_deref() {
+            Some(fmt) => fmt
+                .replace("{levelname}", level)
+                .replace("{name}", "ald")
+                .replace("{message}", msg),
+            None => msg.to_string(),
+        };
+        if self.effective_is_color() {
+            self.color_wrap(level, &formatted)
+        } else {
+            formatted
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct LogActionRule {
+    pub level: Option<String>,
+    pub pattern: Option<Regex>,
+    pub specs: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,6 +502,8 @@ impl RuntimeConfig {
             .pointer("/extractor/base/keywords-eval")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let keywords_default =
+            str_at(&file, &["extractor", "base", "keywords-default"]).map(str::to_string);
         let parent_directory = file
             .pointer("/extractor/base/parent-directory")
             .and_then(Value::as_bool)
@@ -385,9 +579,17 @@ impl RuntimeConfig {
             .pointer("/downloader/http/consume-content")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let progress = file
-            .pointer("/downloader/http/progress")
-            .and_then(Value::as_u64);
+        let output = parse_output_style(&file, args.no_colors);
+        let progress = if !output.progress {
+            None
+        } else {
+            match file.pointer("/downloader/http/progress") {
+                Some(Value::Bool(true)) => Some(0),
+                Some(Value::Bool(false)) => None,
+                Some(v) => v.as_u64(),
+                None => None,
+            }
+        };
         let ytdl_module = str_at(&file, &["downloader", "ytdl", "module"])
             .or_else(|| str_at(&file, &["extractor", "ytdl", "module"]))
             .map(str::to_string);
@@ -403,6 +605,27 @@ impl RuntimeConfig {
             .unwrap_or(verify_tls);
         let ytdl_progress = file
             .pointer("/downloader/ytdl/progress")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let ytdl_cmdline_args = parse_cmdline_args(file.pointer("/downloader/ytdl/cmdline-args"));
+        let ytdl_config_file = match file.pointer("/downloader/ytdl/config-file") {
+            Some(Value::Bool(false)) => Some("__IGNORE__".to_string()),
+            Some(Value::String(s)) if !s.trim().is_empty() => {
+                Some(expand_tilde(s.trim()).display().to_string())
+            }
+            _ => None,
+        };
+        let ytdl_raw_options = file
+            .pointer("/downloader/ytdl/raw-options")
+            .and_then(Value::as_object)
+            .map(|obj| obj.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+            .unwrap_or_default();
+        let ytdl_deprecations = file
+            .pointer("/downloader/ytdl/deprecations")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let ytdl_logging = file
+            .pointer("/downloader/ytdl/logging")
             .and_then(Value::as_bool)
             .unwrap_or(true);
         let browser_cookies = match &args.cookies_from_browser {
@@ -497,13 +720,39 @@ impl RuntimeConfig {
                     .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
                     .collect()
             });
-        let sanitizer = PathSanitizer::new(
+        let path_convert = str_at(&file, &["extractor", "base", "path-convert"]);
+        let path_extended = file
+            .pointer("/extractor/base/path-extended")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let mut sanitizer = PathSanitizer::new(
             path_restrict,
             path_replace,
             path_remove,
             path_strip,
             custom_ext_map,
-        );
+        )
+        .with_convert_and_extended(path_convert, path_extended);
+        if let Some(obj) = file
+            .pointer("/extractor/base/path-restrict")
+            .and_then(Value::as_object)
+        {
+            sanitizer = sanitizer.with_restrict_map(parse_restrict_object(obj));
+        }
+
+        let (cfg_logfile, logfile_append) = parse_output_logfile(file.pointer("/output/logfile"));
+        let logfile = args.logfile.clone().or(cfg_logfile);
+        let errorfile = args
+            .errorfile
+            .clone()
+            .or_else(|| parse_output_file_path(file.pointer("/output/errorfile")));
+        let unsupportedfile = args
+            .unsupportedfile
+            .clone()
+            .or_else(|| parse_output_file_path(file.pointer("/output/unsupportedfile")));
+        let log_actions = parse_log_actions(file.pointer("/extractor/base/actions"));
+        let signals_ignore = parse_str_or_array(file.get("signals-ignore"));
+        let signals_actions = parse_signal_actions(file.get("signals-actions"));
 
         let cache_file = args
             .cache_file
@@ -602,6 +851,7 @@ impl RuntimeConfig {
             date_format,
             init_expr,
             keywords_eval,
+            keywords_default,
             parent_directory,
             parent_metadata,
             parent_skip,
@@ -626,6 +876,11 @@ impl RuntimeConfig {
             ytdl_forward_cookies,
             ytdl_verify,
             ytdl_progress,
+            ytdl_cmdline_args,
+            ytdl_config_file,
+            ytdl_raw_options,
+            ytdl_deprecations,
+            ytdl_logging,
             blacklist: args
                 .blacklist
                 .clone()
@@ -658,15 +913,20 @@ impl RuntimeConfig {
             no_part: args.no_part,
             mtime,
             no_colors: args.no_colors,
+            output,
+            logfile_append,
+            log_actions,
+            signals_ignore,
+            signals_actions,
             no_input,
             write_pages,
             print_traffic: args.print_traffic,
             quiet: args.quiet,
             warning: args.warning,
             verbose: args.verbose && !args.quiet && !args.warning,
-            logfile: args.logfile.clone(),
-            errorfile: args.errorfile.clone(),
-            unsupportedfile: args.unsupportedfile.clone(),
+            logfile,
+            errorfile,
+            unsupportedfile,
             cache_file,
             netrc_entries,
             category_map,
@@ -778,6 +1038,30 @@ impl RuntimeConfig {
         parse_u16_list(self.extractor_value(category, "retry-codes"))
     }
 
+    pub fn extractor_keywords_default(&self, category: &str) -> Option<String> {
+        self.extractor_value(category, "keywords-default")
+            .and_then(|v| match v {
+                Value::Null => None,
+                Value::String(s) => Some(s.clone()),
+                other => Some(json_scalar_string(other)),
+            })
+            .or_else(|| self.keywords_default.clone())
+    }
+
+    pub fn extractor_ciphers(&self, category: &str) -> Option<String> {
+        self.extractor_value(category, "ciphers")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
+    pub fn extractor_actions(&self, category: &str) -> Vec<LogActionRule> {
+        let mut out = self.log_actions.clone();
+        let specific = parse_log_actions(self.extractor_value(category, "actions"));
+        out.extend(specific);
+        out
+    }
+
     pub fn extractor_keywords(&self, category: &str) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         for key in ["keywords-global", "keywords"] {
@@ -812,6 +1096,262 @@ fn collect_header_pairs(val: Option<&Value>) -> Vec<(String, String)> {
     };
     obj.iter()
         .map(|(k, v)| (k.clone(), json_scalar_string(v)))
+        .collect()
+}
+
+fn default_colors_map() -> BTreeMap<String, String> {
+    BTreeMap::from([
+        ("debug".into(), "0".into()),
+        ("info".into(), "0".into()),
+        ("warning".into(), "1;33".into()),
+        ("error".into(), "1;31".into()),
+        ("skip".into(), "2".into()),
+        ("success".into(), "1;32".into()),
+    ])
+}
+
+fn east_asian_width(ch: char) -> usize {
+    let cp = ch as u32;
+    if matches!(
+        cp,
+        0x1100..=0x115F
+            | 0x2E80..=0x303E
+            | 0x3041..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA000..=0xA4CF
+            | 0xAC00..=0xD7AF
+            | 0xF900..=0xFAFF
+            | 0xFE10..=0xFE6F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1F300..=0x1FAFF
+            | 0x20000..=0x2FFFD
+            | 0x30000..=0x3FFFD
+    ) {
+        2
+    } else {
+        1
+    }
+}
+
+fn shorten_chars(txt: &str, limit: usize) -> String {
+    let chars: Vec<char> = txt.chars().collect();
+    if chars.len() <= limit || limit < 3 {
+        return txt.to_string();
+    }
+    let avail = limit - 1;
+    let left = avail / 2;
+    let right = avail.div_ceil(2);
+    let prefix: String = chars[..left].iter().collect();
+    let suffix: String = chars[chars.len() - right..].iter().collect();
+    format!("{prefix}…{suffix}")
+}
+
+fn shorten_eaw(txt: &str, limit: usize) -> String {
+    let chars: Vec<char> = txt.chars().collect();
+    let widths: Vec<usize> = chars.iter().copied().map(east_asian_width).collect();
+    let total: usize = widths.iter().sum();
+    if total <= limit || limit < 3 {
+        return txt.to_string();
+    }
+    if total == chars.len() {
+        return shorten_chars(txt, limit);
+    }
+    let avail = limit - 1;
+    let mut left = 0usize;
+    let mut lw = (avail / 2) as isize;
+    while left < chars.len() {
+        lw -= widths[left] as isize;
+        if lw < 0 {
+            break;
+        }
+        left += 1;
+    }
+    let used_left = (avail / 2) as isize - (lw + widths.get(left).copied().unwrap_or(0) as isize);
+    let mut rw = avail as isize - used_left.max(0);
+    let mut right = chars.len();
+    while right > left {
+        rw -= widths[right - 1] as isize;
+        if rw < 0 {
+            break;
+        }
+        right -= 1;
+    }
+    let prefix: String = chars[..left].iter().collect();
+    let suffix: String = chars[right..].iter().collect();
+    format!("{prefix}…{suffix}")
+}
+
+fn parse_output_style(file: &Value, cli_no_colors: bool) -> OutputStyle {
+    let out = file.get("output");
+    let mode = match out.and_then(|o| o.get("mode")) {
+        Some(Value::Bool(false)) => OutputMode::Null,
+        Some(Value::Object(obj)) => OutputMode::Custom {
+            skip: obj.get("skip").and_then(Value::as_str).map(str::to_string),
+            start: obj.get("start").and_then(Value::as_str).map(str::to_string),
+            success: obj.get("success").and_then(Value::as_str).map(str::to_string),
+            progress: obj.get("progress").and_then(Value::as_str).map(str::to_string),
+            progress_total: obj.get("progress-total").and_then(Value::as_str).map(str::to_string),
+        },
+        Some(Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+            "pipe" | "default" => OutputMode::Pipe,
+            "term" | "terminal" => OutputMode::Terminal,
+            "color" => OutputMode::Color,
+            "null" => OutputMode::Null,
+            _ => OutputMode::Auto,
+        },
+        _ => OutputMode::Auto,
+    };
+    let skip = out
+        .and_then(|o| o.get("skip"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let progress = out
+        .and_then(|o| o.get("progress"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let shorten = match out.and_then(|o| o.get("shorten")) {
+        Some(Value::Bool(false)) => OutputShorten::None,
+        Some(Value::String(s)) if s.eq_ignore_ascii_case("eaw") => OutputShorten::Eaw,
+        _ => OutputShorten::Chars,
+    };
+    let colors = if cli_no_colors || matches!(out.and_then(|o| o.get("colors")), Some(Value::Bool(false))) {
+        None
+    } else if let Some(obj) = out.and_then(|o| o.get("colors")).and_then(Value::as_object) {
+        let mut map = default_colors_map();
+        for (k, v) in obj {
+            map.insert(k.to_ascii_lowercase(), json_scalar_string(v));
+        }
+        Some(map)
+    } else {
+        Some(default_colors_map())
+    };
+    let (log_format, log_level) = match out.and_then(|o| o.get("log")) {
+        Some(Value::String(s)) => (Some(s.clone()), None),
+        Some(Value::Object(obj)) => (
+            obj.get("format").and_then(Value::as_str).map(str::to_string),
+            obj.get("level").and_then(Value::as_str).map(str::to_string),
+        ),
+        _ => (None, None),
+    };
+    OutputStyle {
+        mode,
+        skip,
+        progress,
+        shorten,
+        colors,
+        log_format,
+        log_level,
+    }
+}
+
+fn parse_output_file_path(val: Option<&Value>) -> Option<PathBuf> {
+    match val {
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(expand_tilde(s.trim())),
+        Some(Value::Object(obj)) => obj
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| expand_tilde(s.trim())),
+        _ => None,
+    }
+}
+
+fn parse_output_logfile(val: Option<&Value>) -> (Option<PathBuf>, bool) {
+    let path = parse_output_file_path(val);
+    let append = match val {
+        Some(Value::Object(obj)) => obj.get("mode").and_then(Value::as_str) != Some("w"),
+        _ => false,
+    };
+    (path, append)
+}
+
+fn parse_restrict_object(obj: &serde_json::Map<String, Value>) -> BTreeMap<char, String> {
+    let mut map = BTreeMap::new();
+    for (k, v) in obj {
+        let repl = json_scalar_string(v);
+        let chars: Vec<char> = k.chars().collect();
+        if chars.len() == 3 && chars[1] == '-' {
+            let start = chars[0] as u32;
+            let end = chars[2] as u32;
+            if start <= end {
+                for cp in start..=end {
+                    if let Some(c) = char::from_u32(cp) {
+                        map.insert(c, repl.clone());
+                    }
+                }
+                continue;
+            }
+        }
+        for c in chars {
+            map.insert(c, repl.clone());
+        }
+    }
+    map
+}
+
+fn parse_cmdline_args(val: Option<&Value>) -> Vec<String> {
+    match val {
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(Value::String(s)) => s.split_whitespace().map(str::to_string).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn parse_action_spec_list(val: &Value) -> Vec<String> {
+    match val {
+        Value::String(s) => vec![s.clone()],
+        Value::Array(arr) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn parse_log_actions(val: Option<&Value>) -> Vec<LogActionRule> {
+    let Some(obj) = val.and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut rules = Vec::new();
+    for (event, spec) in obj {
+        let (raw_lvl, raw_pat) = event.split_once(':').unwrap_or((event.as_str(), ""));
+        let lvl = raw_lvl.trim();
+        let level = if lvl.is_empty() || lvl == "*" {
+            None
+        } else {
+            Some(lvl.to_ascii_lowercase())
+        };
+        let pattern = if raw_pat.is_empty() {
+            None
+        } else {
+            Regex::new(raw_pat).ok()
+        };
+        let specs = parse_action_spec_list(spec);
+        if !specs.is_empty() {
+            rules.push(LogActionRule {
+                level,
+                pattern,
+                specs,
+            });
+        }
+    }
+    rules
+}
+
+fn parse_signal_actions(val: Option<&Value>) -> BTreeMap<String, Vec<String>> {
+    let Some(obj) = val.and_then(Value::as_object) else {
+        return BTreeMap::new();
+    };
+    obj.iter()
+        .filter_map(|(sig, spec)| {
+            let specs = parse_action_spec_list(spec);
+            (!specs.is_empty()).then(|| (sig.trim().to_ascii_uppercase(), specs))
+        })
         .collect()
 }
 
@@ -1471,5 +2011,42 @@ mod tests {
             parse_u16_list(advanced.pointer("/downloader/http/retry-codes")),
             vec![429, 503]
         );
+
+        let extra_cli = Cli::parse_from(["ald", "--ignore-config", "--no-colors"]);
+        let mut extra_cfg = RuntimeConfig::from_cli(&extra_cli).unwrap();
+        extra_cfg.file = serde_json::json!({
+            "extractor": {
+                "base": {
+                    "keywords-default": "Unknown",
+                    "path-convert": "l",
+                    "path-extended": false,
+                    "actions": { "warning:rate": ["status |= 4", "print limited"] }
+                }
+            },
+            "output": {
+                "mode": "color",
+                "shorten": "eaw",
+                "skip": false,
+                "log": { "format": "[{levelname}] {message}" }
+            },
+            "downloader": {
+                "ytdl": {
+                    "cmdline-args": ["--no-mtime", "--retries", "2"],
+                    "raw-options": { "format": "best" }
+                }
+            }
+        });
+        assert_eq!(
+            extra_cfg.extractor_keywords_default("pixiv").as_deref(),
+            Some("Unknown")
+        );
+        let style = parse_output_style(&extra_cfg.file, false);
+        assert_eq!(style.mode, OutputMode::Color);
+        assert!(!style.skip);
+        assert_eq!(style.shorten, OutputShorten::Eaw);
+        assert_eq!(style.color_wrap("skip", "abc"), "\x1b[2mabc\x1b[0m");
+        assert_eq!(shorten_eaw("日本語テストABC", 7), "日本…BC");
+        assert_eq!(extra_cfg.extractor_actions("pixiv").len(), 1);
+    }
     }
 }

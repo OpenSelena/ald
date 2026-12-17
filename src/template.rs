@@ -10,27 +10,46 @@ use crate::filter::eval_expr;
 /// Render a gallery-dl-compatible format string (standard, `\fE` expression,
 /// `\fF` f-string, `\fJ` Jinja-style, or `\fT`/`\fTF`/`\fTJ` template files).
 ///
-/// Missing fields render as an empty string.
+/// Missing fields render as an empty string unless `default` is supplied.
 pub fn render(template: &str, fields: &BTreeMap<String, String>) -> String {
-    if let Some(after_ff) = template.strip_prefix('\x0c') {
-        return render_prefixed(after_ff, fields);
-    }
-    render_string(template, fields)
+    render_with_default(template, fields, None)
 }
 
-fn render_prefixed(rest: &str, fields: &BTreeMap<String, String>) -> String {
+/// Render a format string with an optional fallback value (`keywords-default`)
+/// for missing template keys.
+pub fn render_with_default(
+    template: &str,
+    fields: &BTreeMap<String, String>,
+    default: Option<&str>,
+) -> String {
+    if let Some(after_ff) = template.strip_prefix('\x0c') {
+        return render_prefixed(after_ff, fields, default);
+    }
+    render_string(template, fields, default)
+}
+
+/// Apply one or more gallery-dl conversion characters sequentially (`path-convert`).
+pub fn apply_conversions(conv_chars: &str, value: &str) -> String {
+    let mut val = FmtVal::Str(value.to_string());
+    for conv in conv_chars.chars() {
+        val = apply_conversion(val, conv);
+    }
+    val.into_string()
+}
+
+fn render_prefixed(rest: &str, fields: &BTreeMap<String, String>, default: Option<&str>) -> String {
     let split_idx = rest
         .find(|c: char| c.is_whitespace())
         .unwrap_or(rest.len());
     let kind = &rest[..split_idx];
     let body = rest[split_idx..].trim_start_matches([' ', '\t']);
     match kind {
-        "S" | "" => render_string(body, fields),
+        "S" | "" => render_string(body, fields, default),
         "E" => eval_template_expr(body, fields).into_string(),
         "F" => render_fstring(body, fields),
         "J" => render_jinja(body, fields),
         "T" => read_template_file(body)
-            .map(|src| render_string(&src, fields))
+            .map(|src| render_string(&src, fields, default))
             .unwrap_or_default(),
         "TF" | "FT" => read_template_file(body)
             .map(|src| render_fstring(&src, fields))
@@ -38,7 +57,7 @@ fn render_prefixed(rest: &str, fields: &BTreeMap<String, String>) -> String {
         "TJ" | "JT" => read_template_file(body)
             .map(|src| render_jinja(&src, fields))
             .unwrap_or_default(),
-        _ => render_string(rest, fields),
+        _ => render_string(rest, fields, default),
     }
 }
 
@@ -54,7 +73,7 @@ fn read_template_file(raw_path: &str) -> Option<String> {
     std::fs::read_to_string(expanded).ok()
 }
 
-fn render_string(template: &str, fields: &BTreeMap<String, String>) -> String {
+fn render_string(template: &str, fields: &BTreeMap<String, String>, default: Option<&str>) -> String {
     let mut out = String::with_capacity(template.len());
     let chars: Vec<char> = template.chars().collect();
     let mut i = 0;
@@ -73,7 +92,7 @@ fn render_string(template: &str, fields: &BTreeMap<String, String>) -> String {
                 };
                 let end = i + 1 + rel_end;
                 let expr: String = chars[i + 1..end].iter().collect();
-                out.push_str(&render_field(&expr, fields));
+                out.push_str(&render_field(&expr, fields, default));
                 i = end + 1;
             }
             '}' => {
@@ -264,9 +283,9 @@ fn split_outside_quotes_and_brackets(s: &str, delim: char) -> Vec<&str> {
     parts
 }
 
-fn render_field(expr: &str, fields: &BTreeMap<String, String>) -> String {
+fn render_field(expr: &str, fields: &BTreeMap<String, String>, default: Option<&str>) -> String {
     let parsed = parse_expr(expr);
-    let mut val = resolve_chain(parsed.chain, fields);
+    let mut val = resolve_chain(parsed.chain, fields, default);
     for conv in parsed.conversions {
         val = apply_conversion(val, conv);
     }
@@ -276,17 +295,22 @@ fn render_field(expr: &str, fields: &BTreeMap<String, String>) -> String {
     val.into_string()
 }
 
-fn resolve_chain(chain: &str, fields: &BTreeMap<String, String>) -> FmtVal {
+fn resolve_chain(chain: &str, fields: &BTreeMap<String, String>, default: Option<&str>) -> FmtVal {
     let candidates = split_outside_quotes_and_brackets(chain, '|');
     let count = candidates.len();
+    let mut last_empty: Option<FmtVal> = None;
     for (idx, raw) in candidates.into_iter().enumerate() {
-        if let Some(val) = resolve_single_field(raw.trim(), fields)
-            .filter(|v| v.is_truthy() || idx + 1 == count)
-        {
-            return val;
+        if let Some(val) = resolve_single_field(raw.trim(), fields) {
+            if val.is_truthy() || idx + 1 == count {
+                return val;
+            }
+            last_empty = Some(val);
         }
     }
-    FmtVal::Str(String::new())
+    if let Some(val) = last_empty {
+        return val;
+    }
+    FmtVal::Str(default.unwrap_or("").to_string())
 }
 
 enum Step<'a> {
@@ -1556,5 +1580,10 @@ mod tests {
     #[test]
     fn missing_fields_are_empty_and_braces_escape() {
         assert_eq!(render("{{x}}-{nope}-}}", &fields()), "{x}--}");
+        assert_eq!(
+            render_with_default("{missing}-{name}", &fields(), Some("None")),
+            "None-Hello WORLD"
+        );
+        assert_eq!(apply_conversions("lg", "Hello World!"), "hello-world");
     }
 }

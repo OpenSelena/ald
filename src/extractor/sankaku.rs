@@ -20,6 +20,7 @@ enum Mode {
     Search { tags: String },
     Post { id: String },
     Pool { id: String },
+    Books { tags: String },
 }
 
 pub struct SankakuExtractor;
@@ -84,7 +85,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["pools", id] | ["pool", "show", id] | ["books", id] => {
             Some(Mode::Pool { id: (*id).to_string() })
         }
-        ["books"] => tags_param().map(|tags| Mode::Search { tags }),
+        ["books"] => tags_param().map(|tags| Mode::Books { tags }),
         _ => None,
     }
 }
@@ -219,6 +220,37 @@ fn parse_post(
     })
 }
 
+fn extract_books_queue(data: &Value, root: &str) -> (Vec<String>, Option<String>) {
+    let mut urls = Vec::new();
+    let arr = match data {
+        Value::Array(list) => list.as_slice(),
+        Value::Object(map) => map
+            .get("data")
+            .and_then(Value::as_array)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[]),
+        _ => &[],
+    };
+    for pool in arr {
+        if let Some(id) = pool.get("id").and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        }) {
+            if !id.is_empty() {
+                urls.push(format!("{root}/books/{id}"));
+            }
+        }
+    }
+    let next = data
+        .get("meta")
+        .and_then(|m| m.get("next"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    (urls, next)
+}
+
 #[async_trait]
 impl Extractor for SankakuExtractor {
     fn name(&self) -> &'static str {
@@ -240,6 +272,7 @@ impl Extractor for SankakuExtractor {
         let headers = header_refs(&owned_headers);
         let header_slice: &[(&str, &str)] = &headers;
         let mut items = Vec::new();
+        let mut queue = Vec::new();
 
         match mode {
             Mode::Post { id } => {
@@ -339,8 +372,38 @@ impl Extractor for SankakuExtractor {
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
+            Mode::Books { tags } => {
+                let mut next_cursor: Option<String> = None;
+                for _ in 0..10_000 {
+                    let query = {
+                        let mut ser = Serializer::new(String::new());
+                        ser.append_pair("lang", "en")
+                            .append_pair("tags", &tags)
+                            .append_pair("pool_type", "0")
+                            .append_pair("limit", "100");
+                        if let Some(ref next) = next_cursor {
+                            ser.append_pair("next", next);
+                        }
+                        ser.finish()
+                    };
+                    let data = ctx
+                        .client
+                        .get_json(&format!("{API_ROOT}/v2/pools/keyset?{query}"), header_slice)
+                        .await?;
+                    let (urls, next) = extract_books_queue(&data, inst.root);
+                    if urls.is_empty() {
+                        break;
+                    }
+                    queue.extend(urls);
+                    let Some(cursor) = next else {
+                        break;
+                    };
+                    next_cursor = Some(cursor);
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
         }
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(Extraction { items, queue })
     }
 
     fn directory_format(&self) -> &'static str {
@@ -546,6 +609,22 @@ mod tests {
             parse_mode(&Url::parse("https://chan.sankakucomplex.com/pools/42").unwrap()),
             Some(Mode::Pool { .. })
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://sankaku.app/books?tags=wolf").unwrap()),
+            Some(Mode::Books { tags }) if tags == "wolf"
+        ));
+        let (book_urls, next) = extract_books_queue(
+            &json!({
+                "data": [{"id": "b1"}, {"id": 42}],
+                "meta": {"next": "cur2"}
+            }),
+            "https://sankaku.app",
+        );
+        assert_eq!(
+            book_urls,
+            vec!["https://sankaku.app/books/b1", "https://sankaku.app/books/42"]
+        );
+        assert_eq!(next.as_deref(), Some("cur2"));
         assert!(parse_mode(&Url::parse("https://example.org/posts?tags=x").unwrap()).is_none());
         assert!(parse_news_mode(&Url::parse("https://news.sankakucomplex.com/2026/01/02/demo-article/").unwrap()).is_some());
         assert!(parse_news_mode(&Url::parse("https://news.sankakucomplex.com/tag/anime/").unwrap()).is_some());

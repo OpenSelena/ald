@@ -22,6 +22,19 @@ pub struct OpArchiveConfig {
     pub pragmas: Vec<String>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct ActionControl {
+    pub status: i32,
+    pub stop_file: bool,
+    pub stop_post: bool,
+    pub stop_child: bool,
+    pub stop_download: bool,
+    pub skip_item: bool,
+    pub terminate: bool,
+    pub restart: bool,
+    pub log_level_override: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct PostOpSpec {
     pub op: PostOp,
@@ -690,7 +703,11 @@ fn parse_spec(entry: &Value, shared: &BTreeMap<String, Value>) -> Option<PostOpS
         }
         "actions" => {
             default_event = PostEvent::Prepare;
-            let specs = match entry.get("mode").or_else(|| entry.get("action")) {
+            let specs = match entry
+                .get("mode")
+                .or_else(|| entry.get("action"))
+                .or_else(|| entry.get("commands"))
+            {
                 Some(Value::String(s)) => vec![s.clone()],
                 Some(Value::Array(arr)) => arr
                     .iter()
@@ -1359,12 +1376,59 @@ fn expand_user_path(raw: &str) -> String {
     raw.to_string()
 }
 
+pub fn execute_action_specs(
+    specs: &[String],
+    fields: &mut BTreeMap<String, String>,
+    no_input: bool,
+) -> Result<ActionControl> {
+    let mut control = ActionControl::default();
+    run_action_specs_with_control(specs, fields, &mut control, no_input)?;
+    Ok(control)
+}
+
 fn run_action_specs(specs: &[String], fields: &mut BTreeMap<String, String>) -> Result<()> {
+    let mut control = ActionControl::default();
+    run_action_specs_with_control(specs, fields, &mut control, false)?;
+    if control.terminate {
+        anyhow::bail!("terminated by action");
+    }
+    Ok(())
+}
+
+fn apply_status_op(current: i32, expr: &str) -> Option<i32> {
+    let trimmed = expr.trim();
+    let (op, rest) = if let Some(r) = trimmed.strip_prefix("&=").or_else(|| trimmed.strip_prefix('&')) {
+        ('&', r)
+    } else if let Some(r) = trimmed.strip_prefix("|=").or_else(|| trimmed.strip_prefix('|')) {
+        ('|', r)
+    } else if let Some(r) = trimmed.strip_prefix("^=").or_else(|| trimmed.strip_prefix('^')) {
+        ('^', r)
+    } else if let Some(r) = trimmed.strip_prefix('=') {
+        ('=', r)
+    } else {
+        ('=', trimmed)
+    };
+    let val = rest.trim().parse::<i32>().ok()?;
+    Some(match op {
+        '&' => current & val,
+        '|' => current | val,
+        '^' => current ^ val,
+        _ => val,
+    })
+}
+
+fn run_action_specs_with_control(
+    specs: &[String],
+    fields: &mut BTreeMap<String, String>,
+    control: &mut ActionControl,
+    no_input: bool,
+) -> Result<()> {
     for action in specs {
-        let (kind, rest) = action
+        let trimmed = action.trim();
+        let (kind, rest) = trimmed
             .split_once(' ')
             .map(|(a, b)| (a.trim(), b.trim()))
-            .unwrap_or((action.trim(), ""));
+            .unwrap_or((trimmed, ""));
         match kind {
             "print" => println!("{}", template::render(rest, fields)),
             "set" => {
@@ -1373,12 +1437,108 @@ fn run_action_specs(specs: &[String], fields: &mut BTreeMap<String, String>) -> 
                     fields.insert(k.trim().to_string(), val);
                 }
             }
+            "keyword" => {
+                let (k, raw_v) = rest.split_once(' ').unwrap_or((rest, ""));
+                let key = k.trim();
+                if !key.is_empty() {
+                    let val_trimmed = raw_v.trim();
+                    let val = serde_json::from_str::<Value>(val_trimmed)
+                        .ok()
+                        .map(|v| match v {
+                            Value::Null => String::new(),
+                            Value::Bool(b) => b.to_string(),
+                            Value::Number(n) => n.to_string(),
+                            Value::String(s) => s,
+                            other => other.to_string(),
+                        })
+                        .unwrap_or_else(|| template::render(val_trimmed, fields));
+                    fields.insert(key.to_string(), val);
+                }
+            }
             "wait" => {
-                if let Ok(secs) = rest.parse::<f64>() {
+                if rest.is_empty() {
+                    if !no_input {
+                        eprint!("Press Enter to continue");
+                        let mut buf = String::new();
+                        let _ = std::io::stdin().read_line(&mut buf);
+                    }
+                } else if let Ok(secs) = rest.parse::<f64>() {
                     if secs > 0.0 {
                         std::thread::sleep(std::time::Duration::from_secs_f64(secs));
                     }
                 }
+            }
+            "exec" => {
+                if !rest.is_empty() {
+                    let rendered = template::render(rest, fields);
+                    let status = Command::new("sh").arg("-c").arg(&rendered).status()?;
+                    if !status.success() {
+                        anyhow::bail!("action exec failed with {status}");
+                    }
+                }
+            }
+            "status" => {
+                if let Some(next) = apply_status_op(control.status, rest) {
+                    control.status = next;
+                }
+            }
+            "level" => {
+                let lvl = rest.trim_start_matches([' ', '~', '=']).trim();
+                if !lvl.is_empty() {
+                    control.log_level_override = Some(lvl.to_ascii_lowercase());
+                }
+            }
+            "flag" => {
+                let (flag_raw, val_raw) = rest
+                    .split_once('=')
+                    .or_else(|| rest.split_once(' '))
+                    .unwrap_or((rest, "stop"));
+                let is_skip = val_raw.trim().eq_ignore_ascii_case("skip")
+                    || val_raw.trim().eq_ignore_ascii_case("false");
+                match flag_raw.trim().to_ascii_lowercase().as_str() {
+                    "file" => {
+                        if is_skip {
+                            control.skip_item = true;
+                        } else {
+                            control.stop_file = true;
+                        }
+                    }
+                    "post" => {
+                        if is_skip {
+                            control.skip_item = true;
+                        } else {
+                            control.stop_post = true;
+                        }
+                    }
+                    "child" => control.stop_child = true,
+                    "download" => {
+                        if is_skip {
+                            control.skip_item = true;
+                        } else {
+                            control.stop_download = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "terminate" => {
+                control.terminate = true;
+                if !rest.is_empty() {
+                    eprintln!("{rest}");
+                }
+            }
+            "restart" => {
+                control.restart = true;
+            }
+            "raise" => {
+                anyhow::bail!("{}", if rest.is_empty() { "raised by action" } else { rest });
+            }
+            "exit" => {
+                let code = rest.trim().parse::<i32>().unwrap_or(0);
+                if code == 0 && !rest.trim().is_empty() && rest.trim().parse::<i32>().is_err() {
+                    eprintln!("{rest}");
+                }
+                std::process::exit(code);
             }
             "error" | "abort" => {
                 anyhow::bail!("{}", if rest.is_empty() { "aborted by action" } else { rest });
@@ -2783,6 +2943,25 @@ mod tests {
         assert!(i2_args.windows(2).any(|w| w == ["-f", "image2"]));
         assert!(i2_args.windows(2).any(|w| w == ["-ts_from_file", "2"]));
         assert!(i2_args.windows(2).any(|w| w == ["-pattern_type", "sequence"]));
+
+        let mut act_fields = BTreeMap::new();
+        let ctrl = execute_action_specs(
+            &[
+                "keyword tag \"anime\"".into(),
+                "status |= 4".into(),
+                "level warning".into(),
+                "flag file=skip".into(),
+                "restart".into(),
+            ],
+            &mut act_fields,
+            true,
+        )
+        .unwrap();
+        assert_eq!(act_fields.get("tag").map(String::as_str), Some("anime"));
+        assert_eq!(ctrl.status, 4);
+        assert_eq!(ctrl.log_level_override.as_deref(), Some("warning"));
+        assert!(ctrl.skip_item);
+        assert!(ctrl.restart);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

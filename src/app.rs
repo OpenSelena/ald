@@ -11,7 +11,9 @@ use url::Url;
 use crate::archive::Archive;
 use crate::cache::Cache;
 use crate::cli::Cli;
-use crate::config::{config_create, config_open, config_status, RuntimeConfig};
+use crate::config::{
+    config_create, config_open, config_status, LogActionRule, RuntimeConfig,
+};
 use crate::downloader::{download_one, DownloadOptions, Outcome, Task, TaskHttpConfig};
 use crate::extractor::{self, Ctx};
 use crate::filter::{
@@ -20,7 +22,7 @@ use crate::filter::{
 };
 use crate::http::{sleep_range_ms, Client, HttpOptions};
 use crate::postprocess::{
-    self, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
+    self, ActionControl, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
 };
 use crate::template;
 use crate::update::{parse_update_mode, run_update};
@@ -95,6 +97,134 @@ struct QueueEntry {
     parent_dir: Option<PathBuf>,
 }
 
+fn init_logfile(config: &RuntimeConfig) {
+    if config.logfile_append {
+        return;
+    }
+    if let Some(ref p) = config.logfile {
+        if let Some(parent) = p.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        let _ = std::fs::write(p, b"");
+    }
+}
+
+fn emit_log(
+    config: &RuntimeConfig,
+    rules: &[LogActionRule],
+    action_status: &mut i32,
+    level: &str,
+    msg: &str,
+) -> ActionControl {
+    let mut ctrl = ActionControl::default();
+    let mut dummy_fields = BTreeMap::new();
+    for rule in rules {
+        let lvl_ok = rule
+            .level
+            .as_deref()
+            .is_none_or(|l| l.eq_ignore_ascii_case(level));
+        let pat_ok = rule
+            .pattern
+            .as_ref()
+            .is_none_or(|re| re.is_match(msg));
+        if lvl_ok && pat_ok {
+            if let Ok(next) = postprocess::execute_action_specs(
+                &rule.specs,
+                &mut dummy_fields,
+                config.no_input,
+            ) {
+                if next.status != 0 {
+                    *action_status |= next.status;
+                    ctrl.status = next.status;
+                }
+                if next.log_level_override.is_some() {
+                    ctrl.log_level_override = next.log_level_override;
+                }
+                ctrl.terminate |= next.terminate;
+                ctrl.restart |= next.restart;
+            }
+        }
+    }
+    let effective_lvl = ctrl.log_level_override.as_deref().unwrap_or(level);
+    let min_allowed = config
+        .output
+        .log_level
+        .as_deref()
+        .map(|s| s.to_ascii_lowercase());
+    let suppressed_by_cfg = matches!(min_allowed.as_deref(), Some("error"))
+        && !effective_lvl.eq_ignore_ascii_case("error")
+        || matches!(min_allowed.as_deref(), Some("warning"))
+            && matches!(effective_lvl, "debug" | "info");
+    if !suppressed_by_cfg {
+        let line = config.output.format_log(effective_lvl, msg);
+        eprintln!("{line}");
+        append_line(config.logfile.as_ref(), msg);
+    }
+    ctrl
+}
+
+fn install_signal_handlers(config: &RuntimeConfig) {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let to_kind = |name: &str| match name.trim().to_ascii_uppercase().as_str() {
+            "SIGINT" | "INT" => Some(SignalKind::interrupt()),
+            "SIGTERM" | "TERM" => Some(SignalKind::terminate()),
+            "SIGHUP" | "HUP" => Some(SignalKind::hangup()),
+            "SIGUSR1" | "USR1" => Some(SignalKind::user_defined1()),
+            "SIGUSR2" | "USR2" => Some(SignalKind::user_defined2()),
+            _ => None,
+        };
+        for sig_name in &config.signals_ignore {
+            if let Some(kind) = to_kind(sig_name) {
+                if let Ok(mut rx) = signal(kind) {
+                    tokio::spawn(async move {
+                        while rx.recv().await.is_some() {}
+                    });
+                }
+            } else if config.verbose {
+                eprintln!("warning: signal '{sig_name}' is not supported");
+            }
+        }
+        for (sig_name, specs) in &config.signals_actions {
+            if let Some(kind) = to_kind(sig_name) {
+                let specs_owned = specs.clone();
+                let no_input = config.no_input;
+                if let Ok(mut rx) = signal(kind) {
+                    tokio::spawn(async move {
+                        while rx.recv().await.is_some() {
+                            let mut fields = BTreeMap::new();
+                            let _ =
+                                postprocess::execute_action_specs(&specs_owned, &mut fields, no_input);
+                        }
+                    });
+                }
+            } else if config.verbose {
+                eprintln!("warning: signal '{sig_name}' is not supported");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if config.signals_ignore.iter().any(|s| s.eq_ignore_ascii_case("SIGINT")) {
+            tokio::spawn(async move {
+                let _ = tokio::signal::ctrl_c().await;
+            });
+        } else if let Some(specs) = config.signals_actions.get("SIGINT").cloned() {
+            let no_input = config.no_input;
+            tokio::spawn(async move {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    let mut fields = BTreeMap::new();
+                    let _ = postprocess::execute_action_specs(&specs, &mut fields, no_input);
+                }
+            });
+        }
+    }
+}
+
+#[cfg(test)]
 fn build_dest_path_in_base(
     config: &RuntimeConfig,
     base_dir: &Path,
@@ -102,16 +232,49 @@ fn build_dest_path_in_base(
     file_fmt: &str,
     raw_fields: &BTreeMap<String, String>,
 ) -> PathBuf {
+    build_dest_path_with_default(config, base_dir, dir_fmt, file_fmt, raw_fields, None)
+}
+
+fn build_dest_path_for(
+    config: &RuntimeConfig,
+    category: &str,
+    base_dir: &Path,
+    dir_fmt: &str,
+    file_fmt: &str,
+    raw_fields: &BTreeMap<String, String>,
+) -> PathBuf {
+    let kw_default = config.extractor_keywords_default(category);
+    build_dest_path_with_default(
+        config,
+        base_dir,
+        dir_fmt,
+        file_fmt,
+        raw_fields,
+        kw_default.as_deref(),
+    )
+}
+
+fn build_dest_path_with_default(
+    config: &RuntimeConfig,
+    base_dir: &Path,
+    dir_fmt: &str,
+    file_fmt: &str,
+    raw_fields: &BTreeMap<String, String>,
+    kw_default: Option<&str>,
+) -> PathBuf {
     let safe_fields = config.sanitizer.sanitize_fields(raw_fields);
+    let safe_default = kw_default.map(|d| config.sanitizer.clean_segment(d));
     let mut dest_dir = base_dir.to_path_buf();
-    for seg in template::render(dir_fmt, &safe_fields)
+    for seg in template::render_with_default(dir_fmt, &safe_fields, safe_default.as_deref())
         .split(['/', '\\'])
         .map(|s| config.sanitizer.clean_segment(s))
         .filter(|s| !s.is_empty() && s != "." && s != "..")
     {
         dest_dir.push(seg);
     }
-    let rendered_name = template::render(file_fmt, &safe_fields);
+    dest_dir = config.sanitizer.finalize_dir(&dest_dir);
+    let rendered_name =
+        template::render_with_default(file_fmt, &safe_fields, safe_default.as_deref());
     let cleaned_name = config.sanitizer.clean_segment(&rendered_name);
     let filename = if cleaned_name.is_empty() {
         "file.bin".to_string()
@@ -383,6 +546,11 @@ pub async fn run(args: Cli) -> Result<()> {
             print_to_file_and_download: &args.print_to_file_and_download,
         },
     );
+    let mut action_status: i32 = 0;
+    let mut warned_ciphers: HashSet<String> = HashSet::new();
+    init_logfile(&config);
+    install_signal_handlers(&config);
+
     if config.verbose {
         let msg = format!(
             "ald {}: {} extractor(s) registered, {} postprocessor(s)",
@@ -390,8 +558,7 @@ pub async fn run(args: Cli) -> Result<()> {
             extractor::list().len(),
             post_ops.len()
         );
-        eprintln!("{msg}");
-        append_line(config.logfile.as_ref(), &msg);
+        emit_log(&config, &config.log_actions, &mut action_status, "debug", &msg);
     }
 
     let http_opts = HttpOptions {
@@ -513,7 +680,8 @@ pub async fn run(args: Cli) -> Result<()> {
         let Some(extractor) = extractor::find(&url) else {
             append_line(config.unsupportedfile.as_ref(), &raw);
             if config.unsupportedfile.is_some() {
-                eprintln!("warning: no extractor for URL: {raw}");
+                let msg = format!("warning: no extractor for URL: {raw}");
+                emit_log(&config, &config.log_actions, &mut action_status, "warning", &msg);
                 continue;
             }
             return Err(anyhow!("no extractor for URL: {raw}"));
@@ -551,10 +719,25 @@ pub async fn run(args: Cli) -> Result<()> {
         let archive_fmt = config.extractor_archive_format(category, extractor.archive_format());
         let archive_prefix = config.extractor_archive_prefix(category);
         let archive_table = config.extractor_archive_table(category);
+        let entry_actions = config.extractor_actions(category);
+        if config.verbose
+            && config.extractor_ciphers(category).is_some()
+            && warned_ciphers.insert(category.to_string())
+        {
+            emit_log(
+                &config,
+                &entry_actions,
+                &mut action_status,
+                "warning",
+                &format!("[{category}] custom OpenSSL 'ciphers' strings are managed automatically by rustls"),
+            );
+        }
         if config.verbose {
             let msg = format!("[{category}] extracting {url}");
-            eprintln!("{msg}");
-            append_line(config.logfile.as_ref(), &msg);
+            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "debug", &msg);
+            if ctrl.terminate {
+                break;
+            }
         }
 
         let isolated_client = if entry.parent_category.is_some()
@@ -592,8 +775,10 @@ pub async fn run(args: Cli) -> Result<()> {
                 extraction.items.len(),
                 extraction.queue.len()
             );
-            eprintln!("{msg}");
-            append_line(config.logfile.as_ref(), &msg);
+            let ctrl = emit_log(&config, &entry_actions, &mut action_status, "info", &msg);
+            if ctrl.terminate {
+                break;
+            }
         }
 
         let parent_base = entry.parent_dir.as_deref().unwrap_or(&config.base_dir);
@@ -602,7 +787,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 .items
                 .first()
                 .and_then(|item| {
-                    build_dest_path_in_base(&config, parent_base, &dir_fmt, &file_fmt, &item.fields)
+                    build_dest_path_for(&config, category, parent_base, &dir_fmt, &file_fmt, &item.fields)
                         .parent()
                         .map(Path::to_path_buf)
                 })
@@ -758,7 +943,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 }
             }
 
-            let dest = build_dest_path_in_base(&config, effective_base, &dir_fmt, &file_fmt, &item.fields);
+            let dest = build_dest_path_for(&config, category, effective_base, &dir_fmt, &file_fmt, &item.fields);
             if let Some(ref k) = config.metadata_path {
                 item.fields.insert(k.clone(), dest.display().to_string());
             }
@@ -888,6 +1073,8 @@ pub async fn run(args: Cli) -> Result<()> {
         consume_content: config.consume_content,
         retry_codes: config.retry_codes.clone(),
         progress: config.progress,
+        progress_enabled: config.output.progress,
+        progress_format: config.output.progress_format().map(str::to_string),
         metadata_http: config.metadata_http.clone(),
         metadata_path: config.metadata_path.clone(),
         ytdl_module: config.ytdl_module.clone(),
@@ -895,6 +1082,11 @@ pub async fn run(args: Cli) -> Result<()> {
         ytdl_forward_cookies: config.ytdl_forward_cookies,
         ytdl_verify: config.ytdl_verify,
         ytdl_progress: config.ytdl_progress,
+        ytdl_cmdline_args: config.ytdl_cmdline_args.clone(),
+        ytdl_config_file: config.ytdl_config_file.clone(),
+        ytdl_raw_options: config.ytdl_raw_options.clone(),
+        ytdl_deprecations: config.ytdl_deprecations,
+        ytdl_logging: config.ytdl_logging,
         part_directory: config.part_directory.clone(),
         fallback: config.fallback,
         postprocessors: post_ops.clone(),
@@ -934,7 +1126,12 @@ pub async fn run(args: Cli) -> Result<()> {
                 skip_streak = 0;
                 compare_equal_streak = 0;
                 if !config.quiet && !config.warning {
-                    println!("saved {} ({})", dest.display(), human_bytes(bytes));
+                    if let Some(line) = config
+                        .output
+                        .format_saved(&dest.display().to_string(), Some(&human_bytes(bytes)))
+                    {
+                        println!("{line}");
+                    }
                 }
                 append_line(
                     config.logfile.as_ref(),
@@ -944,7 +1141,12 @@ pub async fn run(args: Cli) -> Result<()> {
             Outcome::Simulated { dest } => {
                 skip_streak = 0;
                 compare_equal_streak = 0;
-                println!("{}", dest.display());
+                if let Some(line) = config
+                    .output
+                    .format_saved(&dest.display().to_string(), None)
+                {
+                    println!("{line}");
+                }
             }
             Outcome::Skipped {
                 dest,
@@ -954,9 +1156,16 @@ pub async fn run(args: Cli) -> Result<()> {
                 skipped += 1;
                 skip_streak += 1;
                 if config.verbose {
-                    let msg = format!("skipped {} ({})", dest.display(), reason);
-                    eprintln!("{msg}");
-                    append_line(config.logfile.as_ref(), &msg);
+                    if let Some(line) = config
+                        .output
+                        .format_skipped(&dest.display().to_string(), reason)
+                    {
+                        eprintln!("{line}");
+                    }
+                    append_line(
+                        config.logfile.as_ref(),
+                        &format!("skipped {} ({reason})", dest.display()),
+                    );
                 }
                 if let Some((action, max_hits)) = compare_action {
                     compare_equal_streak += 1;
@@ -988,9 +1197,11 @@ pub async fn run(args: Cli) -> Result<()> {
                 skip_streak = 0;
                 compare_equal_streak = 0;
                 let msg = format!("failed {}: {}", dest.display(), error);
-                eprintln!("{msg}");
-                append_line(config.logfile.as_ref(), &msg);
+                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "error", &msg);
                 append_line(config.errorfile.as_ref(), &src_url);
+                if ctrl.terminate {
+                    break;
+                }
             }
         }
     }
@@ -1026,6 +1237,9 @@ pub async fn run(args: Cli) -> Result<()> {
     }
     if failed > 0 {
         std::process::exit(1);
+    }
+    if action_status != 0 {
+        std::process::exit(action_status);
     }
     Ok(())
 }
@@ -1183,5 +1397,22 @@ mod tests {
         assert_eq!(cfg.extractor_bool_opt("site", "parent-session"), Some(false));
         assert!(cfg.extractor_bool("site", "chapter-reverse", false));
         assert!(cfg.extractor_bool("site", "page-reverse", false));
+    }
+
+    #[test]
+    fn builds_paths_with_keywords_default_and_path_convert() {
+        let mut cfg = RuntimeConfig::from_cli(&Cli::parse_from(["ald", "--ignore-config"])).unwrap();
+        cfg.keywords_default = Some("None".into());
+        cfg.sanitizer = cfg.sanitizer.with_convert_and_extended(Some("lg"), false);
+        let fields = BTreeMap::from([("id".into(), "42".into())]);
+        let dest = build_dest_path_for(
+            &cfg,
+            "pixiv",
+            Path::new("/tmp/base"),
+            "{category}/{artist}",
+            "{id}_{title}.jpg",
+            &fields,
+        );
+        assert_eq!(dest, PathBuf::from("/tmp/base/none/none/42_none.jpg"));
     }
 }

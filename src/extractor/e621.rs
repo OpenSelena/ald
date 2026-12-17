@@ -479,6 +479,7 @@ mod tests {
     fn matches_post_and_tag_search_urls_only() {
         assert!(parse_target(&Url::parse("https://e621.net/posts?tags=wolf").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.cc/?tags=wolf").unwrap()).is_some());
+        assert!(parse_target(&Url::parse("https://e621.anthro.fr/?q=fox").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.net/posts/12345").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.net/pools/77").unwrap()).is_some());
         assert!(parse_target(&Url::parse("https://e621.net/artists?search[name]=bob").unwrap()).is_some());
