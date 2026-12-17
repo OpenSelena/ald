@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use reqwest::header::REFERER;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
