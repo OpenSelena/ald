@@ -2749,7 +2749,7 @@ mod tests {
         assert_eq!(zfile.len(), 1);
 
         // Append into safe zip cleanly on second file.
-        create_zip_multi(&[item2.clone()], &dir.join("one.zip"), zip::CompressionMethod::Deflated, true).unwrap();
+        create_zip_multi(std::slice::from_ref(&item2), &dir.join("one.zip"), zip::CompressionMethod::Deflated, true).unwrap();
         let zfile2 = zip::ZipArchive::new(std::fs::File::open(dir.join("one.zip")).unwrap()).unwrap();
         assert_eq!(zfile2.len(), 2);
 
