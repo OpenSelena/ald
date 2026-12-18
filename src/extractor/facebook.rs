@@ -21,6 +21,7 @@ enum Mode {
     Reel { id: String },
     Story { id: String, path: String },
     Stories { user: String },
+    Highlights { user: String },
     Info { user: String },
     Albums { user: String, album_name: Option<String> },
     Photos { user: String },
@@ -90,7 +91,8 @@ fn user_tab_mode(user: String, tab: Option<&str>) -> Option<Mode> {
         }),
         Some("info") | Some("about") => Some(Mode::Info { user }),
         Some("avatar") => Some(Mode::Avatar { user }),
-        Some("stories") | Some("highlights") => Some(Mode::Stories { user }),
+        Some("stories") => Some(Mode::Stories { user }),
+        Some("highlights") => Some(Mode::Highlights { user }),
         _ => None,
     }
 }
@@ -212,7 +214,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 Some(Mode::Story { id, path })
             }
         }
-        [user, "highlights", ..] if !is_reserved_top(user) => Some(Mode::Stories {
+        [user, "highlights", ..] if !is_reserved_top(user) => Some(Mode::Highlights {
             user: (*user).to_string(),
         }),
         [user, "info"] if !is_reserved_top(user) => Some(Mode::Info {
@@ -633,6 +635,639 @@ fn parse_profile_avatar(html: &str, profile: &str) -> Option<(String, String)> {
     None
 }
 
+fn after_segment<'a>(text: &'a str, marker: &str) -> &'a str {
+    match text.find(marker) {
+        Some(pos) => &text[pos + marker.len()..],
+        None => "",
+    }
+}
+
+fn rand_u64() -> u64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    let mut x = nanos ^ ((std::process::id() as u64) << 32) ^ 0xa076_1d64_78bd_642f;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    x
+}
+
+fn rand_alnum(len: usize) -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut state = rand_u64();
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ALPHABET[(state % 36) as usize] as char
+        })
+        .collect()
+}
+
+fn random_lsd() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut state = rand_u64();
+    (0..22)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ALPHABET[(state % 64) as usize] as char
+        })
+        .collect()
+}
+
+fn jazoest_for_lsd(lsd: &str) -> String {
+    format!("2{}", lsd.bytes().map(u64::from).sum::<u64>())
+}
+
+struct CometSession {
+    dtsg: String,
+    lsd: String,
+    jazoest: String,
+    spin_r: String,
+    spin_b: String,
+    spin_t: String,
+    hsi: String,
+    hs: String,
+    user: String,
+    content_doc: String,
+    nav_doc: String,
+}
+
+fn preloader_doc_id(html: &str, query_name: &str) -> Option<String> {
+    let marker = format!("{query_name}RelayPreloader");
+    let rest = after_segment(html, &marker);
+    let doc = between(rest, "\"queryID\":\"", "\"");
+    if doc.is_empty() {
+        None
+    } else {
+        Some(doc.to_string())
+    }
+}
+
+fn comet_token(html: &str, begin: &str) -> String {
+    between(after_segment(html, begin), "\"token\":\"", "\"").to_string()
+}
+
+fn user_id_from_html(html: &str) -> Option<String> {
+    if let Some(url) = og_value(html, "al:android:url") {
+        if let Some(id) = url.strip_prefix("fb://profile/") {
+            let digits: String = id.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                return Some(digits);
+            }
+        }
+    }
+    let raw = between(html, "fb://profile/", "\"");
+    let digits: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        None
+    } else {
+        Some(digits)
+    }
+}
+
+async fn resolve_user_id(ctx: &Ctx<'_>, user: &str) -> Result<String> {
+    if !user.is_empty() && user.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(user.to_string());
+    }
+    let html = ctx
+        .client
+        .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+        .await?;
+    user_id_from_html(&html)
+        .ok_or_else(|| anyhow!("facebook: unable to resolve user id for {user}"))
+}
+
+async fn harvest_comet(ctx: &Ctx<'_>, userid: &str) -> Result<CometSession> {
+    let html = ctx
+        .client
+        .get_text(&format!("{ROOT}/stories/{userid}"), &fb_headers())
+        .await?;
+    let dtsg = comet_token(&html, "\"DTSGInitialData\"");
+    if dtsg.is_empty() {
+        anyhow::bail!(
+            "facebook stories require logged-in cookies (Comet session tokens missing; use --cookies-from-browser firefox)"
+        );
+    }
+    let spin_r = between(&html, "\"__spin_r\":", ",").trim().to_string();
+    let spin_b = between(&html, "\"__spin_b\":\"", "\"").to_string();
+    let spin_t = between(&html, "\"__spin_t\":", ",").trim().to_string();
+    let jpos_segment = after_segment(&html, "jazoest=");
+    let hsi = between(jpos_segment, "\"e\":\"", "\"").to_string();
+    let hs = between(&html, "\"haste_session\":\"", "\"").to_string();
+    let user = between(&html, "__user=", "&").trim().to_string();
+    let content_doc = preloader_doc_id(&html, "StoriesSuspenseContentPaneRootWithEntryPointQuery")
+        .unwrap_or_else(|| "30209338898664350".to_string());
+    let nav_doc = preloader_doc_id(&html, "StoriesSuspenseNavigationPaneRootWithEntryPointQuery")
+        .unwrap_or_else(|| "35427622226884977".to_string());
+    let lsd = random_lsd();
+    let jazoest = jazoest_for_lsd(&lsd);
+    Ok(CometSession {
+        dtsg,
+        lsd,
+        jazoest,
+        spin_r,
+        spin_b,
+        spin_t,
+        hsi,
+        hs,
+        user,
+        content_doc,
+        nav_doc,
+    })
+}
+
+fn story_provider_vars() -> Vec<(&'static str, Value)> {
+    vec![
+        ("StoriesShareAsPostEnabled", Value::Bool(true)),
+        ("StoriesCometLWRShouldSkipViewerReactionData", Value::Bool(false)),
+        ("StoriesShouldIncludeFbNotes", Value::Bool(false)),
+        ("StoriesProfessionalCard3DEnabled", Value::Bool(false)),
+        ("StoriesThreeDotsMenuEntryPoint_enable_entrypoint_qe", Value::Bool(false)),
+        ("CometStatusEnabled", Value::Bool(false)),
+        ("StoriesShouldEnablePhotosensitiveContentWarning", Value::Bool(false)),
+        ("ShouldEnableBakedInTextStories", Value::Bool(false)),
+        ("StoriesUAFStoryPrivacyRuleConsumption", Value::Bool(false)),
+        ("StoriesEnableLinkStickers", Value::Bool(false)),
+        ("StoriesMultiOptionPollSticker_enable_multi_option_poll_qe", Value::Bool(false)),
+        ("StoriesCountdownSticker_enable_countdown_interactivity_qe", Value::Bool(false)),
+        ("StoriesSliderPollSticker_enable_slider_poll_qe", Value::Bool(false)),
+        ("StoriesThreeDotsMenuRelay3D_enable_relay3d_qe", Value::Bool(false)),
+        ("CometAudioLanguageUtils_comet_translations_revamp_preferred_languages_gk", Value::Bool(false)),
+        ("StoriesViewerSheetIncludeInstagramViewers", Value::Bool(false)),
+        ("CometUFICommentAutoTranslationType", Value::String("AUTO_TRANSLATE".to_string())),
+        ("IsWorkUser", Value::Bool(false)),
+        ("CometUFICommentAvatarStickerAnimatedImage", Value::Bool(false)),
+        ("CometUFICommentActionLinksRewriteEnabled", Value::Bool(false)),
+        ("CometUFICommentActionLinkStableIDs", Value::Bool(false)),
+        ("ShowWorkplaceAgentAttribution", Value::Bool(false)),
+        ("StoriesLWRVariant", Value::String("www_new_reactions".to_string())),
+        ("StoriesEnableViewerRowOverflowMenu", Value::Bool(false)),
+        ("StoriesEnableViewerHeaderEditPrivacy", Value::Bool(false)),
+    ]
+}
+
+fn content_variables(bucket: &str, archive: bool) -> Value {
+    let mut map = serde_json::Map::new();
+    let base = [
+        ("blur", serde_json::json!(10)),
+        ("bucketID", serde_json::json!(bucket)),
+        ("feedbackSource", serde_json::json!(65)),
+        ("feedLocation", serde_json::json!("COMET_MEDIA_VIEWER")),
+        ("focusCommentID", Value::Null),
+        ("initialBucketID", serde_json::json!(bucket)),
+        ("initialLoad", Value::Bool(true)),
+        ("isFbNotesIncluded", Value::Bool(true)),
+        ("isStoriesArchive", Value::Bool(archive)),
+        ("scale", serde_json::json!(1)),
+        ("shouldDeferLoad", Value::Bool(false)),
+        ("shouldEnableArmadilloStoryReply", Value::Bool(true)),
+        ("shouldEnableLiveInStories", Value::Bool(true)),
+        ("useDefaultActor", Value::Bool(false)),
+    ];
+    for (key, value) in base {
+        map.insert(key.to_string(), value);
+    }
+    for (name, value) in story_provider_vars() {
+        map.insert(format!("__relay_internal__pv__{name}relayprovider"), value);
+    }
+    Value::Object(map)
+}
+
+fn nav_variables(userid: &str) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert("bucketsCount".to_string(), serde_json::json!(9));
+    map.insert("extendedViewerInitialBucketID".to_string(), serde_json::json!(userid));
+    map.insert("includeInitialBucket".to_string(), Value::Bool(true));
+    map.insert("isFbNotesIncluded".to_string(), Value::Bool(true));
+    map.insert("pinnedIDs".to_string(), serde_json::json!([userid]));
+    map.insert("scale".to_string(), serde_json::json!(1));
+    map.insert("storiesTrayType".to_string(), serde_json::json!("TOP_OF_FEED_TRAY"));
+    map.insert("useDefaultActor".to_string(), Value::Bool(false));
+    Value::Object(map)
+}
+
+async fn graphql_query(
+    ctx: &Ctx<'_>,
+    session: &mut CometSession,
+    friendly: &str,
+    doc_id: &str,
+    variables: &Value,
+    referer: &str,
+) -> Result<Vec<Value>> {
+    let variables_text = variables.to_string();
+    let mut last_body = String::new();
+    for _ in 0..3 {
+        let spin_s = format!("{}:{}:{}", rand_alnum(6), rand_alnum(6), rand_alnum(6));
+        let form: Vec<(String, String)> = vec![
+            ("av".into(), session.user.clone()),
+            ("__aaid".into(), "0".into()),
+            ("__user".into(), session.user.clone()),
+            ("__a".into(), "1".into()),
+            ("__req".into(), "1s".into()),
+            ("__hs".into(), session.hs.clone()),
+            ("dpr".into(), "1".into()),
+            ("__ccg".into(), "GOOD".into()),
+            ("__rev".into(), session.spin_r.clone()),
+            ("__s".into(), spin_s),
+            ("__hsi".into(), session.hsi.clone()),
+            ("__comet_req".into(), "15".into()),
+            ("__crn".into(), "comet.fbweb.CometStoriesSuspenseViewerRoute".into()),
+            ("__jssesw".into(), "1".into()),
+            ("jazoest".into(), session.jazoest.clone()),
+            ("lsd".into(), session.lsd.clone()),
+            ("fb_dtsg".into(), session.dtsg.clone()),
+            ("__spin_r".into(), session.spin_r.clone()),
+            ("__spin_b".into(), session.spin_b.clone()),
+            ("__spin_t".into(), session.spin_t.clone()),
+            ("fb_api_caller_class".into(), "RelayModern".into()),
+            ("fb_api_req_friendly_name".into(), friendly.to_string()),
+            ("variables".into(), variables_text.clone()),
+            ("server_timestamps".into(), "true".into()),
+            ("doc_id".into(), doc_id.to_string()),
+        ];
+        let form_refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let headers: Vec<(&str, &str)> = vec![
+            ("X-FB-Friendly-Name", friendly),
+            ("x-fb-lsd", session.lsd.as_str()),
+            ("Origin", ROOT),
+            ("Referer", referer),
+            ("x-asbd-id", "129477"),
+            ("Sec-Fetch-Dest", "empty"),
+            ("Sec-Fetch-Mode", "cors"),
+            ("Sec-Fetch-Site", "same-origin"),
+            ("Accept-Language", "en-US,en;q=0.9"),
+        ];
+        let body_bytes = ctx
+            .client
+            .post_form(&format!("{ROOT}/api/graphql/"), &form_refs, &headers)
+            .await?;
+        last_body = String::from_utf8_lossy(&body_bytes).into_owned();
+        let mut payloads: Vec<Value> = Vec::new();
+        for raw_line in last_body.lines() {
+            let line = raw_line.trim().strip_prefix("for (;;);").unwrap_or(raw_line.trim());
+            if line.is_empty() {
+                continue;
+            }
+            if let Ok(value) = serde_json::from_str::<Value>(line) {
+                payloads.push(value);
+            }
+        }
+        if payloads.iter().any(|p| p.get("data").is_some()) {
+            return Ok(payloads);
+        }
+        match payloads
+            .iter()
+            .find_map(|p| p.get("dtsgToken").and_then(Value::as_str))
+        {
+            Some(token) if !token.is_empty() && token != session.dtsg => {
+                session.dtsg = token.to_string();
+            }
+            _ => break,
+        }
+    }
+    let snippet: String = last_body.chars().take(300).collect();
+    anyhow::bail!("facebook graphql {friendly} failed: {snippet}")
+}
+
+fn value_string(value: Option<&Value>) -> String {
+    match value {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn collect_story_nodes(value: &Value, out: &mut Vec<Value>) {
+    match value {
+        Value::Object(map) => {
+            for key in ["unified_stories_with_notes", "unified_stories"] {
+                if let Some(edges) = map.get(key).and_then(|v| v.pointer("/edges")).and_then(Value::as_array) {
+                    for edge in edges {
+                        if let Some(node) = edge.get("node") {
+                            out.push(node.clone());
+                        }
+                    }
+                }
+            }
+            for child in map.values() {
+                collect_story_nodes(child, out);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                collect_story_nodes(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn find_url_by_keys(value: &Value, keys: &[&str]) -> Option<String> {
+    match value {
+        Value::Object(map) => {
+            for key in keys {
+                if let Some(text) = map.get(*key).and_then(Value::as_str) {
+                    if text.starts_with("http") {
+                        return Some(text.to_string());
+                    }
+                }
+            }
+            for child in map.values() {
+                if let Some(found) = find_url_by_keys(child, keys) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        Value::Array(list) => list.iter().find_map(|child| find_url_by_keys(child, keys)),
+        _ => None,
+    }
+}
+
+fn find_mp4_url(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if text.starts_with("http") && text.contains(".mp4") => Some(text.clone()),
+        Value::Object(map) => map.values().find_map(find_mp4_url),
+        Value::Array(list) => list.iter().find_map(find_mp4_url),
+        _ => None,
+    }
+}
+
+fn find_audio_url(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                if key.to_ascii_lowercase().contains("audio") {
+                    if let Some(text) = child.as_str() {
+                        if text.starts_with("http") {
+                            return Some(text.to_string());
+                        }
+                    }
+                    if let Some(found) = find_mp4_url(child) {
+                        return Some(found);
+                    }
+                }
+            }
+            map.values().find_map(find_audio_url)
+        }
+        Value::Array(list) => list.iter().find_map(find_audio_url),
+        _ => None,
+    }
+}
+
+fn collect_media(value: &Value, out: &mut Vec<(String, &'static str, bool)>) {
+    match value {
+        Value::Object(map) => {
+            match map.get("__typename").and_then(Value::as_str) {
+                Some("Photo") => {
+                    let uri = map
+                        .get("image")
+                        .and_then(|i| i.pointer("/uri"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .or_else(|| map.get("photo_image").and_then(|i| i.pointer("/uri")).and_then(Value::as_str).map(str::to_string))
+                        .or_else(|| find_url_by_keys(value, &["uri"]));
+                    if let Some(uri) = uri {
+                        out.push((uri, "photo", false));
+                    }
+                }
+                Some("Video") => {
+                    let video_url = find_url_by_keys(
+                        value,
+                        &[
+                            "playable_url",
+                            "browser_native_hd_url",
+                            "browser_native_sd_url",
+                            "hd_src_no_ratelimit",
+                            "sd_src_no_ratelimit",
+                            "hd_src",
+                            "sd_src",
+                            "src",
+                            "url",
+                        ],
+                    )
+                    .or_else(|| find_mp4_url(value));
+                    if let Some(url) = video_url {
+                        out.push((url.clone(), "video", false));
+                        if let Some(audio) = find_audio_url(value) {
+                            if audio != url {
+                                out.push((audio, "audio", true));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for child in map.values() {
+                collect_media(child, out);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                collect_media(child, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn story_media_items(
+    payloads: &[Value],
+    bucket_id: &str,
+    owner_id: &str,
+    owner_name: &str,
+    title: &str,
+) -> Vec<MediaItem> {
+    let mut nodes: Vec<Value> = Vec::new();
+    for payload in payloads {
+        collect_story_nodes(payload, &mut nodes);
+    }
+    let mut items = Vec::new();
+    let mut seen_urls: HashSet<String> = HashSet::new();
+    let mut num = 0usize;
+    for node in &nodes {
+        let story_id = value_string(node.get("id"));
+        let post_id = value_string(node.get("post_id"));
+        let item_id = if post_id.is_empty() {
+            story_id.clone()
+        } else {
+            post_id.clone()
+        };
+        let caption = decode_fb_text(node.pointer("/message/text").and_then(Value::as_str).unwrap_or(""));
+        let date = value_string(node.get("creation_time"));
+        let referer = node
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{ROOT}/stories/{bucket_id}/"));
+        let mut media: Vec<(String, &'static str, bool)> = Vec::new();
+        if let Some(attachments) = node.get("attachments") {
+            collect_media(attachments, &mut media);
+        }
+        for (media_url, kind, is_audio) in media {
+            if !seen_urls.insert(media_url.clone()) {
+                continue;
+            }
+            num += 1;
+            let stem = media_url
+                .split('?')
+                .next()
+                .unwrap_or(&media_url)
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(stem, _)| stem.to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| item_id.clone());
+            let extension = if is_audio {
+                "m4a".to_string()
+            } else {
+                extension_from_url(&media_url).unwrap_or_else(|| {
+                    if kind == "video" {
+                        "mp4".to_string()
+                    } else {
+                        "jpg".to_string()
+                    }
+                })
+            };
+            let mut fields = BTreeMap::new();
+            fields.insert("category".into(), "facebook".into());
+            fields.insert("id".into(), item_id.clone());
+            fields.insert("story_id".into(), story_id.clone());
+            fields.insert("bucket_id".into(), bucket_id.to_string());
+            fields.insert("username".into(), owner_name.to_string());
+            fields.insert("user".into(), owner_name.to_string());
+            fields.insert("user_id".into(), owner_id.to_string());
+            fields.insert("title".into(), title.to_string());
+            fields.insert("caption".into(), caption.clone());
+            fields.insert("date".into(), date.clone());
+            fields.insert("num".into(), num.to_string());
+            fields.insert("filename".into(), stem);
+            fields.insert("extension".into(), extension);
+            items.push(MediaItem {
+                url: media_url,
+                fields,
+                referer: Some(referer.clone()),
+            });
+        }
+    }
+    items
+}
+
+fn nav_buckets(payloads: &[Value]) -> Vec<(String, String, String)> {
+    fn walk(value: &Value, out: &mut Vec<(String, String, String)>) {
+        match value {
+            Value::Object(map) => {
+                if map.contains_key("__isStoryBucket") {
+                    let bucket_id = value_string(map.get("id"));
+                    let owner = map.get("story_bucket_owner");
+                    let owner_id = value_string(owner.and_then(|o| o.get("id")));
+                    let owner_name = value_string(owner.and_then(|o| o.get("name")));
+                    if !bucket_id.is_empty() {
+                        out.push((bucket_id, owner_id, owner_name));
+                    }
+                }
+                for child in map.values() {
+                    walk(child, out);
+                }
+            }
+            Value::Array(list) => {
+                for child in list {
+                    walk(child, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut raw: Vec<(String, String, String)> = Vec::new();
+    for payload in payloads {
+        walk(payload, &mut raw);
+    }
+    let mut seen: HashSet<String> = HashSet::new();
+    raw.into_iter()
+        .filter(|(bucket, _, _)| seen.insert(bucket.clone()))
+        .collect()
+}
+
+async fn graphql_bucket_items(
+    ctx: &Ctx<'_>,
+    session: &mut CometSession,
+    bucket: &str,
+    archive: bool,
+    owner_id: &str,
+    owner_name: &str,
+    title: &str,
+) -> Result<Vec<MediaItem>> {
+    let variables = content_variables(bucket, archive);
+    let referer = format!("{ROOT}/stories/{bucket}");
+    let friendly = "StoriesSuspenseContentPaneRootWithEntryPointQuery";
+    let doc_id = session.content_doc.clone();
+    let payloads = graphql_query(ctx, session, friendly, &doc_id, &variables, &referer).await?;
+    Ok(story_media_items(&payloads, bucket, owner_id, owner_name, title))
+}
+
+async fn graphql_story_items(
+    ctx: &Ctx<'_>,
+    userid: &str,
+    archive: bool,
+) -> Result<Vec<MediaItem>> {
+    graphql_story_items_titled(ctx, userid, archive, "Stories").await
+}
+
+async fn graphql_story_items_titled(
+    ctx: &Ctx<'_>,
+    userid: &str,
+    archive: bool,
+    title: &str,
+) -> Result<Vec<MediaItem>> {
+    let mut session = harvest_comet(ctx, userid).await?;
+    let mut bucket = userid.to_string();
+    let mut owner_name = String::new();
+    if !archive {
+        let variables = nav_variables(userid);
+        let referer = format!("{ROOT}/stories/{userid}");
+        let friendly = "StoriesSuspenseNavigationPaneRootWithEntryPointQuery";
+        let doc_id = session.nav_doc.clone();
+        if let Ok(payloads) = graphql_query(ctx, &mut session, friendly, &doc_id, &variables, &referer).await {
+            for (bid, oid, oname) in nav_buckets(&payloads) {
+                if oid == userid {
+                    bucket = bid;
+                    owner_name = oname;
+                    break;
+                }
+            }
+        }
+    }
+    graphql_bucket_items(ctx, &mut session, &bucket, archive, userid, &owner_name, title).await
+}
+
+fn highlight_bucket_ids(html: &str) -> Vec<String> {
+    let rest = after_segment(html, "\"highlight_units_section\":");
+    if rest.is_empty() || rest.starts_with("null") {
+        return Vec::new();
+    }
+    let segment: String = rest.chars().take(8000).collect();
+    let mut ids: Vec<String> = Vec::new();
+    for marker in ["\"bucket_id\":\"", "\"story_bucket_id\":\"", "\"highlight_id\":\""] {
+        let mut search = segment.as_str();
+        while let Some(pos) = search.find(marker) {
+            let after = &search[pos + marker.len()..];
+            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() && !ids.contains(&digits) {
+                ids.push(digits);
+            }
+            search = after;
+        }
+    }
+    ids
+}
+
 async fn extract_set_items(
     ctx: &Ctx<'_>,
     mut set_data: FbSet,
@@ -816,6 +1451,34 @@ async fn extract_mode(
             Ok(Vec::new())
         }
         Mode::Story { id, path } => {
+            let path_parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+            if path_parts.len() >= 3
+                && path_parts[0] == "stories"
+                && path_parts[1].chars().all(|c| c.is_ascii_digit())
+            {
+                let bucket = path_parts[1];
+                let card = path_parts[2];
+                if let Ok(mut session) = harvest_comet(ctx, bucket).await {
+                    if let Ok(items) =
+                        graphql_bucket_items(ctx, &mut session, bucket, false, "", "", "Stories").await
+                    {
+                        let filtered: Vec<MediaItem> = items
+                            .into_iter()
+                            .filter(|item| {
+                                item.fields.get("id").map(String::as_str) == Some(card)
+                                    || item.fields.get("story_id").map(String::as_str) == Some(card)
+                                    || item.referer.as_deref().is_some_and(|r| r.contains(card))
+                            })
+                            .collect();
+                        if !filtered.is_empty() {
+                            for item in filtered {
+                                let _ = tx.send(item);
+                            }
+                            return Ok(Vec::new());
+                        }
+                    }
+                }
+            }
             let page_url = format!("{ROOT}/{path}");
             let html = ctx.client.get_text(&page_url, &fb_headers()).await?;
             if let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) {
@@ -862,11 +1525,45 @@ async fn extract_mode(
             Ok(Vec::new())
         }
         Mode::Stories { user } => {
+            let userid = resolve_user_id(ctx, &user).await?;
+            match graphql_story_items(ctx, &userid, false).await {
+                Ok(items) => {
+                    for item in items {
+                        let _ = tx.send(item);
+                    }
+                    Ok(Vec::new())
+                }
+                Err(err) => {
+                    eprintln!("warning: facebook story graphql failed for {user}: {err:#}");
+                    let html = ctx
+                        .client
+                        .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                        .await?;
+                    Ok(extract_story_links(&html))
+                }
+            }
+        }
+        Mode::Highlights { user } => {
+            let userid = resolve_user_id(ctx, &user).await?;
             let html = ctx
                 .client
                 .get_text(&format!("{ROOT}/{user}"), &fb_headers())
                 .await?;
-            Ok(extract_story_links(&html))
+            let bucket_ids = highlight_bucket_ids(&html);
+            if bucket_ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut session = harvest_comet(ctx, &userid).await?;
+            for bucket in bucket_ids.iter().take(20) {
+                if let Ok(items) =
+                    graphql_bucket_items(ctx, &mut session, bucket, true, &userid, &user, "Highlights").await
+                {
+                    for item in items {
+                        let _ = tx.send(item);
+                    }
+                }
+            }
+            Ok(Vec::new())
         }
         Mode::Info { user } => {
             let _ = ctx
@@ -1064,6 +1761,80 @@ mod tests {
                 "https://www.facebook.com/stories/222/".to_string(),
                 "https://www.facebook.com/stories/111/".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn parses_comet_session_helpers() {
+        assert_eq!(jazoest_for_lsd("AdSfT-mOwY3pR3XXgYf88qfk53E"), "22248");
+        let html = r#"{"preloaderID":"adp_StoriesSuspenseContentPaneRootWithEntryPointQueryRelayPreloader_abc","queryID":"30209338898664350","variables":{}}"#;
+        assert_eq!(
+            preloader_doc_id(html, "StoriesSuspenseContentPaneRootWithEntryPointQuery").as_deref(),
+            Some("30209338898664350")
+        );
+        let profile = r#"<meta property="al:android:url" content="fb://profile/100078124005905">"#;
+        assert_eq!(user_id_from_html(profile).as_deref(), Some("100078124005905"));
+        assert!(highlight_bucket_ids(r#"{"highlight_units_section":null}"#).is_empty());
+        assert_eq!(
+            highlight_bucket_ids(r#"{"highlight_units_section":{"units":[{"bucket_id":"1234567890123"}]}}"#),
+            vec!["1234567890123".to_string()]
+        );
+    }
+
+    #[test]
+    fn parses_story_media_items() {
+        let payload: Value = serde_json::json!({
+            "data": {
+                "bucket": {
+                    "__typename": "DirectMessageThreadBucket",
+                    "id": "122095131560563899",
+                    "story_bucket_owner": {"id": "61566916974878", "name": "Sweety Manna"},
+                    "unified_stories_with_notes": {
+                        "edges": [
+                            {
+                                "node": {
+                                    "id": "UzpfSVNDOjE2OTc3ODcwODg2NzMxODA=",
+                                    "post_id": "1697787088673180",
+                                    "url": "https://www.facebook.com/stories/122095131560563899/UzpfSVNDOjE2OTc3ODcwODg2NzMxODA=/?view_single=1",
+                                    "creation_time": 1797525368,
+                                    "message": {"text": "hello story"},
+                                    "attachments": [
+                                        {"media": {"__typename": "Photo", "image": {"uri": "https://scontent.example/photo.jpg?oh=1"}, "blurred_image": {"uri": "https://scontent.example/blur.jpg"}}}
+                                    ]
+                                }
+                            },
+                            {
+                                "node": {
+                                    "id": "UzpfSVNDOjMzNjYxMjU0NjM1OTUwNzE=",
+                                    "post_id": "3366125463595071",
+                                    "attachments": [
+                                        {"media": {"__typename": "Video", "playable_url": "https://video.example/clip.mp4?oh=2", "audio_url": "https://video.example/clip.m4a?oh=3"}}
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        });
+        let items = story_media_items(&[payload], "122095131560563899", "61566916974878", "Sweety Manna", "Stories");
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].url, "https://scontent.example/photo.jpg?oh=1");
+        assert_eq!(items[0].fields["id"], "1697787088673180");
+        assert_eq!(items[0].fields["extension"], "jpg");
+        assert_eq!(items[1].url, "https://video.example/clip.mp4?oh=2");
+        assert_eq!(items[1].fields["extension"], "mp4");
+        assert_eq!(items[2].fields["extension"], "m4a");
+        assert_eq!(items[0].fields["num"], "1");
+
+        let nav_payload: Value = serde_json::json!({
+            "data": {"me": {"unified_stories_buckets": {"edges": [
+                {"node": {"__isStoryBucket": "DirectMessageThreadBucket", "id": "122095131560563899", "story_bucket_owner": {"id": "61566916974878", "name": "Sweety Manna"}}}
+            ]}}}
+        });
+        assert_eq!(
+            nav_buckets(&[nav_payload]),
+            vec![("122095131560563899".to_string(), "61566916974878".to_string(), "Sweety Manna".to_string())]
         );
     }
 
