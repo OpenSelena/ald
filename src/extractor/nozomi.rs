@@ -167,10 +167,10 @@ fn post_json_to_items(post_id: &str, post: &Value) -> Vec<MediaItem> {
 }
 
 async fn fetch_nozomi_range(ctx: &Ctx<'_>, url: &str, pnum: u64) -> Result<Vec<u32>> {
-    let mut offset = pnum.saturating_sub(1) * 256;
+    let mut offset = pnum.saturating_sub(1).saturating_mul(256);
     let mut ids = Vec::new();
     for _ in 0..4 {
-        let range = format!("bytes={offset}-{}", offset + 255);
+        let range = format!("bytes={offset}-{}", offset.saturating_add(255));
         let bytes = ctx
             .client
             .get_bytes(url, &[("Range", &range), ("Origin", ROOT)])
@@ -183,7 +183,7 @@ async fn fetch_nozomi_range(ctx: &Ctx<'_>, url: &str, pnum: u64) -> Result<Vec<u
         if bytes.len() < 256 {
             break;
         }
-        offset += 256;
+        offset = offset.saturating_add(256);
     }
     Ok(ids)
 }

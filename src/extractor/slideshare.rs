@@ -105,6 +105,7 @@ fn parse_slideshow_items(next_data: &Value, fallback_user: &str, presentation: &
         .and_then(Value::as_str)
         .unwrap_or("");
 
+    let total_slides = total_slides.min(10_000);
     let mut items = Vec::with_capacity(total_slides as usize);
     for num in 1..=total_slides {
         let slide_url = format!("{host}/{image_location}/95/{slides_title}-{num}-1024.jpg");

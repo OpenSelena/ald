@@ -205,7 +205,7 @@ fn parse_posts_xml(
 
     if ascending {
         if let Some(p) = page {
-            let skip = p.saturating_sub(1) * 15;
+            let skip = p.saturating_sub(1).saturating_mul(15);
             if skip < posts.len() {
                 posts.drain(..skip);
             } else {
@@ -214,7 +214,7 @@ fn parse_posts_xml(
         }
     } else {
         if let Some(p) = page {
-            posts.truncate(p * 15);
+            posts.truncate(p.saturating_mul(15));
         }
         posts.reverse();
     }

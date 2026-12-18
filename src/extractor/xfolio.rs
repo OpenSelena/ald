@@ -96,7 +96,11 @@ fn parse_work_items(html: &str, creator: &str, work_id: &str, work_url: &str) ->
         .to_string();
 
     if let Some(pos) = html.find("-fullscale_download_") {
-        let slice = &html[pos..html.len().min(pos + 600)];
+        let mut end = html.len().min(pos + 600);
+        while end > pos && !html.is_char_boundary(end) {
+            end -= 1;
+        }
+        let slice = &html[pos..end];
         if slice.contains(r#"data-is-purchased="1""#) {
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "xfolio".into());

@@ -98,12 +98,26 @@ pub fn decode_baeu(raw: &str, root: &str) -> Result<String> {
     if raw_path.len() <= trim_tail + 50 {
         bail!("invalid obfuscated image path: {raw_path}");
     }
-    let path = &raw_path[..raw_path.len() - trim_tail];
-    let step1 = format!("{}{}", &path[15..33], &path[50..]);
+    let path = raw_path
+        .get(..raw_path.len() - trim_tail)
+        .ok_or_else(|| anyhow!("invalid obfuscated image path: {raw_path}"))?;
+    let seg1 = path
+        .get(15..33)
+        .ok_or_else(|| anyhow!("invalid obfuscated image path: {raw_path}"))?;
+    let seg2 = path
+        .get(50..)
+        .ok_or_else(|| anyhow!("invalid obfuscated image path: {raw_path}"))?;
+    let step1 = format!("{seg1}{seg2}");
     if step1.len() < 11 {
         bail!("invalid step1 length");
     }
-    let step2 = format!("{}{}", &step1[..step1.len() - 11], &step1[step1.len() - 2..]);
+    let step2_head = step1
+        .get(..step1.len() - 11)
+        .ok_or_else(|| anyhow!("invalid step1 slicing"))?;
+    let step2_tail = step1
+        .get(step1.len() - 2..)
+        .ok_or_else(|| anyhow!("invalid step1 slicing"))?;
+    let step2 = format!("{step2_head}{step2_tail}");
     let decoded_bytes = STANDARD
         .decode(step2.as_bytes())
         .map_err(|e| anyhow!("base64 decode failed: {e}"))?;
@@ -112,8 +126,16 @@ pub fn decode_baeu(raw: &str, root: &str) -> Result<String> {
     if decoded.len() < 19 {
         bail!("invalid decoded baeu path length");
     }
-    let stripped = format!("{}{}", &decoded[..13], &decoded[17..]);
-    let stem = &stripped[..stripped.len() - 2];
+    let decoded_head = decoded
+        .get(..13)
+        .ok_or_else(|| anyhow!("invalid decoded baeu path slicing"))?;
+    let decoded_tail = decoded
+        .get(17..)
+        .ok_or_else(|| anyhow!("invalid decoded baeu path slicing"))?;
+    let stripped = format!("{decoded_head}{decoded_tail}");
+    let stem = stripped
+        .get(..stripped.len() - 2)
+        .ok_or_else(|| anyhow!("invalid decoded baeu path slicing"))?;
     let suffix = if contains_s0 { "=s0" } else { "=s1600" };
     Ok(format!("{effective_root}/{stem}{suffix}{sep_query}"))
 }
