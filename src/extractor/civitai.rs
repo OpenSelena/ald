@@ -33,7 +33,10 @@ pub struct CivitaiExtractor;
 fn is_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("civitai.com") | Some("www.civitai.com")
+        Some("civitai.com")
+            | Some("www.civitai.com")
+            | Some("civitai.red")
+            | Some("www.civitai.red")
     )
 }
 
@@ -148,22 +151,40 @@ fn api_headers<'a>(api_key: Option<&'a str>, ts: &'a str) -> Vec<(&'a str, &'a s
     h
 }
 
+const TRPC_FALLBACK_ROOT: &str = "https://civitai.red";
+
 async fn trpc_call(ctx: &Ctx<'_>, endpoint: &str, params: Value, meta: Option<Value>, auth: Option<&str>) -> Result<Value> {
     let input = match meta {
         Some(m) => json!({ "json": params, "meta": { "values": m } }),
         None => json!({ "json": params }),
     };
-    let mut url = Url::parse(&format!("{ROOT}/api/trpc/{endpoint}"))?;
-    url.query_pairs_mut().append_pair("input", &input.to_string());
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis().to_string())
         .unwrap_or_else(|_| "0".into());
-    let resp = ctx.client.get_json(url.as_str(), &api_headers(auth, &ts)).await?;
+    let headers = api_headers(auth, &ts);
+    let resp = match fetch_trpc_json(ctx, ROOT, endpoint, &input, &headers).await {
+        Ok(val) => val,
+        Err(primary_err) => fetch_trpc_json(ctx, TRPC_FALLBACK_ROOT, endpoint, &input, &headers)
+            .await
+            .map_err(|_| primary_err)?,
+    };
     Ok(resp
         .pointer("/result/data/json")
         .cloned()
         .unwrap_or(Value::Null))
+}
+
+async fn fetch_trpc_json(
+    ctx: &Ctx<'_>,
+    root: &str,
+    endpoint: &str,
+    input: &Value,
+    headers: &[(&str, String)],
+) -> Result<Value> {
+    let mut url = Url::parse(&format!("{root}/api/trpc/{endpoint}"))?;
+    url.query_pairs_mut().append_pair("input", &input.to_string());
+    ctx.client.get_json(url.as_str(), headers).await
 }
 
 async fn trpc_paginate(ctx: &Ctx<'_>, endpoint: &str, mut params: Value, auth: Option<&str>) -> Result<Vec<Value>> {
@@ -823,6 +844,10 @@ mod tests {
     fn matches_civitai_urls() {
         assert!(matches!(
             parse_mode(&Url::parse("https://civitai.com/images/12345").unwrap()),
+            Some(Mode::Image { id: 12345 })
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://civitai.red/images/12345").unwrap()),
             Some(Mode::Image { id: 12345 })
         ));
         assert!(matches!(

@@ -108,7 +108,7 @@ async fn resolve_api_key(ctx: &Ctx<'_>) -> Result<String> {
     if let Some(cached) = ctx.cache_get("flickr:site_key") {
         return Ok(cached);
     }
-    let html = ctx.client.get_text(&format!("{SITE_ROOT}/prints"), &[]).await?;
+    let html = ctx.client.get_text(&format!("{SITE_ROOT}/photos/"), &[]).await?;
     let marker = ".flickr.api.site_key = \"";
     let start = html
         .find(marker)

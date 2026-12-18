@@ -266,26 +266,122 @@ impl Extractor for SankakuExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku host"))?;
-        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku URL"))?;
-        let owned_headers = headers_for(&inst);
-        let headers = header_refs(&owned_headers);
-        let header_slice: &[(&str, &str)] = &headers;
-        let mut items = Vec::new();
-        let mut queue = Vec::new();
+        extract_sankaku_impl(ctx, url, None).await
+    }
 
-        match mode {
-            Mode::Post { id } => {
-                let tag_arg = if id.len() == 32 {
-                    format!("md5:{id}")
-                } else {
-                    format!("id_range:{id}")
-                };
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_sankaku_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{id}"
+    }
+}
+
+async fn extract_sankaku_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku host"))?;
+    let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported sankaku URL"))?;
+    let owned_headers = headers_for(&inst);
+    let headers = header_refs(&owned_headers);
+    let header_slice: &[(&str, &str)] = &headers;
+    let mut items = Vec::new();
+    let mut queue = Vec::new();
+
+    match mode {
+        Mode::Post { id } => {
+            let tag_arg = if id.len() == 32 {
+                format!("md5:{id}")
+            } else {
+                format!("id_range:{id}")
+            };
+            let query = Serializer::new(String::new())
+                .append_pair("lang", "en")
+                .append_pair("page", "1")
+                .append_pair("limit", "1")
+                .append_pair("tags", &tag_arg)
+                .finish();
+            let data = ctx
+                .client
+                .get_json(&format!("{API_ROOT}/v2/posts?{query}"), header_slice)
+                .await?;
+            let posts: Vec<Value> = match &data {
+                Value::Array(list) => list.clone(),
+                Value::Object(map) => map
+                    .get("data")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            let extra = BTreeMap::new();
+            for post in &posts {
+                if let Some(item) = parse_post(post, &inst, &extra) {
+                    items.push(item);
+                }
+            }
+        }
+        Mode::Pool { id } => {
+            let data = ctx
+                .client
+                .get_json(&format!("{API_ROOT}/pools/{id}?lang=en"), header_slice)
+                .await?;
+            let pool = data.get("pool").unwrap_or(&data);
+            let mut extra = BTreeMap::new();
+            extra.insert("pool".into(), id.clone());
+            extra.insert(
+                "pool_name".into(),
+                pool.get("name_en")
+                    .or_else(|| pool.get("name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            );
+            if let Some(posts) = pool.get("posts").and_then(Value::as_array) {
+                for (index, post) in posts.iter().enumerate() {
+                    let mut item_extra = extra.clone();
+                    item_extra.insert("num".into(), (index + 1).to_string());
+                    if let Some(item) = parse_post(post, &inst, &item_extra) {
+                        if let Some(sender) = tx {
+                            if sender.send(item).is_err() {
+                                break;
+                            }
+                        } else {
+                            items.push(item);
+                        }
+                    }
+                }
+            }
+        }
+        Mode::Search { tags } => {
+            let extra = BTreeMap::new();
+            let mut page = 1u64;
+            loop {
                 let query = Serializer::new(String::new())
                     .append_pair("lang", "en")
-                    .append_pair("page", "1")
-                    .append_pair("limit", "1")
-                    .append_pair("tags", &tag_arg)
+                    .append_pair("tags", &tags)
+                    .append_pair("page", &page.to_string())
+                    .append_pair("limit", "100")
                     .finish();
                 let data = ctx
                     .client
@@ -300,123 +396,62 @@ impl Extractor for SankakuExtractor {
                         .unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                let extra = BTreeMap::new();
+                if posts.is_empty() {
+                    break;
+                }
+                let count = posts.len();
+                let mut closed = false;
                 for post in &posts {
                     if let Some(item) = parse_post(post, &inst, &extra) {
-                        items.push(item);
-                    }
-                }
-            }
-            Mode::Pool { id } => {
-                let data = ctx
-                    .client
-                    .get_json(&format!("{API_ROOT}/pools/{id}?lang=en"), header_slice)
-                    .await?;
-                let pool = data.get("pool").unwrap_or(&data);
-                let mut extra = BTreeMap::new();
-                extra.insert("pool".into(), id.clone());
-                extra.insert(
-                    "pool_name".into(),
-                    pool.get("name_en")
-                        .or_else(|| pool.get("name"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
-                );
-                if let Some(posts) = pool.get("posts").and_then(Value::as_array) {
-                    for (index, post) in posts.iter().enumerate() {
-                        let mut item_extra = extra.clone();
-                        item_extra.insert("num".into(), (index + 1).to_string());
-                        if let Some(item) = parse_post(post, &inst, &item_extra) {
+                        if let Some(sender) = tx {
+                            if sender.send(item).is_err() {
+                                closed = true;
+                                break;
+                            }
+                        } else {
                             items.push(item);
                         }
                     }
                 }
-            }
-            Mode::Search { tags } => {
-                let extra = BTreeMap::new();
-                let mut page = 1u64;
-                loop {
-                    let query = Serializer::new(String::new())
-                        .append_pair("lang", "en")
-                        .append_pair("tags", &tags)
-                        .append_pair("page", &page.to_string())
-                        .append_pair("limit", "100")
-                        .finish();
-                    let data = ctx
-                        .client
-                        .get_json(&format!("{API_ROOT}/v2/posts?{query}"), header_slice)
-                        .await?;
-                    let posts: Vec<Value> = match &data {
-                        Value::Array(list) => list.clone(),
-                        Value::Object(map) => map
-                            .get("data")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default(),
-                        _ => Vec::new(),
-                    };
-                    if posts.is_empty() {
-                        break;
-                    }
-                    let count = posts.len();
-                    for post in &posts {
-                        if let Some(item) = parse_post(post, &inst, &extra) {
-                            items.push(item);
-                        }
-                    }
-                    if count < 100 || page >= 100_000 {
-                        break;
-                    }
-                    page += 1;
-                    tokio::time::sleep(Duration::from_millis(250)).await;
+                if closed || count < 100 || page >= 100_000 {
+                    break;
                 }
-            }
-            Mode::Books { tags } => {
-                let mut next_cursor: Option<String> = None;
-                for _ in 0..10_000 {
-                    let query = {
-                        let mut ser = Serializer::new(String::new());
-                        ser.append_pair("lang", "en")
-                            .append_pair("tags", &tags)
-                            .append_pair("pool_type", "0")
-                            .append_pair("limit", "100");
-                        if let Some(ref next) = next_cursor {
-                            ser.append_pair("next", next);
-                        }
-                        ser.finish()
-                    };
-                    let data = ctx
-                        .client
-                        .get_json(&format!("{API_ROOT}/v2/pools/keyset?{query}"), header_slice)
-                        .await?;
-                    let (urls, next) = extract_books_queue(&data, inst.root);
-                    if urls.is_empty() {
-                        break;
-                    }
-                    queue.extend(urls);
-                    let Some(cursor) = next else {
-                        break;
-                    };
-                    next_cursor = Some(cursor);
-                    tokio::time::sleep(Duration::from_millis(250)).await;
-                }
+                page += 1;
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
         }
-        Ok(Extraction { items, queue })
+        Mode::Books { tags } => {
+            let mut next_cursor: Option<String> = None;
+            for _ in 0..10_000 {
+                let query = {
+                    let mut ser = Serializer::new(String::new());
+                    ser.append_pair("lang", "en")
+                        .append_pair("tags", &tags)
+                        .append_pair("pool_type", "0")
+                        .append_pair("limit", "100");
+                    if let Some(ref next) = next_cursor {
+                        ser.append_pair("next", next);
+                    }
+                    ser.finish()
+                };
+                let data = ctx
+                    .client
+                    .get_json(&format!("{API_ROOT}/v2/pools/keyset?{query}"), header_slice)
+                    .await?;
+                let (urls, next) = extract_books_queue(&data, inst.root);
+                if urls.is_empty() {
+                    break;
+                }
+                queue.extend(urls);
+                let Some(cursor) = next else {
+                    break;
+                };
+                next_cursor = Some(cursor);
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
     }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
-    }
+    Ok(Extraction { items, queue })
 }
 
 const NEWS_ROOT: &str = "https://news.sankakucomplex.com";

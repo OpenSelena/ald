@@ -173,66 +173,80 @@ impl Extractor for ImagefapExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imagefap URL"))?;
-        match mode {
-            Mode::Image { id } => {
-                let page_url = format!("{ROOT}/photo/{id}/");
-                let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
-                check_human_verification(&final_url)?;
-                Ok(Extraction {
-                    items: vec![parse_single_image(&id, &html)?],
-                    queue: Vec::new(),
-                })
+        extract_imagefap_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_imagefap_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn extract_imagefap_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imagefap URL"))?;
+    match mode {
+        Mode::Image { id } => {
+            let page_url = format!("{ROOT}/photo/{id}/");
+            let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
+            check_human_verification(&final_url)?;
+            Ok(Extraction {
+                items: vec![parse_single_image(&id, &html)?],
+                queue: Vec::new(),
+            })
+        }
+        Mode::Gallery { id } => {
+            let page_url = format!("{ROOT}/gallery/{id}");
+            let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
+            check_human_verification(&final_url)?;
+
+            let title = unescape_html(between(&html, "<title>", "<").trim());
+            let uploader = between(&html, "porn picture gallery by ", " to see hottest").to_string();
+            let total: usize = between(&html, " 1 of ", " pics")
+                .trim()
+                .parse()
+                .unwrap_or(0);
+            let image_id = between(&html, "id=\"img_ed_", "\"");
+            if image_id.is_empty() {
+                return Err(anyhow!("imagefap gallery {id}: missing initial image id"));
             }
-            Mode::Gallery { id } => {
-                let page_url = format!("{ROOT}/gallery/{id}");
-                let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
-                check_human_verification(&final_url)?;
 
-                let title = unescape_html(between(&html, "<title>", "<").trim());
-                let uploader = between(&html, "porn picture gallery by ", " to see hottest").to_string();
-                let total: usize = between(&html, " 1 of ", " pics")
-                    .trim()
-                    .parse()
-                    .unwrap_or(0);
-                let image_id = between(&html, "id=\"img_ed_", "\"");
-                if image_id.is_empty() {
-                    return Err(anyhow!("imagefap gallery {id}: missing initial image id"));
+            let referer = format!("{ROOT}/photo/{image_id}/?pgid=&gid={image_id}&page=0");
+            let mut seen = HashSet::new();
+            let mut items = Vec::new();
+            let mut idx = 0usize;
+            for _ in 0..200 {
+                let api_url =
+                    format!("{ROOT}/photo/{image_id}/?gid={id}&idx={idx}&partial=true");
+                let partial = ctx
+                    .client
+                    .get_text(
+                        &api_url,
+                        &[
+                            ("X-Requested-With", "XMLHttpRequest"),
+                            ("Referer", &referer),
+                        ],
+                    )
+                    .await?;
+                let batch = extract_partial_urls(&partial, &mut seen);
+                let cnt = batch.len();
+                if cnt == 0 {
+                    break;
                 }
-
-                let referer = format!("{ROOT}/photo/{image_id}/?pgid=&gid={image_id}&page=0");
-                let mut seen = HashSet::new();
-                let mut urls = Vec::new();
-                let mut idx = 0usize;
-                for _ in 0..200 {
-                    let api_url =
-                        format!("{ROOT}/photo/{image_id}/?gid={id}&idx={idx}&partial=true");
-                    let partial = ctx
-                        .client
-                        .get_text(
-                            &api_url,
-                            &[
-                                ("X-Requested-With", "XMLHttpRequest"),
-                                ("Referer", &referer),
-                            ],
-                        )
-                        .await?;
-                    let batch = extract_partial_urls(&partial, &mut seen);
-                    let cnt = batch.len();
-                    if cnt == 0 {
-                        break;
-                    }
-                    urls.extend(batch);
-                    idx += cnt;
-                    if cnt < 24 && total > 0 && idx >= total {
-                        break;
-                    }
-                }
-
-                let count = urls.len();
-                let mut items = Vec::with_capacity(count);
-                for (i, media_url) in urls.into_iter().enumerate() {
-                    let num = i + 1;
+                for media_url in batch {
+                    idx += 1;
+                    let num = idx;
                     let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "imagefap".into());
@@ -240,88 +254,107 @@ impl Extractor for ImagefapExtractor {
                     fields.insert("title".into(), title.clone());
                     fields.insert("user".into(), uploader.clone());
                     fields.insert("num".into(), num.to_string());
-                    fields.insert("count".into(), count.to_string());
+                    if total > 0 {
+                        fields.insert("count".into(), total.to_string());
+                    }
                     fields.insert("filename".into(), format!("imagefap_{id}_{num:04}"));
                     fields.insert("extension".into(), ext);
-                    items.push(MediaItem {
+                    let item = MediaItem {
                         url: media_url,
                         fields,
                         referer: Some(page_url.clone()),
-                    });
+                    };
+                    if let Some(sender) = tx {
+                        if sender.send(item).is_err() {
+                            return Ok(Extraction::default());
+                        }
+                    } else {
+                        items.push(item);
+                    }
                 }
+                if cnt < 24 && total > 0 && idx >= total {
+                    break;
+                }
+            }
 
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
+            if tx.is_none() && total == 0 {
+                let final_count = items.len().to_string();
+                for item in &mut items {
+                    item.fields.insert("count".into(), final_count.clone());
+                }
             }
-            Mode::Folder { url: folder_url } => {
-                let mut queue = Vec::new();
-                let mut seen = HashSet::new();
-                for page in 0..100 {
-                    let sep = if folder_url.contains('?') { '&' } else { '?' };
-                    let page_url = format!("{folder_url}{sep}page={page}");
-                    let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
-                    check_human_verification(&final_url)?;
-                    let gids = extract_folder_gids(&html);
-                    let cnt = gids.len();
-                    for gid in gids {
-                        if seen.insert(gid.clone()) {
-                            queue.push(format!("{ROOT}/gallery/{gid}"));
-                        }
-                    }
-                    if cnt < 20 {
-                        break;
+
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Folder { url: folder_url } => {
+            let mut queue = Vec::new();
+            let mut seen = HashSet::new();
+            for page in 0..100 {
+                let sep = if folder_url.contains('?') { '&' } else { '?' };
+                let page_url = format!("{folder_url}{sep}page={page}");
+                let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
+                check_human_verification(&final_url)?;
+                let gids = extract_folder_gids(&html);
+                let cnt = gids.len();
+                for gid in gids {
+                    if seen.insert(gid.clone()) {
+                        queue.push(format!("{ROOT}/gallery/{gid}"));
                     }
                 }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
+                if cnt < 20 {
+                    break;
+                }
             }
-            Mode::User { base_url } => {
-                let mut queue = Vec::new();
-                let mut seen = HashSet::new();
-                let mut resolved_user = String::new();
-                for page in 0..50 {
-                    let sep = if base_url.contains('?') { '&' } else { '?' };
-                    let page_url = format!("{base_url}{sep}page={page}");
-                    let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
-                    check_human_verification(&final_url)?;
-                    if resolved_user.is_empty() {
-                        if let Some(segs) = final_url.path_segments() {
-                            let v: Vec<&str> = segs.filter(|s| !s.is_empty()).collect();
-                            if let ["profile", u, ..] = v.as_slice() {
-                                resolved_user = (*u).to_string();
-                            }
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
+        }
+        Mode::User { base_url } => {
+            let mut queue = Vec::new();
+            let mut seen = HashSet::new();
+            let mut resolved_user = String::new();
+            for page in 0..50 {
+                let sep = if base_url.contains('?') { '&' } else { '?' };
+                let page_url = format!("{base_url}{sep}page={page}");
+                let (html, final_url) = ctx.client.get_text_final(&page_url, &[]).await?;
+                check_human_verification(&final_url)?;
+                if resolved_user.is_empty() {
+                    if let Some(segs) = final_url.path_segments() {
+                        let v: Vec<&str> = segs.filter(|s| !s.is_empty()).collect();
+                        if let ["profile", u, ..] = v.as_slice() {
+                            resolved_user = (*u).to_string();
                         }
-                    }
-                    let folders = extract_user_folders(&html);
-                    if folders.is_empty() {
-                        break;
-                    }
-                    for fid in folders {
-                        if !seen.insert(fid.clone()) {
-                            continue;
-                        }
-                        if fid == "-1" && !resolved_user.is_empty() {
-                            queue.push(format!(
-                                "{ROOT}/profile/{resolved_user}/galleries?folderid=-1"
-                            ));
-                        } else {
-                            queue.push(format!("{ROOT}/organizer/{fid}/"));
-                        }
-                    }
-                    let next_marker = format!("href=\"?page={}\">", page + 1);
-                    if !html.contains(&next_marker) {
-                        break;
                     }
                 }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
+                let folders = extract_user_folders(&html);
+                if folders.is_empty() {
+                    break;
+                }
+                for fid in folders {
+                    if !seen.insert(fid.clone()) {
+                        continue;
+                    }
+                    if fid == "-1" && !resolved_user.is_empty() {
+                        queue.push(format!(
+                            "{ROOT}/profile/{resolved_user}/galleries?folderid=-1"
+                        ));
+                    } else {
+                        queue.push(format!("{ROOT}/organizer/{fid}/"));
+                    }
+                }
+                let next_marker = format!("href=\"?page={}\">", page + 1);
+                if !html.contains(&next_marker) {
+                    break;
+                }
             }
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
         }
     }
 }

@@ -284,22 +284,28 @@ fn paginated_url(base: &str, params: &[(String, String)], page_num: u64) -> Stri
     format!("{base}?{}", serializer.finish())
 }
 
-async fn fetch_ids_paginated(
+async fn fetch_and_emit_paginated(
     ctx: &Ctx<'_>,
     base: &str,
     params: &[(String, String)],
     needle: &str,
     quote: &str,
     headers: &[(&str, &str)],
-) -> Result<Vec<String>> {
-    let mut ids = Vec::new();
+    user_hint: Option<&str>,
+    extra: &BTreeMap<String, String>,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<()> {
     let mut page_num = 1u64;
     loop {
         let url = paginated_url(base, params, page_num);
         let page = ctx.client.get_text(&url, headers).await?;
         let found = extract_all(&page, needle, quote);
         let count = found.len();
-        ids.extend(found);
+        let batch: Vec<(String, String)> = found.into_iter().map(|id| (id, String::new())).collect();
+        if emit_aryion_posts(ctx, &batch, user_hint, extra, items_out, tx).await? {
+            break;
+        }
         if count == 0 || (count < 40 && !page.contains(">Next &gt;&gt;<")) {
             break;
         }
@@ -308,15 +314,27 @@ async fn fetch_ids_paginated(
             break;
         }
     }
-    Ok(ids)
+    Ok(())
 }
 
-async fn fetch_ids_next(ctx: &Ctx<'_>, start_url: &str) -> Result<Vec<String>> {
-    let mut ids = Vec::new();
+async fn fetch_and_emit_next(
+    ctx: &Ctx<'_>,
+    start_url: &str,
+    user_hint: Option<&str>,
+    extra: &BTreeMap<String, String>,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<()> {
     let mut url = start_url.to_string();
     for _ in 0..10_000 {
         let page = ctx.client.get_text(&url, &[]).await?;
-        ids.extend(extract_all(&page, "thumb' href='/g4/view/", "'"));
+        let batch: Vec<(String, String)> = extract_all(&page, "thumb' href='/g4/view/", "'")
+            .into_iter()
+            .map(|id| (id, String::new()))
+            .collect();
+        if emit_aryion_posts(ctx, &batch, user_hint, extra, items_out, tx).await? {
+            break;
+        }
         let Some(pos) = page.find("Next &gt;&gt;") else {
             break;
         };
@@ -334,7 +352,7 @@ async fn fetch_ids_next(ctx: &Ctx<'_>, start_url: &str) -> Result<Vec<String>> {
         }
         url = next_url;
     }
-    Ok(ids)
+    Ok(())
 }
 
 async fn fetch_folder_ids(
@@ -394,12 +412,19 @@ enum PostOutcome {
     Item(MediaItem),
 }
 
+fn is_valid_post_id(post_id: &str) -> bool {
+    !post_id.is_empty() && post_id.chars().all(|c| c.is_ascii_digit())
+}
+
 async fn parse_post(
     ctx: &Ctx<'_>,
     post_id: &str,
     user_hint: Option<&str>,
     extra: &BTreeMap<String, String>,
 ) -> Result<PostOutcome> {
+    if !is_valid_post_id(post_id) {
+        return Ok(PostOutcome::Skip);
+    }
     let data_url = format!("{ROOT}/g4/data.php?id={post_id}");
     let head = ctx.client.head(&data_url, &[]).await?;
     if head.status >= 400 {
@@ -479,126 +504,20 @@ impl Extractor for AryionExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported aryion URL"))?;
-        ensure_login(ctx).await?;
-        let recursive = ctx
-            .config
-            .extractor_value("aryion", "recursive")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true);
+        extract_aryion_impl(ctx, url, None).await
+    }
 
-        let mut extra = BTreeMap::new();
-        let mut user_hint: Option<String> = None;
-        let ids_with_folder: Vec<(String, String)> = match &mode {
-            Mode::Gallery { user, latest } => {
-                user_hint = Some(user.clone());
-                extra.insert("user".into(), user.clone());
-                if *latest && !recursive {
-                    let encoded: String = url::form_urlencoded::byte_serialize(user.as_bytes()).collect();
-                    let start = format!("{ROOT}/g4/latest.php?name={encoded}");
-                    fetch_ids_next(ctx, &start)
-                        .await?
-                        .into_iter()
-                        .map(|id| (id, String::new()))
-                        .collect()
-                } else {
-                    fetch_ids_paginated(
-                        ctx,
-                        &format!("{ROOT}/g4/gallery/{user}"),
-                        &[],
-                        "class='gallery-item' id=",
-                        "'",
-                        &[],
-                    )
-                    .await?
-                    .into_iter()
-                    .map(|id| (id, String::new()))
-                    .collect()
-                }
-            }
-            Mode::Favorite { user, folder } => {
-                user_hint = Some(user.clone());
-                extra.insert("user".into(), user.clone());
-                let base = format!("{ROOT}/g4/favorites/{user}");
-                fetch_folder_ids(ctx, &base, folder.clone(), recursive).await?
-            }
-            Mode::Watch => {
-                if ctx.client.cookie_value(ROOT, "phpbb3_rl7a3_sid").is_none() {
-                    bail!("aryion watched submissions require authentication (cookies or username/password config)");
-                }
-                fetch_ids_paginated(
-                    ctx,
-                    &format!("{ROOT}/g4/messagepage.php"),
-                    &[],
-                    "data-item-id=\"",
-                    "\"",
-                    &[("Cookie", "g4p_msgpage_style=plain")],
-                )
-                .await?
-                .into_iter()
-                .map(|id| (id, String::new()))
-                .collect()
-            }
-            Mode::Tag { params } => {
-                let search_tags = params
-                    .iter()
-                    .find(|(key, _)| key == "tag")
-                    .map(|(_, value)| value.clone())
-                    .unwrap_or_default();
-                extra.insert("search_tags".into(), search_tags);
-                fetch_ids_paginated(
-                    ctx,
-                    &format!("{ROOT}/g4/tags.php"),
-                    params,
-                    "class='gallery-item' id=",
-                    "'",
-                    &[],
-                )
-                .await?
-                .into_iter()
-                .map(|id| (id, String::new()))
-                .collect()
-            }
-            Mode::Search { query } => {
-                let pairs: Vec<(String, String)> = Url::parse(&format!("https://x/?{query}"))
-                    .map(|parsed| {
-                        parsed
-                            .query_pairs()
-                            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let search_q = pairs
-                    .iter()
-                    .find_map(|(key, value)| {
-                        if matches!(key.as_str(), "q" | "tags" | "user") {
-                            Some(value.clone())
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_default();
-                extra.insert("search_q".into(), search_q);
-                let start = format!("{ROOT}/g4/search.php?{query}");
-                fetch_ids_next(ctx, &start)
-                    .await?
-                    .into_iter()
-                    .map(|id| (id, String::new()))
-                    .collect()
-            }
-            Mode::Post { id } => vec![(id.clone(), String::new())],
-        };
-
-        let mut items = Vec::new();
-        for (post_id, folder) in &ids_with_folder {
-            let mut item_extra = extra.clone();
-            item_extra.insert("folder".into(), folder.clone());
-            match parse_post(ctx, post_id, user_hint.as_deref(), &item_extra).await? {
-                PostOutcome::Item(item) => items.push(item),
-                PostOutcome::Skip | PostOutcome::Folder => {}
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_aryion_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
-        Ok(Extraction { items, queue: Vec::new() })
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -608,6 +527,147 @@ impl Extractor for AryionExtractor {
     fn filename_format(&self) -> &'static str {
         "{filename}.{extension}"
     }
+}
+
+async fn emit_aryion_posts(
+    ctx: &Ctx<'_>,
+    ids_with_folder: &[(String, String)],
+    user_hint: Option<&str>,
+    extra: &BTreeMap<String, String>,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<bool> {
+    for (post_id, folder) in ids_with_folder {
+        let mut item_extra = extra.clone();
+        item_extra.insert("folder".into(), folder.clone());
+        match parse_post(ctx, post_id, user_hint, &item_extra).await? {
+            PostOutcome::Item(item) => {
+                if let Some(sender) = tx {
+                    if sender.send(item).is_err() {
+                        return Ok(true);
+                    }
+                } else {
+                    items_out.push(item);
+                }
+            }
+            PostOutcome::Skip | PostOutcome::Folder => {}
+        }
+    }
+    Ok(false)
+}
+
+async fn extract_aryion_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported aryion URL"))?;
+    ensure_login(ctx).await?;
+    let recursive = ctx
+        .config
+        .extractor_value("aryion", "recursive")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+
+    let mut extra = BTreeMap::new();
+    let mut items = Vec::new();
+    match &mode {
+        Mode::Gallery { user, latest } => {
+            extra.insert("user".into(), user.clone());
+            if *latest && !recursive {
+                let encoded: String = url::form_urlencoded::byte_serialize(user.as_bytes()).collect();
+                let start = format!("{ROOT}/g4/latest.php?name={encoded}");
+                fetch_and_emit_next(ctx, &start, Some(user.as_str()), &extra, &mut items, tx).await?;
+            } else {
+                fetch_and_emit_paginated(
+                    ctx,
+                    &format!("{ROOT}/g4/gallery/{user}"),
+                    &[],
+                    "class='gallery-item' id='",
+                    "'",
+                    &[],
+                    Some(user.as_str()),
+                    &extra,
+                    &mut items,
+                    tx,
+                )
+                .await?;
+            }
+        }
+        Mode::Favorite { user, folder } => {
+            extra.insert("user".into(), user.clone());
+            let base = format!("{ROOT}/g4/favorites/{user}");
+            let pairs = fetch_folder_ids(ctx, &base, folder.clone(), recursive).await?;
+            emit_aryion_posts(ctx, &pairs, Some(user.as_str()), &extra, &mut items, tx).await?;
+        }
+        Mode::Watch => {
+            if ctx.client.cookie_value(ROOT, "phpbb3_rl7a3_sid").is_none() {
+                bail!("aryion watched submissions require authentication (cookies or username/password config)");
+            }
+            fetch_and_emit_paginated(
+                ctx,
+                &format!("{ROOT}/g4/messagepage.php"),
+                &[],
+                "data-item-id=\"",
+                "\"",
+                &[("Cookie", "g4p_msgpage_style=plain")],
+                None,
+                &extra,
+                &mut items,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Tag { params } => {
+            let search_tags = params
+                .iter()
+                .find(|(key, _)| key == "tag")
+                .map(|(_, value)| value.clone())
+                .unwrap_or_default();
+            extra.insert("search_tags".into(), search_tags);
+            fetch_and_emit_paginated(
+                ctx,
+                &format!("{ROOT}/g4/tags.php"),
+                params,
+                "class='gallery-item' id='",
+                "'",
+                &[],
+                None,
+                &extra,
+                &mut items,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Search { query } => {
+            let pairs: Vec<(String, String)> = Url::parse(&format!("https://x/?{query}"))
+                .map(|parsed| {
+                    parsed
+                        .query_pairs()
+                        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let search_q = pairs
+                .iter()
+                .find_map(|(key, value)| {
+                    if matches!(key.as_str(), "q" | "tags" | "user") {
+                        Some(value.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            extra.insert("search_q".into(), search_q);
+            let start = format!("{ROOT}/g4/search.php?{query}");
+            fetch_and_emit_next(ctx, &start, None, &extra, &mut items, tx).await?;
+        }
+        Mode::Post { id } => {
+            let batch = vec![(id.clone(), String::new())];
+            emit_aryion_posts(ctx, &batch, None, &extra, &mut items, tx).await?;
+        }
+    }
+    Ok(Extraction { items, queue: Vec::new() })
 }
 
 #[cfg(test)]
@@ -681,5 +741,12 @@ mod tests {
             normalize_http_date("  Wed, 21 Oct 2015 07:28:00 GMT  "),
             "Wed, 21 Oct 2015 07:28:00 GMT"
         );
+        assert_eq!(
+            extract_all("<li class='gallery-item' id='98765'>", "class='gallery-item' id='", "'"),
+            vec!["98765".to_string()]
+        );
+        assert!(is_valid_post_id("98765"));
+        assert!(!is_valid_post_id(""));
+        assert!(!is_valid_post_id("abc"));
     }
 }

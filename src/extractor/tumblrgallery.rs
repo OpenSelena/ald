@@ -176,119 +176,20 @@ impl Extractor for TumblrgalleryExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported tumblrgallery URL"))?;
-        match mode {
-            Mode::Tumblrblog { gallery_id } => {
-                let first_url = format!("{ROOT}/tumblrblog/gallery/{gallery_id}.html");
-                let first_page = ctx.client.get_text(&first_url, &[]).await?;
-                let title = unescape_html(between(&first_page, "<h1>", "</h1>").trim());
-                let folder = format!("{gallery_id} {title}").trim().to_string();
+        extract_tumblrgallery_impl(ctx, url, None).await
+    }
 
-                let mut items = Vec::new();
-                let mut seen_urls = HashSet::new();
-                for pnum in 1..=1000 {
-                    let page_url = format!("{ROOT}/tumblrblog/gallery/{gallery_id}/{pnum}.html");
-                    let (redir_status, _) = ctx.client.redirect_location(&page_url, &[]).await?;
-                    if redir_status >= 300 {
-                        break;
-                    }
-                    let (status, page) = ctx.client.get_text_status(&page_url, &[]).await?;
-                    if status >= 300 {
-                        break;
-                    }
-                    let mut fresh = 0usize;
-                    for media_url in urls_from_page(&page) {
-                        if seen_urls.insert(media_url.clone()) {
-                            fresh += 1;
-                            let num = items.len() + 1;
-                            items.push(build_item(
-                                media_url,
-                                &gallery_id,
-                                &title,
-                                &folder,
-                                None,
-                                num,
-                            ));
-                        }
-                    }
-                    if fresh == 0 {
-                        break;
-                    }
-                }
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Post { gallery_id } => {
-                let page_url = format!("{ROOT}/post/{gallery_id}.html");
-                let page = ctx.client.get_text(&page_url, &[]).await?;
-                let title = clean_post_title(&page);
-                let folder = format!("{gallery_id} {title}").trim().to_string();
-                let urls = urls_from_page(&page);
-                let items = urls
-                    .into_iter()
-                    .enumerate()
-                    .map(|(idx, media_url)| {
-                        build_item(media_url, &gallery_id, &title, &folder, None, idx + 1)
-                    })
-                    .collect();
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Search { query } => {
-                let mut items = Vec::new();
-                let mut page_url = format!("{ROOT}/s.php?q={query}");
-                let mut seen_pages = HashSet::new();
-                let mut seen_posts = HashSet::new();
-
-                for _ in 0..500 {
-                    if !seen_pages.insert(page_url.clone()) {
-                        break;
-                    }
-                    let page = ctx.client.get_text(&page_url, &[]).await?;
-                    for gallery_id in extract_search_gallery_ids(&page) {
-                        if !seen_posts.insert(gallery_id.clone()) {
-                            continue;
-                        }
-                        let post_url = format!("{ROOT}/post/{gallery_id}.html");
-                        let post_page = ctx.client.get_text(&post_url, &[]).await?;
-                        let title = clean_post_title(&post_page);
-                        for media_url in urls_from_page(&post_page) {
-                            let num = items.len() + 1;
-                            items.push(build_item(
-                                media_url,
-                                &gallery_id,
-                                &title,
-                                &query,
-                                Some(&query),
-                                num,
-                            ));
-                        }
-                    }
-                    let next_rel = unescape_html(between(
-                        &page,
-                        "</span> <a class=\"btn btn-primary\" href=\"",
-                        "\"",
-                    ));
-                    if next_rel.is_empty() {
-                        break;
-                    }
-                    let next_url = join_url(ROOT, &next_rel);
-                    if next_url == page_url {
-                        break;
-                    }
-                    page_url = next_url;
-                }
-
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_tumblrgallery_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -298,6 +199,148 @@ impl Extractor for TumblrgalleryExtractor {
     fn filename_format(&self) -> &'static str {
         "{category}_{gallery_id}_{num:>03}_{id}.{extension}"
     }
+}
+
+async fn emit_tumblrgallery_item(
+    item: MediaItem,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> bool {
+    if let Some(sender) = tx {
+        sender.send(item).is_err()
+    } else {
+        items_out.push(item);
+        false
+    }
+}
+
+async fn extract_tumblrgallery_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported tumblrgallery URL"))?;
+    match mode {
+        Mode::Tumblrblog { gallery_id } => {
+            let first_url = format!("{ROOT}/tumblrblog/gallery/{gallery_id}.html");
+            let first_page = ctx.client.get_text(&first_url, &[]).await?;
+            let title = unescape_html(between(&first_page, "<h1>", "</h1>").trim());
+            let folder = format!("{gallery_id} {title}").trim().to_string();
+
+            let mut items = Vec::new();
+            let mut count = 0usize;
+            let mut seen_urls = HashSet::new();
+            'blog_loop: for pnum in 1..=1000 {
+                let page_url = format!("{ROOT}/tumblrblog/gallery/{gallery_id}/{pnum}.html");
+                let (redir_status, _) = ctx.client.redirect_location(&page_url, &[]).await?;
+                if redir_status >= 300 {
+                    break;
+                }
+                let (status, page) = ctx.client.get_text_status(&page_url, &[]).await?;
+                if status >= 300 {
+                    break;
+                }
+                let mut fresh = 0usize;
+                for media_url in urls_from_page(&page) {
+                    if seen_urls.insert(media_url.clone()) {
+                        fresh += 1;
+                        count += 1;
+                        let item = build_item(
+                            media_url,
+                            &gallery_id,
+                            &title,
+                            &folder,
+                            None,
+                            count,
+                        );
+                        if emit_tumblrgallery_item(item, &mut items, tx).await {
+                            break 'blog_loop;
+                        }
+                    }
+                }
+                if fresh == 0 {
+                    break;
+                }
+            }
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Post { gallery_id } => {
+            let page_url = format!("{ROOT}/post/{gallery_id}.html");
+            let page = ctx.client.get_text(&page_url, &[]).await?;
+            let title = clean_post_title(&page);
+            let folder = format!("{gallery_id} {title}").trim().to_string();
+            let urls = urls_from_page(&page);
+            let items = urls
+                .into_iter()
+                .enumerate()
+                .map(|(idx, media_url)| {
+                    build_item(media_url, &gallery_id, &title, &folder, None, idx + 1)
+                })
+                .collect();
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Search { query } => {
+            let mut items = Vec::new();
+            let mut count = 0usize;
+            let mut page_url = format!("{ROOT}/s.php?q={query}");
+            let mut seen_pages = HashSet::new();
+            let mut seen_posts = HashSet::new();
+
+            'search_loop: for _ in 0..500 {
+                if !seen_pages.insert(page_url.clone()) {
+                    break;
+                }
+                let page = ctx.client.get_text(&page_url, &[]).await?;
+                for gallery_id in extract_search_gallery_ids(&page) {
+                    if !seen_posts.insert(gallery_id.clone()) {
+                        continue;
+                    }
+                    let post_url = format!("{ROOT}/post/{gallery_id}.html");
+                    let post_page = ctx.client.get_text(&post_url, &[]).await?;
+                    let title = clean_post_title(&post_page);
+                    for media_url in urls_from_page(&post_page) {
+                        count += 1;
+                        let item = build_item(
+                            media_url,
+                            &gallery_id,
+                            &title,
+                            &query,
+                            Some(&query),
+                            count,
+                        );
+                        if emit_tumblrgallery_item(item, &mut items, tx).await {
+                            break 'search_loop;
+                        }
+                    }
+                }
+                let next_rel = unescape_html(between(
+                    &page,
+                    "</span> <a class=\"btn btn-primary\" href=\"",
+                    "\"",
+                ));
+                if next_rel.is_empty() {
+                    break;
+                }
+                let next_url = join_url(ROOT, &next_rel);
+                if next_url == page_url {
+                    break;
+                }
+                page_url = next_url;
+            }
+
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+    }
+}
 
     fn archive_format(&self) -> &'static str {
         "{category}_{gallery_id}_{id}_{num}"

@@ -7,6 +7,7 @@ use url::Url;
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://piczel.tv";
+const API_ROOT: &str = "https://api.piczel.tv";
 
 #[derive(Debug, Clone)]
 enum Mode {
@@ -120,13 +121,26 @@ async fn paginate_endpoint(ctx: &Ctx<'_>, base: &str) -> Result<Vec<MediaItem>> 
     let mut items = Vec::new();
     let mut page = 1u64;
     for _ in 0..200 {
-        let resp = ctx.client.get_json(&format!("{base}?page={page}"), &[]).await?;
-        if let Some(arr) = resp.get("data").and_then(Value::as_array) {
+        let resp = ctx.client.get_json(&format!("{base}/{page}"), &[]).await?;
+        let data_arr = resp
+            .as_array()
+            .or_else(|| resp.get("data").and_then(Value::as_array));
+        if let Some(arr) = data_arr {
+            if arr.is_empty() {
+                break;
+            }
             for post in arr {
                 items.extend(post_to_items(post));
             }
+        } else {
+            break;
         }
         let Some(next) = resp.pointer("/meta/next_page").and_then(Value::as_u64) else {
+            // Unwrapped array responses paginate by incrementing until empty page
+            if resp.is_array() {
+                page += 1;
+                continue;
+            }
             break;
         };
         if next == 0 {
@@ -157,15 +171,15 @@ impl Extractor for PiczelExtractor {
             Mode::Image { id } => {
                 let post = ctx
                     .client
-                    .get_json(&format!("{ROOT}/api/gallery/{id}"), &[])
+                    .get_json(&format!("{API_ROOT}/gallery/{id}"), &[])
                     .await?;
                 post_to_items(&post)
             }
             Mode::User { user } => {
-                paginate_endpoint(ctx, &format!("{ROOT}/api/users/{user}/gallery")).await?
+                paginate_endpoint(ctx, &format!("{API_ROOT}/users/{user}/gallery")).await?
             }
             Mode::Folder { folder_id } => {
-                paginate_endpoint(ctx, &format!("{ROOT}/api/gallery/folder/{folder_id}")).await?
+                paginate_endpoint(ctx, &format!("{API_ROOT}/gallery/folder/{folder_id}/page")).await?
             }
         };
         Ok(Extraction {

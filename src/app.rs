@@ -699,6 +699,7 @@ pub async fn run(args: Cli) -> Result<()> {
         ytdl_module: config.ytdl_module.clone(),
         ytdl_outtmpl: config.ytdl_outtmpl.clone(),
         ytdl_forward_cookies: config.ytdl_forward_cookies,
+        ytdl_cookies_from_browser: config.browser_cookies.clone(),
         ytdl_verify: config.ytdl_verify,
         ytdl_progress: config.ytdl_progress,
         ytdl_cmdline_args: config.ytdl_cmdline_args.clone(),
@@ -819,7 +820,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 &entry_actions,
                 &mut action_status,
                 "warning",
-                &format!("[{category}] custom OpenSSL 'ciphers' strings are managed automatically by rustls"),
+                &format!("[{category}] custom OpenSSL 'ciphers' strings are managed by the TLS backend"),
             )
             .await;
             if ctrl.exit_code.is_some() {

@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use tokio::sync::mpsc;
 use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
@@ -34,8 +35,8 @@ const QUERY_SUBREDDIT: &str = r#"query SubredditQuery($url: String!, $iterator: 
     }
 }"#;
 
-const QUERY_SUBREDDIT_CHILDREN: &str = r#"query SubredditChildrenQuery($subredditId: Int!, $iterator: String, $filter: GalleryFilter, $sortBy: GallerySortBy, $limit: Int!, $isNsfw: Boolean) {
-    getSubredditChildren(data: { subredditId: $subredditId, iterator: $iterator, filter: $filter, limit: $limit, sortBy: $sortBy, isNsfw: $isNsfw }) {
+const QUERY_SUBREDDIT_CHILDREN: &str = r#"query SubredditChildrenQuery($subredditId: Int!, $iterator: String, $filter: GalleryFilter, $sortBy: GallerySortBy, $limit: Int!, $nsfw: NsfwFilter) {
+    getSubredditChildren(data: { subredditId: $subredditId, iterator: $iterator, filter: $filter, limit: $limit, sortBy: $sortBy, nsfw: $nsfw }) {
         iterator items {
             __typename id url title subredditId subredditTitle subredditUrl
             username displayName
@@ -45,8 +46,8 @@ const QUERY_SUBREDDIT_CHILDREN: &str = r#"query SubredditChildrenQuery($subreddi
     }
 }"#;
 
-const QUERY_USER_POSTS: &str = r#"query UserPostsQuery($username: String!, $iterator: String, $limit: Int!, $filter: GalleryFilter, $sortBy: GallerySortBy, $isNsfw: Boolean) {
-    getUserPosts(data: { username: $username, iterator: $iterator, limit: $limit, filter: $filter, sortBy: $sortBy, isNsfw: $isNsfw }) {
+const QUERY_USER_POSTS: &str = r#"query UserPostsQuery($username: String!, $iterator: String, $limit: Int!, $filter: GalleryFilter, $sortBy: GallerySortBy, $nsfw: NsfwFilter) {
+    getUserPosts(data: { username: $username, iterator: $iterator, limit: $limit, filter: $filter, sortBy: $sortBy, nsfw: $nsfw }) {
         iterator items {
             __typename id url title posted_by reddit_posted_by subredditId subredditTitle subredditUrl
             username displayName
@@ -62,8 +63,8 @@ const QUERY_LOGIN: &str = r#"query LoginQuery($username: String!, $password: Str
     }
 }"#;
 
-const QUERY_FOLLOWING: &str = r#"query GetFollowingSubreddits($iterator: String, $limit: Int!, $filter: GalleryFilter, $isNsfw: Boolean, $sortBy: GallerySortBy) {
-    getFollowingSubreddits(data: { isNsfw: $isNsfw, limit: $limit, filter: $filter, iterator: $iterator, sortBy: $sortBy }) {
+const QUERY_FOLLOWING: &str = r#"query GetFollowingSubreddits($iterator: String, $limit: Int!, $filter: GalleryFilter, $nsfw: NsfwFilter, $sortBy: GallerySortBy) {
+    getFollowingSubreddits(data: { nsfw: $nsfw, limit: $limit, filter: $filter, iterator: $iterator, sortBy: $sortBy }) {
         iterator items { __typename id url title }
     }
 }"#;
@@ -276,6 +277,7 @@ async fn paginate_scrolller(
     mut vars: Value,
     initial: Option<Value>,
     token: Option<&str>,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     let mut cur_container = initial.filter(|c| {
@@ -301,7 +303,25 @@ async fn paginate_scrolller(
             if arr.is_empty() {
                 break;
             }
-            out.extend(arr.iter().cloned());
+            if let Some(sender) = tx {
+                let mut closed = false;
+                for post in arr {
+                    for item in post_to_items(post) {
+                        if sender.send(item).is_err() {
+                            closed = true;
+                            break;
+                        }
+                    }
+                    if closed {
+                        break;
+                    }
+                }
+                if closed {
+                    break;
+                }
+            } else {
+                out.extend(arr.iter().cloned());
+            }
         } else {
             break;
         }
@@ -319,6 +339,146 @@ async fn paginate_scrolller(
     Ok(out)
 }
 
+async fn extract_scrolller_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported scrolller URL"))?;
+    let token = maybe_login(ctx).await;
+    let tok_ref = token.as_deref();
+
+    match mode {
+        Mode::Post { slug } => {
+            let data = graphql(
+                ctx,
+                "SubredditPostQuery",
+                QUERY_POST,
+                json!({ "url": format!("/{slug}") }),
+                tok_ref,
+                true,
+            )
+            .await?;
+            let post = data
+                .get("getPost")
+                .ok_or_else(|| anyhow!("scrolller post {slug}: not found"))?;
+            let items = post_to_items(post);
+            if let Some(sender) = tx {
+                for item in items {
+                    let _ = sender.send(item);
+                }
+                return Ok(Extraction::default());
+            }
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Subreddit { path, filter } => {
+            let sub_data = graphql(
+                ctx,
+                "SubredditQuery",
+                QUERY_SUBREDDIT,
+                json!({
+                    "url": path,
+                    "filter": filter,
+                    "sortBy": "RANDOM",
+                    "limit": 50,
+                }),
+                tok_ref,
+                true,
+            )
+            .await?;
+            let sub = sub_data
+                .get("getSubreddit")
+                .ok_or_else(|| anyhow!("scrolller subreddit {path}: not found"))?;
+            let sid = sub.get("id").and_then(Value::as_u64).unwrap_or(0);
+            let is_nsfw = sub.get("isNsfw").and_then(Value::as_bool).unwrap_or(false);
+            let nsfw = if is_nsfw { "NSFW" } else { "SFW" };
+            let children = sub.get("children").cloned();
+            let posts = paginate_scrolller(
+                ctx,
+                "SubredditChildrenQuery",
+                QUERY_SUBREDDIT_CHILDREN,
+                json!({
+                    "subredditId": sid,
+                    "iterator": Value::Null,
+                    "filter": filter,
+                    "sortBy": "RANDOM",
+                    "limit": 50,
+                    "nsfw": nsfw,
+                }),
+                children,
+                tok_ref,
+                tx,
+            )
+            .await?;
+            let items = posts.iter().flat_map(post_to_items).collect();
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::User { user } => {
+            let vars = json!({
+                "username": user,
+                "iterator": Value::Null,
+                "limit": 40,
+                "filter": Value::Null,
+                "sortBy": "RANDOM",
+                "nsfw": "ALL",
+            });
+            let data = graphql(ctx, "UserPostsQuery", QUERY_USER_POSTS, vars.clone(), tok_ref, true).await?;
+            let initial = data.get("getUserPosts").cloned();
+            let posts = paginate_scrolller(
+                ctx,
+                "UserPostsQuery",
+                QUERY_USER_POSTS,
+                vars,
+                initial,
+                tok_ref,
+                tx,
+            )
+            .await?;
+            let items = posts.iter().flat_map(post_to_items).collect();
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Following => {
+            if tok_ref.is_none() {
+                return Err(anyhow!("scrolller /following requires username & password"));
+            }
+            let subs = paginate_scrolller(
+                ctx,
+                "GetFollowingSubreddits",
+                QUERY_FOLLOWING,
+                json!({
+                    "iterator": Value::Null,
+                    "filter": Value::Null,
+                    "limit": 10,
+                    "nsfw": "SFW",
+                    "sortBy": "RANDOM",
+                }),
+                None,
+                tok_ref,
+                None,
+            )
+            .await?;
+            let queue = subs
+                .iter()
+                .filter_map(|s| s.get("url").and_then(Value::as_str))
+                .map(|u| format!("{ROOT}{u}"))
+                .collect();
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
+        }
+    }
+}
+
 #[async_trait]
 impl Extractor for ScrolllerExtractor {
     fn name(&self) -> &'static str {
@@ -334,139 +494,20 @@ impl Extractor for ScrolllerExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported scrolller URL"))?;
-        let token = maybe_login(ctx).await;
-        let tok_ref = token.as_deref();
+        extract_scrolller_impl(ctx, url, None).await
+    }
 
-        match mode {
-            Mode::Post { slug } => {
-                let data = graphql(
-                    ctx,
-                    "SubredditPostQuery",
-                    QUERY_POST,
-                    json!({ "url": format!("/{slug}") }),
-                    tok_ref,
-                    true,
-                )
-                .await?;
-                let post = data
-                    .get("getPost")
-                    .ok_or_else(|| anyhow!("scrolller post {slug}: not found"))?;
-                Ok(Extraction {
-                    items: post_to_items(post),
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Subreddit { path, filter } => {
-                let sub_data = graphql(
-                    ctx,
-                    "SubredditQuery",
-                    QUERY_SUBREDDIT,
-                    json!({
-                        "url": path,
-                        "filter": filter,
-                        "sortBy": "RANDOM",
-                        "limit": 50,
-                    }),
-                    tok_ref,
-                    true,
-                )
-                .await?;
-                let sub = sub_data
-                    .get("getSubreddit")
-                    .ok_or_else(|| anyhow!("scrolller subreddit {path}: not found"))?;
-                let sid = sub.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let is_nsfw = sub.get("isNsfw").and_then(Value::as_bool).unwrap_or(false);
-                let children = sub.get("children").cloned();
-                let posts = paginate_scrolller(
-                    ctx,
-                    "SubredditChildrenQuery",
-                    QUERY_SUBREDDIT_CHILDREN,
-                    json!({
-                        "subredditId": sid,
-                        "iterator": Value::Null,
-                        "filter": filter,
-                        "sortBy": "RANDOM",
-                        "limit": 50,
-                        "isNsfw": is_nsfw,
-                    }),
-                    children,
-                    tok_ref,
-                )
-                .await?;
-                let items = posts.iter().flat_map(post_to_items).collect();
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::User { user } => {
-                let mut vars = json!({
-                    "username": user,
-                    "iterator": Value::Null,
-                    "limit": 40,
-                    "filter": Value::Null,
-                    "sortBy": "RANDOM",
-                    "isNsfw": true,
-                });
-                let data = graphql(ctx, "UserPostsQuery", QUERY_USER_POSTS, vars.clone(), tok_ref, true).await?;
-                let mut initial = data.get("getUserPosts").cloned();
-                let empty_nsfw = initial
-                    .as_ref()
-                    .and_then(|c| c.get("items"))
-                    .and_then(Value::as_array)
-                    .is_none_or(|a| a.is_empty());
-                if empty_nsfw {
-                    if let Some(obj) = vars.as_object_mut() {
-                        obj.insert("isNsfw".into(), json!(false));
-                    }
-                    initial = None;
-                }
-                let posts = paginate_scrolller(
-                    ctx,
-                    "UserPostsQuery",
-                    QUERY_USER_POSTS,
-                    vars,
-                    initial,
-                    tok_ref,
-                )
-                .await?;
-                let items = posts.iter().flat_map(post_to_items).collect();
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Following => {
-                if tok_ref.is_none() {
-                    return Err(anyhow!("scrolller /following requires username & password"));
-                }
-                let subs = paginate_scrolller(
-                    ctx,
-                    "GetFollowingSubreddits",
-                    QUERY_FOLLOWING,
-                    json!({
-                        "iterator": Value::Null,
-                        "filter": Value::Null,
-                        "limit": 10,
-                        "isNsfw": false,
-                        "sortBy": "RANDOM",
-                    }),
-                    None,
-                    tok_ref,
-                )
-                .await?;
-                let queue = subs
-                    .iter()
-                    .filter_map(|s| s.get("url").and_then(Value::as_str))
-                    .map(|u| format!("{ROOT}{u}"))
-                    .collect();
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_scrolller_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 }
 
@@ -499,5 +540,8 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://cdn.scrolller.com/orig.jpg");
         assert_eq!(items[0].fields["subreddit"], "Landscapes");
+        assert!(QUERY_SUBREDDIT_CHILDREN.contains("$nsfw: NsfwFilter"));
+        assert!(QUERY_USER_POSTS.contains("$nsfw: NsfwFilter"));
+        assert!(QUERY_FOLLOWING.contains("$nsfw: NsfwFilter"));
     }
 }

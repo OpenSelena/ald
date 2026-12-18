@@ -175,15 +175,18 @@ async fn paginate_show_block(
     ];
 
     for _ in 0..200 {
-        if last_id.is_empty() {
+        if !should_continue_last_id(&last_id) {
             break;
         }
+        let prev_last = last_id.clone();
         let url = format!("{ROOT}/show_block.php?type=getNextPageData&{query_prefix}&lastId={last_id}");
         let resp = ctx.client.get_json(&url, &headers).await?;
+        let mut added = false;
         if let Some(html_data) = resp.get("data").and_then(Value::as_str) {
             for pid in extract_sorted_photo_ids(html_data) {
                 if seen.insert(pid.clone()) {
                     ids.push(pid);
+                    added = true;
                 }
             }
         }
@@ -191,8 +194,15 @@ async fn paginate_show_block(
             .get("lastId")
             .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
             .unwrap_or_default();
+        if last_id == prev_last || !added {
+            break;
+        }
     }
     Ok(ids)
+}
+
+fn should_continue_last_id(last_id: &str) -> bool {
+    !last_id.is_empty() && last_id != "0"
 }
 
 #[async_trait]
@@ -210,83 +220,151 @@ impl Extractor for Photo35Extractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported 35photo URL"))?;
-        let (photo_ids, hint): (Vec<String>, Option<String>) = match mode {
-            Mode::Photo { id } => (vec![id], None),
-            Mode::User { user } => {
-                let html = ctx.client.get_text(&format!("{ROOT}/{user}/"), &[]).await?;
-                let uid = user_id_re()
-                    .captures(&html)
-                    .and_then(|c| c.get(1))
-                    .map(|m| m.as_str().to_string())
-                    .ok_or_else(|| anyhow!("35photo user_id not found for {user}"))?;
-                let ids = paginate_show_block(
-                    ctx,
-                    &format!("page=photoUser&user_id={uid}"),
-                    "999999999".to_string(),
-                    Vec::new(),
-                )
-                .await?;
-                (ids, None)
+        extract_35photo_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_35photo_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn emit_photo35_ids(
+    ctx: &Ctx<'_>,
+    pids: Vec<String>,
+    hint: Option<&str>,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<bool> {
+    for pid in pids {
+        let data = ctx
+            .client
+            .get_json(&format!("{API_ROOT}?method=photo.getData&photoId={pid}"), &[])
+            .await?;
+        let batch = photo_json_to_items(&pid, &data, hint);
+        if let Some(sender) = tx {
+            for item in batch {
+                if sender.send(item).is_err() {
+                    return Ok(true);
+                }
             }
-            Mode::Genre { id, is_new } => {
-                let suffix = if is_new { "/new/" } else { "/" };
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/genre_{id}{suffix}"), &[])
-                    .await?;
-                let snippet = between(&html, r#" class="photo"#, "\n");
-                let initial = extract_sorted_photo_ids(snippet);
-                let last_id = initial.last().cloned().unwrap_or_default();
+        } else {
+            items_out.extend(batch);
+        }
+    }
+    Ok(false)
+}
+
+async fn extract_35photo_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported 35photo URL"))?;
+    let mut items = Vec::new();
+    match mode {
+        Mode::Photo { id } => {
+            emit_photo35_ids(ctx, vec![id], None, &mut items, tx).await?;
+        }
+        Mode::User { user } => {
+            let html = ctx.client.get_text(&format!("{ROOT}/{user}/"), &[]).await?;
+            let uid = user_id_re()
+                .captures(&html)
+                .and_then(|c| c.get(1))
+                .map(|m| m.as_str().to_string())
+                .ok_or_else(|| anyhow!("35photo user_id not found for {user}"))?;
+            let ids = paginate_show_block(
+                ctx,
+                &format!("page=photoUser&user_id={uid}"),
+                "999999999".to_string(),
+                Vec::new(),
+            )
+            .await?;
+            emit_photo35_ids(ctx, ids, None, &mut items, tx).await?;
+        }
+        Mode::Genre { id, is_new } => {
+            let suffix = if is_new { "/new/" } else { "/" };
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/genre_{id}{suffix}"), &[])
+                .await?;
+            let snippet = between(&html, r#" class="photo"#, "\n");
+            let initial = extract_sorted_photo_ids(snippet);
+            let mut seen: HashSet<String> = initial.iter().cloned().collect();
+            let mut last_id = initial.last().cloned().unwrap_or_default();
+            if !emit_photo35_ids(ctx, initial, None, &mut items, tx).await? {
                 let rating = if is_new { "0" } else { "50" };
-                let ids = paginate_show_block(
-                    ctx,
-                    &format!("page=genre&community_id={id}&photo_rating={rating}"),
-                    last_id,
-                    initial,
-                )
-                .await?;
-                (ids, None)
-            }
-            Mode::Tag { tag } => {
-                let mut ids = Vec::new();
-                let mut seen = HashSet::new();
-                for num in 1..=200 {
-                    let page_url = format!("{ROOT}/tags/{tag}/list_{num}/");
-                    let html = ctx.client.get_text(&page_url, &[]).await?;
-                    let found = extract_sorted_photo_ids(&html);
-                    if found.is_empty() {
+                let query_prefix = format!("page=genre&community_id={id}&photo_rating={rating}");
+                let headers = [
+                    ("Referer", ROOT),
+                    ("X-Requested-With", "XMLHttpRequest"),
+                ];
+                for _ in 0..200 {
+                    if !should_continue_last_id(&last_id) {
                         break;
                     }
-                    let mut added = false;
-                    for pid in found {
-                        if seen.insert(pid.clone()) {
-                            ids.push(pid);
-                            added = true;
+                    let prev_last = last_id.clone();
+                    let page_url = format!("{ROOT}/show_block.php?type=getNextPageData&{query_prefix}&lastId={last_id}");
+                    let resp = ctx.client.get_json(&page_url, &headers).await?;
+                    let mut new_ids = Vec::new();
+                    if let Some(html_data) = resp.get("data").and_then(Value::as_str) {
+                        for pid in extract_sorted_photo_ids(html_data) {
+                            if seen.insert(pid.clone()) {
+                                new_ids.push(pid);
+                            }
                         }
                     }
-                    if !added {
+                    if emit_photo35_ids(ctx, new_ids, None, &mut items, tx).await? {
+                        break;
+                    }
+                    last_id = resp
+                        .get("lastId")
+                        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+                        .unwrap_or_default();
+                    if last_id == prev_last {
                         break;
                     }
                 }
-                (ids, Some(tag.to_ascii_lowercase()))
             }
-        };
-
-        let mut items = Vec::new();
-        for pid in photo_ids {
-            let data = ctx
-                .client
-                .get_json(&format!("{API_ROOT}?method=photo.getData&photoId={pid}"), &[])
-                .await?;
-            items.extend(photo_json_to_items(&pid, &data, hint.as_deref()));
         }
-
-        Ok(Extraction {
-            items,
-            queue: Vec::new(),
-        })
+        Mode::Tag { tag } => {
+            let mut seen = HashSet::new();
+            let hint = tag.to_ascii_lowercase();
+            for num in 1..=200 {
+                let page_url = format!("{ROOT}/tags/{tag}/list_{num}/");
+                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let found = extract_sorted_photo_ids(&html);
+                if found.is_empty() {
+                    break;
+                }
+                let mut new_ids = Vec::new();
+                for pid in found {
+                    if seen.insert(pid.clone()) {
+                        new_ids.push(pid);
+                    }
+                }
+                if new_ids.is_empty() {
+                    break;
+                }
+                if emit_photo35_ids(ctx, new_ids, Some(&hint), &mut items, tx).await? {
+                    break;
+                }
+            }
+        }
     }
+
+    Ok(Extraction {
+        items,
+        queue: Vec::new(),
+    })
 }
 
 #[cfg(test)]
@@ -325,5 +403,8 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://cdn.35photo.pro/1.jpg");
         assert_eq!(items[1].fields.get("user").map(String::as_str), Some("alice"));
+        assert!(!should_continue_last_id("0"));
+        assert!(!should_continue_last_id(""));
+        assert!(should_continue_last_id("12345"));
     }
 }

@@ -195,41 +195,80 @@ impl Extractor for LivedoorExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode =
-            parse_mode(&url).ok_or_else(|| anyhow!("unsupported Livedoor URL: {url}"))?;
-        let mut items = Vec::new();
+        extract_livedoor_impl(ctx, url, None).await
+    }
 
-        match mode {
-            Mode::Post { user, post_id } => {
-                let page_url = format!("{ROOT}/{user}/archives/{post_id}.html");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                let (posts, _) = parse_posts_from_html(&html);
-                for post in &posts {
-                    items.extend(post_to_items(post, &user));
-                }
-            }
-            Mode::Blog { user } => {
-                let mut next_url = Some(format!("{ROOT}/{user}"));
-                let mut seen = HashSet::new();
-                while let Some(page_url) = next_url {
-                    if !seen.insert(page_url.clone()) {
-                        break;
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_livedoor_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn extract_livedoor_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode =
+        parse_mode(&url).ok_or_else(|| anyhow!("unsupported Livedoor URL: {url}"))?;
+    let mut items = Vec::new();
+
+    match mode {
+        Mode::Post { user, post_id } => {
+            let page_url = format!("{ROOT}/{user}/archives/{post_id}.html");
+            let html = ctx.client.get_text(&page_url, &[]).await?;
+            let (posts, _) = parse_posts_from_html(&html);
+            for post in &posts {
+                let batch = post_to_items(post, &user);
+                if let Some(sender) = tx {
+                    for item in batch {
+                        if sender.send(item).is_err() {
+                            return Ok(Extraction::default());
+                        }
                     }
-                    let html = ctx.client.get_text(&page_url, &[]).await?;
-                    let (posts, next) = parse_posts_from_html(&html);
-                    for post in &posts {
-                        items.extend(post_to_items(post, &user));
-                    }
-                    next_url = next;
+                } else {
+                    items.extend(batch);
                 }
             }
         }
-
-        Ok(Extraction {
-            items,
-            queue: Vec::new(),
-        })
+        Mode::Blog { user } => {
+            let mut next_url = Some(format!("{ROOT}/{user}"));
+            let mut seen = HashSet::new();
+            while let Some(page_url) = next_url {
+                if !seen.insert(page_url.clone()) {
+                    break;
+                }
+                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let (posts, next) = parse_posts_from_html(&html);
+                for post in &posts {
+                    let batch = post_to_items(post, &user);
+                    if let Some(sender) = tx {
+                        for item in batch {
+                            if sender.send(item).is_err() {
+                                return Ok(Extraction::default());
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
+                    }
+                }
+                next_url = next;
+            }
+        }
     }
+
+    Ok(Extraction {
+        items,
+        queue: Vec::new(),
+    })
 }
 
 #[cfg(test)]

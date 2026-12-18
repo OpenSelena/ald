@@ -239,9 +239,10 @@ fn unwrap_post_body(resp: &Value) -> Option<&Value> {
 async fn fetch_and_extract_posts(
     ctx: &Ctx<'_>,
     summaries: Vec<Value>,
-) -> Result<(Vec<MediaItem>, Vec<String>)> {
-    let mut items = Vec::new();
-    let mut queue = Vec::new();
+    items_out: &mut Vec<MediaItem>,
+    queue_out: &mut Vec<String>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<bool> {
     for summary in summaries {
         let pid = str_val(summary.get("id"));
         if pid.is_empty() {
@@ -263,9 +264,19 @@ async fn fetch_and_extract_posts(
             .as_ref()
             .and_then(unwrap_post_body)
             .unwrap_or(&summary);
-        extract_post_media(post_val, &mut items, &mut queue);
+        let mut batch = Vec::new();
+        extract_post_media(post_val, &mut batch, queue_out);
+        if let Some(sender) = tx {
+            for item in batch {
+                if sender.send(item).is_err() {
+                    return Ok(true);
+                }
+            }
+        } else {
+            items_out.extend(batch);
+        }
     }
-    Ok((items, queue))
+    Ok(false)
 }
 
 fn extract_post_list(body: &Value) -> Option<&[Value]> {
@@ -275,15 +286,22 @@ fn extract_post_list(body: &Value) -> Option<&[Value]> {
         .map(Vec::as_slice)
 }
 
-async fn paginate_list_endpoint(ctx: &Ctx<'_>, initial: String) -> Result<Vec<Value>> {
-    let mut out = Vec::new();
+async fn paginate_and_emit_list_endpoint(
+    ctx: &Ctx<'_>,
+    initial: String,
+    items_out: &mut Vec<MediaItem>,
+    queue_out: &mut Vec<String>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<()> {
     let mut next_url = Some(initial);
     for _ in 0..200 {
         let Some(u) = next_url.take() else { break };
         let resp = ctx.client.get_json(&u, &api_headers()).await?;
         let Some(body) = resp.get("body") else { break };
         if let Some(arr) = extract_post_list(body) {
-            out.extend(arr.iter().cloned());
+            if fetch_and_extract_posts(ctx, arr.to_vec(), items_out, queue_out, tx).await? {
+                break;
+            }
         }
         next_url = body
             .get("nextUrl")
@@ -291,7 +309,95 @@ async fn paginate_list_endpoint(ctx: &Ctx<'_>, initial: String) -> Result<Vec<Va
             .filter(|s| !s.is_empty())
             .map(str::to_string);
     }
-    Ok(out)
+    Ok(())
+}
+
+async fn extract_fanbox_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported fanbox URL"))?;
+    let mut items = Vec::new();
+    let mut queue = Vec::new();
+    match mode {
+        Mode::Redirect { creator_num } => {
+            let (_, final_url) = ctx
+                .client
+                .get_text_final(&format!("https://www.pixiv.net/fanbox/creator/{creator_num}"), &[])
+                .await?;
+            queue.push(final_url.to_string());
+        }
+        Mode::Post { id } => {
+            let resp = ctx
+                .client
+                .get_json(&format!("{API_ROOT}/post.info?postId={id}"), &api_headers())
+                .await?;
+            let post = unwrap_post_body(&resp)
+                .ok_or_else(|| anyhow!("fanbox post {id}: missing body"))?;
+            extract_post_media(post, &mut items, &mut queue);
+            if let Some(sender) = tx {
+                for item in items.drain(..) {
+                    let _ = sender.send(item);
+                }
+            }
+        }
+        Mode::Creator { creator } => {
+            let pages_resp = ctx
+                .client
+                .get_json(
+                    &format!("{API_ROOT}/post.paginateCreator?creatorId={creator}"),
+                    &api_headers(),
+                )
+                .await?;
+            let page_urls = pages_resp
+                .pointer("/body/pageUrls")
+                .or_else(|| pages_resp.get("body"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            for val in page_urls {
+                let Some(page_url) = val.as_str() else { continue };
+                let resp = ctx.client.get_json(page_url, &api_headers()).await?;
+                if let Some(arr) = resp.get("body").and_then(extract_post_list) {
+                    if fetch_and_extract_posts(ctx, arr.to_vec(), &mut items, &mut queue, tx).await? {
+                        break;
+                    }
+                }
+            }
+        }
+        Mode::Tag { creator, tag } => {
+            paginate_and_emit_list_endpoint(
+                ctx,
+                format!("{API_ROOT}/post.listTagged?creatorId={creator}&tag={tag}"),
+                &mut items,
+                &mut queue,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Home => {
+            paginate_and_emit_list_endpoint(
+                ctx,
+                format!("{API_ROOT}/post.listHome?limit=10"),
+                &mut items,
+                &mut queue,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Supporting => {
+            paginate_and_emit_list_endpoint(
+                ctx,
+                format!("{API_ROOT}/post.listSupporting?limit=10"),
+                &mut items,
+                &mut queue,
+                tx,
+            )
+            .await?;
+        }
+    }
+    Ok(Extraction { items, queue })
 }
 
 #[async_trait]
@@ -309,78 +415,20 @@ impl Extractor for FanboxExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported fanbox URL"))?;
-        match mode {
-            Mode::Redirect { creator_num } => {
-                let (_, final_url) = ctx
-                    .client
-                    .get_text_final(&format!("https://www.pixiv.net/fanbox/creator/{creator_num}"), &[])
-                    .await?;
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue: vec![final_url.to_string()],
-                })
-            }
-            Mode::Post { id } => {
-                let resp = ctx
-                    .client
-                    .get_json(&format!("{API_ROOT}/post.info?postId={id}"), &api_headers())
-                    .await?;
-                let post = unwrap_post_body(&resp)
-                    .ok_or_else(|| anyhow!("fanbox post {id}: missing body"))?;
-                let mut items = Vec::new();
-                let mut queue = Vec::new();
-                extract_post_media(post, &mut items, &mut queue);
-                Ok(Extraction { items, queue })
-            }
-            Mode::Creator { creator } => {
-                let pages_resp = ctx
-                    .client
-                    .get_json(
-                        &format!("{API_ROOT}/post.paginateCreator?creatorId={creator}"),
-                        &api_headers(),
-                    )
-                    .await?;
-                let page_urls = pages_resp
-                    .pointer("/body/pageUrls")
-                    .or_else(|| pages_resp.get("body"))
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                let mut posts = Vec::new();
-                for val in page_urls {
-                    let Some(page_url) = val.as_str() else { continue };
-                    let resp = ctx.client.get_json(page_url, &api_headers()).await?;
-                    if let Some(arr) = resp.get("body").and_then(extract_post_list) {
-                        posts.extend(arr.iter().cloned());
-                    }
-                }
-                let (items, queue) = fetch_and_extract_posts(ctx, posts).await?;
-                Ok(Extraction { items, queue })
-            }
-            Mode::Tag { creator, tag } => {
-                let posts = paginate_list_endpoint(
-                    ctx,
-                    format!("{API_ROOT}/post.listTagged?creatorId={creator}&tag={tag}"),
-                )
-                .await?;
-                let (items, queue) = fetch_and_extract_posts(ctx, posts).await?;
-                Ok(Extraction { items, queue })
-            }
-            Mode::Home => {
-                let posts =
-                    paginate_list_endpoint(ctx, format!("{API_ROOT}/post.listHome?limit=10")).await?;
-                let (items, queue) = fetch_and_extract_posts(ctx, posts).await?;
-                Ok(Extraction { items, queue })
-            }
-            Mode::Supporting => {
-                let posts =
-                    paginate_list_endpoint(ctx, format!("{API_ROOT}/post.listSupporting?limit=10"))
-                        .await?;
-                let (items, queue) = fetch_and_extract_posts(ctx, posts).await?;
-                Ok(Extraction { items, queue })
-            }
+        extract_fanbox_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_fanbox_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {

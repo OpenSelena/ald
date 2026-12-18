@@ -108,7 +108,8 @@ fn extract_resources(
             let Some(href) = best_href else {
                 continue;
             };
-            let img_url = format!("{base_url}{href}");
+            let raw_url = format!("{base_url}{href}");
+            let img_url = raw_url.replace("https://photos.adobe.io/v2/", "https://lightroom.adobe.com/v2c/");
             let num = start_num + items.len();
             let (mut stem, ext) = nameext_from_url(&img_url);
             if stem.is_empty() {
@@ -207,6 +208,16 @@ impl Extractor for LightroomExtractor {
             let start_num = items.len() + 1;
             let (page_items, next) =
                 extract_resources(&data, &href, &user, &title, start_num);
+            // Ensure final media URLs also work when `base_url` remained on photos.adobe.io
+            let page_items: Vec<MediaItem> = page_items
+                .into_iter()
+                .map(|mut item| {
+                    item.url = item
+                        .url
+                        .replace("https://photos.adobe.io/v2/", "https://lightroom.adobe.com/v2c/");
+                    item
+                })
+                .collect();
             items.extend(page_items);
             next_rel = next;
         }

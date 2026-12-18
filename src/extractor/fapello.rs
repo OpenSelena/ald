@@ -177,10 +177,19 @@ impl Extractor for FapelloExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported fapello URL"))?;
+        let html_headers = [
+            (
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+            ),
+            ("Sec-Fetch-Dest", "document"),
+            ("Sec-Fetch-Mode", "navigate"),
+            ("Sec-Fetch-Site", "same-origin"),
+        ];
         match mode {
             Mode::Post { root, model, id } => {
                 let page_url = format!("{root}/{model}/{id}/");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let html = ctx.client.get_text(&page_url, &html_headers).await?;
                 let item = parse_post_html(&root, &model, &id, &html)?;
                 Ok(Extraction {
                     items: vec![item],
@@ -192,7 +201,7 @@ impl Extractor for FapelloExtractor {
                 let mut seen = HashSet::new();
                 for num in 1..=MAX_PAGES {
                     let ajax_url = format!("{root}/ajax/model/{model}/page-{num}/");
-                    let page = ctx.client.get_text(&ajax_url, &[]).await?;
+                    let page = ctx.client.get_text(&ajax_url, &html_headers).await?;
                     if page.trim().is_empty() {
                         break;
                     }
@@ -220,7 +229,7 @@ impl Extractor for FapelloExtractor {
                 let mut seen = HashSet::new();
                 for num in 1..=MAX_PAGES {
                     let ajax_url = format!("{root}/ajax/{path}/page-{num}/");
-                    let page = ctx.client.get_text(&ajax_url, &[]).await?;
+                    let page = ctx.client.get_text(&ajax_url, &html_headers).await?;
                     if page.trim().is_empty() {
                         break;
                     }

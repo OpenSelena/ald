@@ -179,73 +179,104 @@ impl Extractor for XvideosExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported xvideos URL"))?;
-        match mode {
-            Mode::Gallery { user, gallery_id } => {
-                let first_url = format!("{ROOT}/profiles/{user}/photos/{gallery_id}");
-                let mut page = ctx.client.get_text(&first_url, &[]).await?;
-                let base_fields = parse_gallery_metadata(&page, &user, &gallery_id);
+        extract_xvideos_impl(ctx, url, None).await
+    }
 
-                let mut seen_urls = HashSet::new();
-                let mut seen_pages = HashSet::from([first_url.clone()]);
-                let mut items = Vec::new();
-                let mut page_url = first_url;
-
-                for page_idx in 0..200 {
-                    let urls = extract_gallery_images(&page);
-                    let mut fresh = 0usize;
-                    for media_url in urls {
-                        if seen_urls.insert(media_url.clone()) {
-                            fresh += 1;
-                            let num = items.len() + 1;
-                            let ext =
-                                extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
-                            let mut fields = base_fields.clone();
-                            fields.insert("num".into(), num.to_string());
-                            fields.insert("filename".into(), format!("xvideos_{gallery_id}_{num:03}"));
-                            fields.insert("extension".into(), ext);
-                            items.push(MediaItem {
-                                url: media_url,
-                                fields,
-                                referer: Some(page_url.clone()),
-                            });
-                        }
-                    }
-
-                    if fresh == 0 || items.len() % 500 != 0 || page_idx == 199 {
-                        break;
-                    }
-                    let Some(next_path) = extract_next_page_path(&page) else {
-                        break;
-                    };
-                    let next_url = join_url(ROOT, &next_path);
-                    if !seen_pages.insert(next_url.clone()) {
-                        break;
-                    }
-                    page = ctx.client.get_text(&next_url, &[]).await?;
-                    page_url = next_url;
-                }
-
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::User { user } => {
-                let page_url = format!("{ROOT}/profiles/{user}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                let queue = parse_user_galleries(&html, &user)?;
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_xvideos_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
         "{category}/{user_name}/{gallery_id} {gallery_title}"
     }
+}
+
+async fn extract_xvideos_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported xvideos URL"))?;
+    match mode {
+        Mode::Gallery { user, gallery_id } => {
+            let first_url = format!("{ROOT}/profiles/{user}/photos/{gallery_id}");
+            let mut page = ctx.client.get_text(&first_url, &[]).await?;
+            let base_fields = parse_gallery_metadata(&page, &user, &gallery_id);
+
+            let mut seen_urls = HashSet::new();
+            let mut seen_pages = HashSet::from([first_url.clone()]);
+            let mut items = Vec::new();
+            let mut count = 0usize;
+            let mut page_url = first_url;
+
+            for page_idx in 0..200 {
+                let urls = extract_gallery_images(&page);
+                let mut fresh = 0usize;
+                for media_url in urls {
+                    if seen_urls.insert(media_url.clone()) {
+                        fresh += 1;
+                        count += 1;
+                        let num = count;
+                        let ext =
+                            extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+                        let mut fields = base_fields.clone();
+                        fields.insert("num".into(), num.to_string());
+                        fields.insert("filename".into(), format!("xvideos_{gallery_id}_{num:03}"));
+                        fields.insert("extension".into(), ext);
+                        let item = MediaItem {
+                            url: media_url,
+                            fields,
+                            referer: Some(page_url.clone()),
+                        };
+                        if let Some(sender) = tx {
+                            if sender.send(item).is_err() {
+                                return Ok(Extraction::default());
+                            }
+                        } else {
+                            items.push(item);
+                        }
+                    }
+                }
+
+                if fresh == 0 || count % 500 != 0 || page_idx == 199 {
+                    break;
+                }
+                let Some(next_path) = extract_next_page_path(&page) else {
+                    break;
+                };
+                let next_url = join_url(ROOT, &next_path);
+                if !seen_pages.insert(next_url.clone()) {
+                    break;
+                }
+                page = ctx.client.get_text(&next_url, &[]).await?;
+                page_url = next_url;
+            }
+
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::User { user } => {
+            let page_url = format!("{ROOT}/profiles/{user}");
+            let html = ctx.client.get_text(&page_url, &[]).await?;
+            let queue = parse_user_galleries(&html, &user)?;
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
+        }
+    }
+}
 
     fn filename_format(&self) -> &'static str {
         "{category}_{gallery_id}_{num:>03}.{extension}"

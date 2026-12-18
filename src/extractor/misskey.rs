@@ -222,150 +222,20 @@ impl Extractor for MisskeyExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey host"))?;
-        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey URL"))?;
-        let mut items = Vec::new();
-        let mut queue = Vec::new();
+        extract_misskey_impl(ctx, url, None).await
+    }
 
-        match mode {
-            Mode::Note { id } => {
-                let data = ctx
-                    .client
-                    .post_json(
-                        &format!("{}/api/notes/show", inst.root),
-                        &json!({"noteId": id}),
-                        &[],
-                    )
-                    .await?;
-                items.extend(note_items(&data, &inst, ""));
-            }
-            Mode::Info { username } => {
-                let _ = users_show(ctx, &inst, &username).await?;
-            }
-            Mode::Avatar { username } => {
-                let user = users_show(ctx, &inst, &username).await?;
-                if let Some(u) = user.get("avatarUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                    items.push(user_asset_item("avatar", &inst, &user, u, &username));
-                }
-            }
-            Mode::Background { username } => {
-                let user = users_show(ctx, &inst, &username).await?;
-                if let Some(u) = user.get("bannerUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                    items.push(user_asset_item("background", &inst, &user, u, &username));
-                }
-            }
-            Mode::Following { username } => {
-                let user = users_show(ctx, &inst, &username).await?;
-                let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
-                if !user_id.is_empty() {
-                    let mut until_id: Option<String> = None;
-                    loop {
-                        let mut body = json!({ "userId": user_id, "limit": 100 });
-                        if let Some(until) = &until_id {
-                            body["untilId"] = Value::String(until.clone());
-                        }
-                        let resp = ctx
-                            .client
-                            .post_json(&format!("{}/api/users/following", inst.root), &body, &[])
-                            .await?;
-                        let list = match resp {
-                            Value::Array(list) => list,
-                            _ => Vec::new(),
-                        };
-                        if list.is_empty() {
-                            break;
-                        }
-                        let count = list.len();
-                        for entry in &list {
-                            if let Some(followee) = entry.get("followee") {
-                                if let Some(uname) = followee.get("username").and_then(Value::as_str) {
-                                    let target = match followee.get("host").and_then(Value::as_str) {
-                                        Some(h) if !h.is_empty() => format!("{}/@{uname}@{h}", inst.root),
-                                        _ => format!("{}/@{uname}", inst.root),
-                                    };
-                                    if !queue.contains(&target) {
-                                        queue.push(target);
-                                    }
-                                }
-                            }
-                        }
-                        until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                        if count < 100 || until_id.is_none() {
-                            break;
-                        }
-                    }
-                }
-            }
-            Mode::Favorite => {
-                let token = ctx
-                    .config
-                    .extractor_value("misskey", "access-token")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| anyhow::anyhow!("misskey favorites require access-token"))?;
-                let mut until_id: Option<String> = None;
-                loop {
-                    let mut body = json!({ "i": token, "limit": 100 });
-                    if let Some(until) = &until_id {
-                        body["untilId"] = Value::String(until.clone());
-                    }
-                    let notes = ctx
-                        .client
-                        .post_json(&format!("{}/api/i/favorites", inst.root), &body, &[])
-                        .await?;
-                    let list = match notes {
-                        Value::Array(list) => list,
-                        _ => Vec::new(),
-                    };
-                    if list.is_empty() {
-                        break;
-                    }
-                    let count = list.len();
-                    for note in &list {
-                        let target_note = note.get("note").unwrap_or(note);
-                        items.extend(note_items(target_note, &inst, "favorites"));
-                    }
-                    until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                    if count < 100 || until_id.is_none() {
-                        break;
-                    }
-                }
-            }
-            Mode::UserNotes { username } => {
-                let user = users_show(ctx, &inst, &username).await?;
-                let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
-                if user_id.is_empty() {
-                    return Ok(Extraction::default());
-                }
-                let mut until_id: Option<String> = None;
-                loop {
-                    let mut body = json!({"userId": user_id, "limit": 100});
-                    if let Some(until) = &until_id {
-                        body["untilId"] = Value::String(until.clone());
-                    }
-                    let notes = ctx
-                        .client
-                        .post_json(&format!("{}/api/users/notes", inst.root), &body, &[])
-                        .await?;
-                    let list: Vec<Value> = match &notes {
-                        Value::Array(list) => list.clone(),
-                        _ => Vec::new(),
-                    };
-                    if list.is_empty() {
-                        break;
-                    }
-                    let count = list.len();
-                    for note in &list {
-                        items.extend(note_items(note, &inst, &username));
-                    }
-                    until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                    if count < 100 || until_id.is_none() {
-                        break;
-                    }
-                }
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_misskey_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
-        Ok(Extraction { items, queue })
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -379,6 +249,178 @@ impl Extractor for MisskeyExtractor {
     fn archive_format(&self) -> &'static str {
         "{id}_{num}"
     }
+}
+
+async fn emit_misskey_items(
+    batch: Vec<MediaItem>,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> bool {
+    if let Some(sender) = tx {
+        for item in batch {
+            if sender.send(item).is_err() {
+                return true;
+            }
+        }
+    } else {
+        items_out.extend(batch);
+    }
+    false
+}
+
+async fn extract_misskey_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey host"))?;
+    let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported misskey URL"))?;
+    let mut items = Vec::new();
+    let mut queue = Vec::new();
+
+    match mode {
+        Mode::Note { id } => {
+            let data = ctx
+                .client
+                .post_json(
+                    &format!("{}/api/notes/show", inst.root),
+                    &json!({"noteId": id}),
+                    &[],
+                )
+                .await?;
+            items.extend(note_items(&data, &inst, ""));
+        }
+        Mode::Info { username } => {
+            let _ = users_show(ctx, &inst, &username).await?;
+        }
+        Mode::Avatar { username } => {
+            let user = users_show(ctx, &inst, &username).await?;
+            if let Some(u) = user.get("avatarUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                items.push(user_asset_item("avatar", &inst, &user, u, &username));
+            }
+        }
+        Mode::Background { username } => {
+            let user = users_show(ctx, &inst, &username).await?;
+            if let Some(u) = user.get("bannerUrl").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                items.push(user_asset_item("background", &inst, &user, u, &username));
+            }
+        }
+        Mode::Following { username } => {
+            let user = users_show(ctx, &inst, &username).await?;
+            let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
+            if !user_id.is_empty() {
+                let mut until_id: Option<String> = None;
+                loop {
+                    let mut body = json!({ "userId": user_id, "limit": 100 });
+                    if let Some(until) = &until_id {
+                        body["untilId"] = Value::String(until.clone());
+                    }
+                    let resp = ctx
+                        .client
+                        .post_json(&format!("{}/api/users/following", inst.root), &body, &[])
+                        .await?;
+                    let list = match resp {
+                        Value::Array(list) => list,
+                        _ => Vec::new(),
+                    };
+                    if list.is_empty() {
+                        break;
+                    }
+                    let count = list.len();
+                    for entry in &list {
+                        if let Some(followee) = entry.get("followee") {
+                            if let Some(uname) = followee.get("username").and_then(Value::as_str) {
+                                let target = match followee.get("host").and_then(Value::as_str) {
+                                    Some(h) if !h.is_empty() => format!("{}/@{uname}@{h}", inst.root),
+                                    _ => format!("{}/@{uname}", inst.root),
+                                };
+                                if !queue.contains(&target) {
+                                    queue.push(target);
+                                }
+                            }
+                        }
+                    }
+                    until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                    if count < 100 || until_id.is_none() {
+                        break;
+                    }
+                }
+            }
+        }
+        Mode::Favorite => {
+            let token = ctx
+                .config
+                .extractor_value("misskey", "access-token")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("misskey favorites require access-token"))?;
+            let mut until_id: Option<String> = None;
+            loop {
+                let mut body = json!({ "i": token, "limit": 100 });
+                if let Some(until) = &until_id {
+                    body["untilId"] = Value::String(until.clone());
+                }
+                let notes = ctx
+                    .client
+                    .post_json(&format!("{}/api/i/favorites", inst.root), &body, &[])
+                    .await?;
+                let list = match notes {
+                    Value::Array(list) => list,
+                    _ => Vec::new(),
+                };
+                if list.is_empty() {
+                    break;
+                }
+                let count = list.len();
+                for note in &list {
+                    let target_note = note.get("note").unwrap_or(note);
+                    if emit_misskey_items(note_items(target_note, &inst, "favorites"), &mut items, tx).await {
+                        return Ok(Extraction { items, queue });
+                    }
+                }
+                until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                if count < 100 || until_id.is_none() {
+                    break;
+                }
+            }
+        }
+        Mode::UserNotes { username } => {
+            let user = users_show(ctx, &inst, &username).await?;
+            let user_id = user.get("id").and_then(Value::as_str).unwrap_or("");
+            if user_id.is_empty() {
+                return Ok(Extraction::default());
+            }
+            let mut until_id: Option<String> = None;
+            loop {
+                let mut body = json!({"userId": user_id, "limit": 100});
+                if let Some(until) = &until_id {
+                    body["untilId"] = Value::String(until.clone());
+                }
+                let notes = ctx
+                    .client
+                    .post_json(&format!("{}/api/users/notes", inst.root), &body, &[])
+                    .await?;
+                let list: Vec<Value> = match &notes {
+                    Value::Array(list) => list.clone(),
+                    _ => Vec::new(),
+                };
+                if list.is_empty() {
+                    break;
+                }
+                let count = list.len();
+                for note in &list {
+                    if emit_misskey_items(note_items(note, &inst, &username), &mut items, tx).await {
+                        return Ok(Extraction { items, queue });
+                    }
+                }
+                until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                if count < 100 || until_id.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(Extraction { items, queue })
 }
 
 #[cfg(test)]

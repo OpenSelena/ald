@@ -207,117 +207,158 @@ impl Extractor for RealbooruExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported realbooru URL"))?;
-        let mut items = Vec::new();
-        match mode {
-            Mode::View { id } => {
-                let extra = BTreeMap::new();
-                if let Some(item) = fetch_post(ctx, &id, &extra).await {
-                    items.push(item);
-                }
+        extract_realbooru_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_realbooru_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn emit_realbooru_item(
+    item: MediaItem,
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> bool {
+    if let Some(sender) = tx {
+        sender.send(item).is_err()
+    } else {
+        items_out.push(item);
+        false
+    }
+}
+
+async fn extract_realbooru_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported realbooru URL"))?;
+    let mut items = Vec::new();
+    match mode {
+        Mode::View { id } => {
+            let extra = BTreeMap::new();
+            if let Some(item) = fetch_post(ctx, &id, &extra).await {
+                emit_realbooru_item(item, &mut items, tx).await;
             }
-            Mode::List { tags } => {
-                let tags_decoded = percent_decode_str(&tags.replace('+', " "))
-                    .decode_utf8_lossy()
-                    .into_owned();
-                let mut extra = BTreeMap::new();
-                extra.insert("search_tags".into(), tags_decoded.clone());
-                let mut pid = 0usize;
-                let mut seen: HashSet<String> = HashSet::new();
-                loop {
-                    let query = Serializer::new(String::new())
-                        .append_pair("page", "post")
-                        .append_pair("s", "list")
-                        .append_pair("tags", &tags_decoded)
-                        .append_pair("pid", &pid.to_string())
-                        .finish();
-                    let page = ctx
-                        .client
-                        .get_text(&format!("{ROOT}/index.php?{query}"), &[])
-                        .await?;
-                    let ids: Vec<String> = post_link_re()
-                        .captures_iter(&page)
-                        .map(|cap| cap[1].to_string())
-                        .collect();
-                    let mut fresh = Vec::new();
-                    for id in ids {
-                        if seen.insert(id.clone()) {
-                            fresh.push(id);
+        }
+        Mode::List { tags } => {
+            let tags_decoded = percent_decode_str(&tags.replace('+', " "))
+                .decode_utf8_lossy()
+                .into_owned();
+            let mut extra = BTreeMap::new();
+            extra.insert("search_tags".into(), tags_decoded.clone());
+            let mut pid = 0usize;
+            let mut seen: HashSet<String> = HashSet::new();
+            'outer_list: loop {
+                let query = Serializer::new(String::new())
+                    .append_pair("page", "post")
+                    .append_pair("s", "list")
+                    .append_pair("tags", &tags_decoded)
+                    .append_pair("pid", &pid.to_string())
+                    .finish();
+                let page = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/index.php?{query}"), &[])
+                    .await?;
+                let ids: Vec<String> = post_link_re()
+                    .captures_iter(&page)
+                    .map(|cap| cap[1].to_string())
+                    .collect();
+                let mut fresh = Vec::new();
+                for id in ids {
+                    if seen.insert(id.clone()) {
+                        fresh.push(id);
+                    }
+                }
+                if fresh.is_empty() {
+                    break;
+                }
+                for id in &fresh {
+                    if let Some(item) = fetch_post(ctx, id, &extra).await {
+                        if emit_realbooru_item(item, &mut items, tx).await {
+                            break 'outer_list;
                         }
                     }
-                    if fresh.is_empty() {
-                        break;
-                    }
-                    for id in &fresh {
-                        if let Some(item) = fetch_post(ctx, id, &extra).await {
-                            items.push(item);
-                        }
-                    }
-                    if fresh.len() < 20 || pid > 1_000_000 {
-                        break;
-                    }
-                    pid += 1;
                 }
+                if fresh.len() < 20 || pid > 1_000_000 {
+                    break;
+                }
+                pid += 1;
             }
-            Mode::Favorites { id } => {
-                let mut extra = BTreeMap::new();
-                extra.insert("favorite_id".into(), id.clone());
-                let mut pid = 0usize;
-                let mut seen: HashSet<String> = HashSet::new();
-                loop {
-                    let query = Serializer::new(String::new())
-                        .append_pair("page", "favorites")
-                        .append_pair("s", "view")
-                        .append_pair("id", &id)
-                        .append_pair("pid", &pid.to_string())
-                        .finish();
-                    let page = ctx
-                        .client
-                        .get_text(&format!("{ROOT}/index.php?{query}"), &[])
-                        .await?;
-                    let ids = extract_thumb_ids(&page);
-                    let count = ids.len();
-                    if count == 0 {
-                        break;
-                    }
-                    for post_id in &ids {
-                        if seen.insert(post_id.clone()) {
-                            if let Some(item) = fetch_post(ctx, post_id, &extra).await {
-                                items.push(item);
+        }
+        Mode::Favorites { id } => {
+            let mut extra = BTreeMap::new();
+            extra.insert("favorite_id".into(), id.clone());
+            let mut pid = 0usize;
+            let mut seen: HashSet<String> = HashSet::new();
+            'outer_fav: loop {
+                let query = Serializer::new(String::new())
+                    .append_pair("page", "favorites")
+                    .append_pair("s", "view")
+                    .append_pair("id", &id)
+                    .append_pair("pid", &pid.to_string())
+                    .finish();
+                let page = ctx
+                    .client
+                    .get_text(&format!("{ROOT}/index.php?{query}"), &[])
+                    .await?;
+                let ids = extract_thumb_ids(&page);
+                let count = ids.len();
+                if count == 0 {
+                    break;
+                }
+                for post_id in &ids {
+                    if seen.insert(post_id.clone()) {
+                        if let Some(item) = fetch_post(ctx, post_id, &extra).await {
+                            if emit_realbooru_item(item, &mut items, tx).await {
+                                break 'outer_fav;
                             }
                         }
                     }
-                    if count < 50 || pid > 1_000_000 {
-                        break;
-                    }
-                    pid += 50;
+                }
+                if count < 50 || pid > 1_000_000 {
+                    break;
+                }
+                pid += 50;
+            }
+        }
+        Mode::Pool { id } => {
+            let mut extra = BTreeMap::new();
+            extra.insert("pool".into(), id.clone());
+            let page = ctx
+                .client
+                .get_text(&format!("{ROOT}/index.php?page=pool&s=show&id={id}"), &[])
+                .await?;
+            if let Some(name) = extract_between(&page, "<h4>Pool: ", "</h4>") {
+                let trimmed = unescape(name.trim());
+                if !trimmed.is_empty() {
+                    extra.insert("pool_name".into(), trimmed);
                 }
             }
-            Mode::Pool { id } => {
-                let mut extra = BTreeMap::new();
-                extra.insert("pool".into(), id.clone());
-                let page = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/index.php?page=pool&s=show&id={id}"), &[])
-                    .await?;
-                if let Some(name) = extract_between(&page, "<h4>Pool: ", "</h4>") {
-                    let trimmed = unescape(name.trim());
-                    if !trimmed.is_empty() {
-                        extra.insert("pool_name".into(), trimmed);
-                    }
-                }
-                let mut seen: HashSet<String> = HashSet::new();
-                for post_id in extract_thumb_ids(&page) {
-                    if seen.insert(post_id.clone()) {
-                        if let Some(item) = fetch_post(ctx, &post_id, &extra).await {
-                            items.push(item);
+            let mut seen: HashSet<String> = HashSet::new();
+            for post_id in extract_thumb_ids(&page) {
+                if seen.insert(post_id.clone()) {
+                    if let Some(item) = fetch_post(ctx, &post_id, &extra).await {
+                        if emit_realbooru_item(item, &mut items, tx).await {
+                            break;
                         }
                     }
                 }
             }
         }
-        Ok(Extraction { items, queue: Vec::new() })
     }
+    Ok(Extraction { items, queue: Vec::new() })
+}
 
     fn directory_format(&self) -> &'static str {
         "{category}/{search_tags}"

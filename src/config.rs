@@ -595,10 +595,21 @@ impl RuntimeConfig {
             .map(str::to_string);
         let ytdl_outtmpl =
             str_at(&file, &["downloader", "ytdl", "outtmpl"]).map(str::to_string);
-        let ytdl_forward_cookies = file
+        let browser_cookies = match &args.cookies_from_browser {
+            Some(Some(value)) => Some(value.clone()),
+            Some(None) => Some("auto".to_string()),
+            None => str_at(&file, &["extractor", "base", "cookies-from-browser"])
+                .map(str::to_string)
+                .or_else(|| str_at(&file, &["cookies-from-browser"]).map(str::to_string)),
+        };
+        let explicit_ytdl_forward = file
             .pointer("/downloader/ytdl/forward-cookies")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .and_then(Value::as_bool);
+        let ytdl_forward_cookies = explicit_ytdl_forward.unwrap_or_else(|| {
+            args.cookies.is_some()
+                || args.cookies_from_browser.is_some()
+                || browser_cookies.is_some()
+        });
         let ytdl_verify = file
             .pointer("/downloader/ytdl/verify")
             .and_then(Value::as_bool)
@@ -628,13 +639,6 @@ impl RuntimeConfig {
             .pointer("/downloader/ytdl/logging")
             .and_then(Value::as_bool)
             .unwrap_or(true);
-        let browser_cookies = match &args.cookies_from_browser {
-            Some(Some(value)) => Some(value.clone()),
-            Some(None) => Some("auto".to_string()),
-            None => str_at(&file, &["extractor", "base", "cookies-from-browser"])
-                .map(str::to_string)
-                .or_else(|| str_at(&file, &["cookies-from-browser"]).map(str::to_string)),
-        };
 
         let rate_limit = args
             .limit_rate

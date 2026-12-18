@@ -13,6 +13,27 @@ use crate::oauth::{oauth2_refresh_bearer, resolve_token_value};
 const ROOT: &str = "https://www.deviantart.com";
 const DEFAULT_AVATAR: &str = "https://a.deviantart.net/avatars/default.gif";
 
+fn stem_from_url(url: &str, fallback: &str) -> String {
+    let candidate = url
+        .split('?')
+        .next()
+        .unwrap_or(url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(stem, _)| stem)
+        .unwrap_or("");
+    if candidate.is_empty() || candidate.len() > 120 || candidate.starts_with("eyJ") {
+        if !fallback.is_empty() {
+            fallback.chars().take(120).collect()
+        } else {
+            "deviation".to_string()
+        }
+    } else {
+        candidate.to_string()
+    }
+}
+
 enum Mode {
     Gallery {
         user: String,
@@ -285,12 +306,12 @@ fn rss_items(xml: &str, user: &str) -> Vec<MediaItem> {
         let url = if !media.is_empty() { media } else { thumbnail };
         if !url.is_empty() {
             let title = unescape(between(item_xml, "<title>", "</title>").trim());
-            let stem = url
-                .rsplit('/')
-                .next()
-                .and_then(|name| name.rsplit_once('.'))
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| title.clone());
+            let fallback = if title.is_empty() {
+                link.rsplit('/').next().unwrap_or("")
+            } else {
+                &title
+            };
+            let stem = stem_from_url(url, fallback);
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "deviantart".into());
             fields.insert("user".into(), user.to_string());
@@ -340,20 +361,13 @@ fn deviation_json_to_media(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .unwrap_or(fallback_user);
-    let stem = url
-        .split('?')
-        .next()
-        .unwrap_or(url)
-        .rsplit('/')
-        .next()
-        .and_then(|name| name.rsplit_once('.'))
-        .map(|(stem, _)| stem.to_string())
-        .unwrap_or_else(|| title.to_string());
-    let id = res
+    let raw_id = res
         .get("deviationid")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .unwrap_or(&stem);
+        .unwrap_or("");
+    let stem = stem_from_url(url, if raw_id.is_empty() { title } else { raw_id });
+    let id = if raw_id.is_empty() { &stem } else { raw_id };
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "deviantart".into());
     fields.insert("user".into(), author.to_string());
@@ -716,15 +730,7 @@ fn eclipse_item_to_media(
                 .or_else(|| v.as_u64().map(|n| n.to_string()))
         })
         .unwrap_or_default();
-    let stem = media_url
-        .split('?')
-        .next()
-        .unwrap_or(&media_url)
-        .rsplit('/')
-        .next()
-        .and_then(|name| name.rsplit_once('.'))
-        .map(|(s, _)| s.to_string())
-        .unwrap_or_else(|| id.clone());
+    let stem = stem_from_url(&media_url, &id);
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "deviantart".into());
     fields.insert("user".into(), author.to_string());
@@ -1436,15 +1442,7 @@ impl Extractor for DeviantartExtractor {
                     return Ok(Extraction::default());
                 };
                 let media_url = join_url(ROOT, &media_url);
-                let stem = media_url
-                    .split('?')
-                    .next()
-                    .unwrap_or(&media_url)
-                    .rsplit('/')
-                    .next()
-                    .and_then(|name| name.rsplit_once('.'))
-                    .map(|(stem, _)| stem.to_string())
-                    .unwrap_or_else(|| slug.clone());
+                let stem = stem_from_url(&media_url, &slug);
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "deviantart".into());
                 fields.insert("user".into(), resolved_user.clone());
@@ -1506,15 +1504,7 @@ impl Extractor for DeviantartExtractor {
                     if items.is_empty() {
                         if let Some(media_url) = og_value(&html, "og:image") {
                             let media_url = join_url(ROOT, &media_url);
-                            let stem = media_url
-                                .split('?')
-                                .next()
-                                .unwrap_or(&media_url)
-                                .rsplit('/')
-                                .next()
-                                .and_then(|name| name.rsplit_once('.'))
-                                .map(|(s, _)| s.to_string())
-                                .unwrap_or_else(|| stash_id.clone());
+                            let stem = stem_from_url(&media_url, &stash_id);
                             let mut fields = BTreeMap::new();
                             fields.insert("category".into(), "deviantart".into());
                             fields.insert("stash_id".into(), stash_id.clone());
@@ -1749,6 +1739,17 @@ mod tests {
                 .and_then(|v| v.get("name").and_then(Value::as_str).map(str::to_string))
                 .as_deref(),
             Some("Nested Art")
+        );
+    }
+
+    #[test]
+    fn truncates_long_jwt_url_stems() {
+        let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.".repeat(10);
+        let url = format!("https://images-wixmp.example/v1/fill/{jwt}.jpg");
+        assert_eq!(stem_from_url(&url, "blue-fox-123"), "blue-fox-123");
+        assert_eq!(
+            stem_from_url("https://images.example/art/normal_stem.png?token=1", "fallback"),
+            "normal_stem"
         );
     }
 }

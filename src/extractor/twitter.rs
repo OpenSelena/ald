@@ -944,39 +944,71 @@ impl Extractor for TwitterExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported twitter URL"))?;
         match &mode {
             Mode::User { username, kind } => {
+                let mut graphql_err = None;
                 let items = match graphql_user_timeline(ctx, username, *kind).await {
                     Ok(items) if !items.is_empty() => items,
-                    _ => {
-                        let page_url = match kind {
-                            UserTimelineKind::Tweets => format!("https://x.com/{username}"),
-                            UserTimelineKind::WithReplies => {
-                                format!("https://x.com/{username}/with_replies")
-                            }
-                            UserTimelineKind::Likes => format!("https://x.com/{username}/likes"),
-                            UserTimelineKind::Highlights => {
-                                format!("https://x.com/{username}/highlights")
-                            }
-                            UserTimelineKind::Media => format!("https://x.com/{username}/media"),
-                        };
-                        scrape_timeline(ctx, &page_url, username).await
+                    Ok(_) => Vec::new(),
+                    Err(err) => {
+                        graphql_err = Some(err);
+                        Vec::new()
                     }
                 };
+                let items = if !items.is_empty() {
+                    items
+                } else {
+                    let page_url = match kind {
+                        UserTimelineKind::Tweets => format!("https://x.com/{username}"),
+                        UserTimelineKind::WithReplies => {
+                            format!("https://x.com/{username}/with_replies")
+                        }
+                        UserTimelineKind::Likes => format!("https://x.com/{username}/likes"),
+                        UserTimelineKind::Highlights => {
+                            format!("https://x.com/{username}/highlights")
+                        }
+                        UserTimelineKind::Media => format!("https://x.com/{username}/media"),
+                    };
+                    scrape_timeline(ctx, &page_url, username).await
+                };
+                if items.is_empty() {
+                    if let Some(err) = graphql_err {
+                        return Err(err);
+                    }
+                    return Err(anyhow::anyhow!(
+                        "twitter user timeline @{username} returned no items (check auth-token / --cookies-from-browser)"
+                    ));
+                }
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Search { query } => {
+                let mut graphql_err = None;
                 let items = match graphql_search_timeline(ctx, query).await {
                     Ok(items) if !items.is_empty() => items,
-                    _ => {
-                        let encoded = url::form_urlencoded::byte_serialize(query.as_bytes())
-                            .collect::<String>();
-                        scrape_timeline(
-                            ctx,
-                            &format!("https://x.com/search?q={encoded}&src=typed_query"),
-                            "search",
-                        )
-                        .await
+                    Ok(_) => Vec::new(),
+                    Err(err) => {
+                        graphql_err = Some(err);
+                        Vec::new()
                     }
                 };
+                let items = if !items.is_empty() {
+                    items
+                } else {
+                    let encoded = url::form_urlencoded::byte_serialize(query.as_bytes())
+                        .collect::<String>();
+                    scrape_timeline(
+                        ctx,
+                        &format!("https://x.com/search?q={encoded}&src=typed_query"),
+                        "search",
+                    )
+                    .await
+                };
+                if items.is_empty() {
+                    if let Some(err) = graphql_err {
+                        return Err(err);
+                    }
+                    return Err(anyhow::anyhow!(
+                        "twitter search {query:?} returned no items (check auth-token / --cookies-from-browser)"
+                    ));
+                }
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Hashtag { tag } => {

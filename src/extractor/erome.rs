@@ -65,8 +65,17 @@ fn album_id_re() -> &'static Regex {
 }
 
 async fn fetch_html_with_wait(ctx: &Ctx<'_>, url: &str) -> Result<String> {
+    let headers = [
+        (
+            "Accept",
+            "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        ),
+        ("Sec-Fetch-Dest", "document"),
+        ("Sec-Fetch-Mode", "navigate"),
+        ("Sec-Fetch-Site", "same-origin"),
+    ];
     for attempt in 0..5 {
-        let html = ctx.client.get_text(url, &[]).await?;
+        let html = ctx.client.get_text(url, &headers).await?;
         let head: String = html.chars().take(600).collect();
         if !head.contains("<title>Please wait a few moments</title>") || attempt == 4 {
             return Ok(html);

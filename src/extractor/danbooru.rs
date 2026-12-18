@@ -267,7 +267,10 @@ impl Extractor for DanbooruExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported danbooru URL"))?;
         let mut items = Vec::new();
         let mut queue = Vec::new();
-        let headers = [("Accept", "application/json")];
+        let headers = [
+            ("Accept", "application/json"),
+            ("User-Agent", concat!("ald/", env!("CARGO_PKG_VERSION"))),
+        ];
 
         let mut push = |result: ParseResult, items: &mut Vec<MediaItem>| {
             if let Some(item) = result.item {
@@ -514,7 +517,10 @@ async fn collect_tag_posts(
     items: &mut Vec<MediaItem>,
     queue: &mut Vec<String>,
 ) -> Result<()> {
-    let headers = [("Accept", "application/json")];
+    let headers = [
+            ("Accept", "application/json"),
+            ("User-Agent", concat!("ald/", env!("CARGO_PKG_VERSION"))),
+        ];
     let mode = page_mode(tags);
     let mut first = true;
     let mut page_cursor: Option<String> = None;

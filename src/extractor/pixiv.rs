@@ -247,11 +247,10 @@ fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
         _ => Vec::new(),
     };
     for (key, art) in entries {
-        let id = art
-            .get("illustId")
-            .map(|v| v.to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| key.clone());
+        let id = {
+            let s = value_to_id(art.get("illustId"));
+            if s.is_empty() { key.clone() } else { s }
+        };
         if id.is_empty() {
             continue;
         }
@@ -295,7 +294,7 @@ fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
             );
             fields.insert(
                 "user_id".into(),
-                art.get("userId").map(|v| v.to_string()).unwrap_or_default(),
+                value_to_id(art.get("userId")),
             );
             fields.insert(
                 "user_name".into(),
@@ -316,11 +315,11 @@ fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
             fields.insert("num".into(), page.to_string());
             fields.insert(
                 "width".into(),
-                art.get("width").map(|v| v.to_string()).unwrap_or_default(),
+                value_to_id(art.get("width")),
             );
             fields.insert(
                 "height".into(),
-                art.get("height").map(|v| v.to_string()).unwrap_or_default(),
+                value_to_id(art.get("height")),
             );
             let stem = url
                 .rsplit('/')
@@ -959,59 +958,100 @@ impl Extractor for PixivExtractor {
                 }
             }
             Mode::Artwork { id } => {
-                let page_url = format!("{ROOT}/artworks/{id}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                if let Some(data) = extract_preload(&html) {
-                    let mut found = artwork_items(&data, &id);
-                    for item in found.iter_mut() {
-                        let is_zip = item
-                            .fields
-                            .get("extension")
-                            .map(|e| e == "zip")
-                            .unwrap_or(false);
-                        if is_zip {
-                            let meta_url =
-                                format!("https://www.pixiv.net/ajax/illust/{id}/ugoira_meta");
-                            if let Ok(meta) = ctx.client.get_json(&meta_url, &[]).await {
-                                if let Some(frames) =
-                                    meta.pointer("/body/frames").and_then(Value::as_array)
-                                {
-                                    let spec = frames
-                                        .iter()
-                                        .filter_map(|frame| {
-                                            let file = frame.get("file")?.as_str()?;
-                                            let delay = frame.get("delay")?.as_u64()?;
-                                            Some(format!("{file}:{delay}"))
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(",");
-                                    if !spec.is_empty() {
-                                        item.fields.insert("ugoira_frames".into(), spec);
-                                        item.fields.insert("ugoira".into(), "true".into());
-                                    }
+                let mut found = match ctx
+                    .client
+                    .get_json(&format!("{ROOT}/ajax/illust/{id}"), &[])
+                    .await
+                {
+                    Ok(ajax) => ajax
+                        .get("body")
+                        .map(|body| ajax_illust_to_items(body, &id))
+                        .unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                };
+                if found.is_empty() {
+                    let page_url = format!("{ROOT}/artworks/{id}");
+                    let html = ctx.client.get_text(&page_url, &[]).await?;
+                    if let Some(data) = extract_preload(&html) {
+                        found = artwork_items(&data, &id);
+                    }
+                }
+                for item in found.iter_mut() {
+                    let is_zip = item
+                        .fields
+                        .get("extension")
+                        .map(|e| e == "zip")
+                        .unwrap_or(false);
+                    if is_zip {
+                        let meta_url =
+                            format!("https://www.pixiv.net/ajax/illust/{id}/ugoira_meta");
+                        if let Ok(meta) = ctx.client.get_json(&meta_url, &[]).await {
+                            if let Some(frames) =
+                                meta.pointer("/body/frames").and_then(Value::as_array)
+                            {
+                                let spec = frames
+                                    .iter()
+                                    .filter_map(|frame| {
+                                        let file = frame.get("file")?.as_str()?;
+                                        let delay = frame.get("delay")?.as_u64()?;
+                                        Some(format!("{file}:{delay}"))
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(",");
+                                if !spec.is_empty() {
+                                    item.fields.insert("ugoira_frames".into(), spec);
+                                    item.fields.insert("ugoira".into(), "true".into());
                                 }
                             }
                         }
                     }
-                    items.extend(found);
                 }
+                items.extend(found);
             }
             Mode::User { id } => {
-                let page_url = format!("{ROOT}/users/{id}/artworks");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
                 let mut seen = HashSet::new();
-                for cap in artwork_id_re().captures_iter(&html) {
-                    let art_id = cap[1].to_string();
-                    if seen.insert(art_id.clone()) {
-                        queue.push(format!("{ROOT}/artworks/{art_id}"));
+                if let Ok(profile) = ctx
+                    .client
+                    .get_json(&format!("{ROOT}/ajax/user/{id}/profile/all"), &[])
+                    .await
+                {
+                    let mut ids: Vec<u64> = Vec::new();
+                    for section in ["illusts", "manga"] {
+                        if let Some(obj) = profile
+                            .pointer(&format!("/body/{section}"))
+                            .and_then(Value::as_object)
+                        {
+                            for k in obj.keys() {
+                                if let Ok(num) = k.parse::<u64>() {
+                                    ids.push(num);
+                                }
+                            }
+                        }
+                    }
+                    ids.sort_unstable_by(|a, b| b.cmp(a));
+                    for num in ids {
+                        let key = num.to_string();
+                        if seen.insert(key.clone()) {
+                            queue.push(format!("{ROOT}/artworks/{key}"));
+                        }
                     }
                 }
                 if queue.is_empty() {
-                    if let Some(data) = extract_preload(&html) {
-                        if let Some(map) = data.get("artworks").and_then(Value::as_object) {
-                            for key in map.keys() {
-                                if seen.insert(key.clone()) {
-                                    queue.push(format!("{ROOT}/artworks/{key}"));
+                    let page_url = format!("{ROOT}/users/{id}/artworks");
+                    let html = ctx.client.get_text(&page_url, &[]).await?;
+                    for cap in artwork_id_re().captures_iter(&html) {
+                        let art_id = cap[1].to_string();
+                        if seen.insert(art_id.clone()) {
+                            queue.push(format!("{ROOT}/artworks/{art_id}"));
+                        }
+                    }
+                    if queue.is_empty() {
+                        if let Some(data) = extract_preload(&html) {
+                            if let Some(map) = data.get("artworks").and_then(Value::as_object) {
+                                for key in map.keys() {
+                                    if seen.insert(key.clone()) {
+                                        queue.push(format!("{ROOT}/artworks/{key}"));
+                                    }
                                 }
                             }
                         }
@@ -1695,5 +1735,17 @@ mod tests {
             clean_background_url("https://i.pximg.net/c/1200x600/img-master/bg_master1200.jpg"),
             "https://i.pximg.net/img-master/bg.jpg"
         );
+        let ajax_body = serde_json::json!({
+            "illustId": "123456",
+            "illustTitle": "Ajax Art",
+            "userId": "789",
+            "userName": "Artist",
+            "pageCount": 1,
+            "urls": { "original": "https://i.pximg.net/img-original/img/2025/01/01/00/00/00/123456_p0.png" }
+        });
+        let items = ajax_illust_to_items(&ajax_body, "123456");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].fields.get("id").map(String::as_str), Some("123456"));
+        assert_eq!(items[0].fields.get("user_id").map(String::as_str), Some("789"));
     }
 }

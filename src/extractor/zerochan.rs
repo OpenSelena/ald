@@ -64,25 +64,47 @@ fn extract_jsonld_content_url(html: &str) -> Option<(String, String)> {
     Some((url, author))
 }
 
+fn clean_json_body(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(after_first) = trimmed.strip_prefix('{') {
+        let inner = after_first.trim_start();
+        if inner.starts_with('{') {
+            return inner;
+        }
+    }
+    trimmed
+}
+
+async fn fetch_zerochan_json(ctx: &Ctx<'_>, url: &str) -> Result<Value> {
+    let headers = [("User-Agent", concat!("ald/", env!("CARGO_PKG_VERSION")))];
+    let (status, body) = ctx.client.get_text_status(url, &headers).await?;
+    if status >= 400 && status != 500 {
+        return Err(anyhow!("HTTP {status} from {url}"));
+    }
+    let cleaned = clean_json_body(&body);
+    serde_json::from_str::<Value>(cleaned)
+        .map_err(|err| anyhow!("zerochan invalid JSON from {url} (HTTP {status}): {err}"))
+}
+
 fn item_from_api_entry(entry: &Value, id_fallback: &str, search_tag: &str) -> Option<MediaItem> {
     let id = entry
         .get("id")
         .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
         .unwrap_or_else(|| id_fallback.to_string());
-    let file_url = entry
+    let explicit_full = entry
         .get("full")
         .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("{STATIC_BASE}{id}.jpg"));
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let has_explicit = explicit_full.is_some();
+    let file_url = explicit_full.unwrap_or_else(|| format!("{STATIC_BASE}{id}.jpg"));
     let width = entry
         .get("width")
-        .and_then(Value::as_u64)
-        .map(|n| n.to_string())
+        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
         .unwrap_or_default();
     let height = entry
         .get("height")
-        .and_then(Value::as_u64)
-        .map(|n| n.to_string())
+        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
         .unwrap_or_default();
     let name = entry
         .get("primary")
@@ -96,11 +118,17 @@ fn item_from_api_entry(entry: &Value, id_fallback: &str, search_tag: &str) -> Op
     fields.insert("height".into(), height);
     fields.insert("name".into(), name);
     fields.insert("search_tags".into(), search_tag.to_string());
-    fields.insert("filename".into(), id);
+    fields.insert("filename".into(), id.clone());
     fields.insert(
         "extension".into(),
         extension_from_url(&file_url).unwrap_or_else(|| "jpg".into()),
     );
+    if !has_explicit {
+        fields.insert(
+            "_fallback".into(),
+            format!("{STATIC_BASE}{id}.png\n{STATIC_BASE}{id}.webp\n{STATIC_BASE}{id}.gif"),
+        );
+    }
     Some(MediaItem {
         url: file_url,
         fields,
@@ -124,9 +152,10 @@ impl Extractor for ZerochanExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported zerochan URL"))?;
+        let ua_headers = [("User-Agent", concat!("ald/", env!("CARGO_PKG_VERSION")))];
         match mode {
             Mode::Image { id } => {
-                if let Ok(json) = ctx.client.get_json(&format!("{ROOT}/{id}?json"), &[]).await {
+                if let Ok(json) = fetch_zerochan_json(ctx, &format!("{ROOT}/{id}?json")).await {
                     if let Some(item) = item_from_api_entry(&json, &id, "") {
                         return Ok(Extraction {
                             items: vec![item],
@@ -134,7 +163,7 @@ impl Extractor for ZerochanExtractor {
                         });
                     }
                 }
-                let html = ctx.client.get_text(&format!("{ROOT}/{id}"), &[]).await?;
+                let html = ctx.client.get_text(&format!("{ROOT}/{id}"), &ua_headers).await?;
                 let (file_url, author) = extract_jsonld_content_url(&html)
                     .ok_or_else(|| anyhow!("zerochan {id}: unable to locate full image URL"))?;
                 let mut fields = BTreeMap::new();
@@ -183,7 +212,7 @@ impl Extractor for ZerochanExtractor {
                         qp.append_pair("l", "200");
                         qp.append_pair("json", "1");
                     }
-                    let resp = ctx.client.get_json(api_url.as_str(), &[]).await?;
+                    let resp = fetch_zerochan_json(ctx, api_url.as_str()).await?;
                     let Some(arr) = resp.get("items").and_then(Value::as_array) else {
                         break;
                     };
@@ -193,8 +222,11 @@ impl Extractor for ZerochanExtractor {
                     for entry in arr {
                         let id = entry
                             .get("id")
-                            .and_then(Value::as_u64)
-                            .map(|n| n.to_string())
+                            .and_then(|v| {
+                                v.as_u64()
+                                    .map(|n| n.to_string())
+                                    .or_else(|| v.as_str().map(str::to_string))
+                            })
                             .unwrap_or_default();
                         if id.is_empty() {
                             continue;
@@ -257,5 +289,16 @@ mod tests {
         let item = item_from_api_entry(&entry, "4242", "Hatsune Miku").unwrap();
         assert_eq!(item.url, "https://static.zerochan.net/.full.4242.png");
         assert_eq!(item.fields.get("extension").map(String::as_str), Some("png"));
+    }
+
+    #[test]
+    fn cleans_duplicate_brace_and_string_ids() {
+        let raw = "{\r\n{\n  \"items\": [{\"id\": \"3884190\", \"primary\": \"Miku\", \"width\": \"1200\", \"height\": \"900\"}]\n}";
+        let parsed: Value = serde_json::from_str(clean_json_body(raw)).unwrap();
+        let entry = &parsed["items"][0];
+        let item = item_from_api_entry(entry, "3884190", "Miku").unwrap();
+        assert_eq!(item.url, "https://static.zerochan.net/.full.3884190.jpg");
+        assert!(item.fields.contains_key("_fallback"));
+        assert_eq!(item.fields.get("width").map(String::as_str), Some("1200"));
     }
 }

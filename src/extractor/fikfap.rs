@@ -145,6 +145,10 @@ fn parse_post(post: &Value, hashtag: Option<&str>) -> Option<MediaItem> {
     }
     if is_hls {
         fields.insert("_ytdl_manifest".into(), "hls".into());
+        fields.insert(
+            "_ytdl_manifest_headers".into(),
+            format!(r#"{{"Referer":"{ROOT}/","Origin":"{ROOT}"}}"#),
+        );
     }
 
     Some(MediaItem {

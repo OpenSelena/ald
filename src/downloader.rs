@@ -81,6 +81,7 @@ pub struct DownloadOptions {
     pub ytdl_module: Option<String>,
     pub ytdl_outtmpl: Option<String>,
     pub ytdl_forward_cookies: bool,
+    pub ytdl_cookies_from_browser: Option<String>,
     pub ytdl_verify: bool,
     pub ytdl_progress: bool,
     pub ytdl_cmdline_args: Vec<String>,
@@ -120,6 +121,7 @@ impl Default for DownloadOptions {
             ytdl_module: None,
             ytdl_outtmpl: None,
             ytdl_forward_cookies: false,
+            ytdl_cookies_from_browser: None,
             ytdl_verify: true,
             ytdl_progress: true,
             ytdl_cmdline_args: Vec::new(),
@@ -578,7 +580,15 @@ fn build_ytdl_args(
             args.push(cfg.clone());
         }
     }
-    if let Some(cpath) = cookie_path {
+    if let Some(ref browser) = opts.ytdl_cookies_from_browser {
+        if opts.ytdl_forward_cookies && !browser.eq_ignore_ascii_case("auto") {
+            args.push("--cookies-from-browser".into());
+            args.push(browser.clone());
+        } else if let Some(cpath) = cookie_path {
+            args.push("--cookies".into());
+            args.push(cpath.to_string_lossy().into_owned());
+        }
+    } else if let Some(cpath) = cookie_path {
         args.push("--cookies".into());
         args.push(cpath.to_string_lossy().into_owned());
     } else if let Some(cfile) = task.fields.get("_ytdl_manifest_cookies").filter(|s| !s.is_empty()) {

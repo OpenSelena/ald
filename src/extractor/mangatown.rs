@@ -109,74 +109,115 @@ impl Extractor for MangatownExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported mangatown URL"))?;
-        match mode {
-            Mode::Chapter { base_path, chapter } => {
-                let base_url = format!("{ROOT}{base_path}");
-                let p1_url = format!("{base_url}1.html");
-                let first_html = ctx.client.get_text(&p1_url, &[]).await?;
-                let manga = unescape_html(
-                    between(&first_html, "property=\"og:title\" content=\"", "\"").trim(),
-                );
-                let total: usize = between(&first_html, "total_pages = ", ";")
-                    .trim()
-                    .parse()
-                    .unwrap_or(0);
-                let chapter_id = between(&first_html, "chapter_id=", ";")
-                    .trim()
-                    .to_string();
+        extract_mangatown_impl(ctx, url, None).await
+    }
 
-                let mut urls = Vec::new();
-                if let Some(u) = extract_page_image(&first_html) {
-                    urls.push(u);
-                }
-                let max_page = if total > 0 { total.min(500) } else { 500 };
-                for pnum in 2..=max_page {
-                    let Ok(page_html) = ctx.client.get_text(&format!("{base_url}{pnum}.html"), &[]).await
-                    else {
-                        break;
-                    };
-                    let Some(u) = extract_page_image(&page_html) else {
-                        break;
-                    };
-                    urls.push(u);
-                }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_mangatown_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
 
-                let count = urls.len();
-                let mut items = Vec::with_capacity(count);
-                for (idx, media_url) in urls.into_iter().enumerate() {
-                    let num = idx + 1;
-                    let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
-                    let mut fields = BTreeMap::new();
-                    fields.insert("category".into(), "mangatown".into());
-                    fields.insert("id".into(), chapter_id.clone());
-                    fields.insert("manga".into(), manga.clone());
-                    fields.insert("chapter".into(), chapter.clone());
-                    fields.insert("num".into(), num.to_string());
-                    fields.insert("count".into(), count.to_string());
-                    fields.insert("filename".into(), format!("mangatown_c{chapter}_{num:03}"));
-                    fields.insert("extension".into(), ext);
-                    items.push(MediaItem {
-                        url: media_url,
-                        fields,
-                        referer: Some(base_url.clone()),
-                    });
+async fn extract_mangatown_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported mangatown URL"))?;
+    match mode {
+        Mode::Chapter { base_path, chapter } => {
+            let base_url = format!("{ROOT}{base_path}");
+            let p1_url = format!("{base_url}1.html");
+            let first_html = ctx.client.get_text(&p1_url, &[]).await?;
+            let manga = unescape_html(
+                between(&first_html, "property=\"og:title\" content=\"", "\"").trim(),
+            );
+            let total: usize = between(&first_html, "total_pages = ", ";")
+                .trim()
+                .parse()
+                .unwrap_or(0);
+            let chapter_id = between(&first_html, "chapter_id=", ";")
+                .trim()
+                .to_string();
+
+            let build_item = |num: usize, media_url: String| {
+                let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "mangatown".into());
+                fields.insert("id".into(), chapter_id.clone());
+                fields.insert("manga".into(), manga.clone());
+                fields.insert("chapter".into(), chapter.clone());
+                fields.insert("num".into(), num.to_string());
+                if total > 0 {
+                    fields.insert("count".into(), total.to_string());
                 }
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
+                fields.insert("filename".into(), format!("mangatown_c{chapter}_{num:03}"));
+                fields.insert("extension".into(), ext);
+                MediaItem {
+                    url: media_url,
+                    fields,
+                    referer: Some(base_url.clone()),
+                }
+            };
+
+            let mut items = Vec::new();
+            if let Some(u) = extract_page_image(&first_html) {
+                let item = build_item(1, u);
+                if let Some(sender) = tx {
+                    if sender.send(item).is_err() {
+                        return Ok(Extraction::default());
+                    }
+                } else {
+                    items.push(item);
+                }
             }
-            Mode::Manga { slug } => {
-                let html = ctx
-                    .client
-                    .get_text(&format!("{ROOT}/manga/{slug}/"), &[])
-                    .await?;
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue: parse_manga_chapters(&html),
-                })
+            let max_page = if total > 0 { total.min(500) } else { 500 };
+            for pnum in 2..=max_page {
+                let Ok(page_html) = ctx.client.get_text(&format!("{base_url}{pnum}.html"), &[]).await
+                else {
+                    break;
+                };
+                let Some(u) = extract_page_image(&page_html) else {
+                    break;
+                };
+                let item = build_item(pnum, u);
+                if let Some(sender) = tx {
+                    if sender.send(item).is_err() {
+                        return Ok(Extraction::default());
+                    }
+                } else {
+                    items.push(item);
+                }
             }
+
+            if tx.is_none() && total == 0 {
+                let final_count = items.len().to_string();
+                for item in &mut items {
+                    item.fields.insert("count".into(), final_count.clone());
+                }
+            }
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Manga { slug } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/manga/{slug}/"), &[])
+                .await?;
+            Ok(Extraction {
+                items: Vec::new(),
+                queue: parse_manga_chapters(&html),
+            })
         }
     }
 }

@@ -190,8 +190,13 @@ fn submission_to_items(sub: &Value, sid: &str, out: &mut Vec<MediaItem>) {
     }
 }
 
-async fn fetch_details(ctx: &Ctx<'_>, sid: &str, ids: &[String]) -> Result<Vec<MediaItem>> {
-    let mut items = Vec::new();
+async fn fetch_details_stream(
+    ctx: &Ctx<'_>,
+    sid: &str,
+    ids: &[String],
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<bool> {
     for chunk in ids.chunks(50) {
         let joined = chunk.join(",");
         let mut url = Url::parse(&format!("{ROOT}/api_submissions.php"))?;
@@ -202,16 +207,31 @@ async fn fetch_details(ctx: &Ctx<'_>, sid: &str, ids: &[String]) -> Result<Vec<M
             .append_pair("show_pools", "yes");
         let data = ctx.client.get_json(url.as_str(), &[]).await?;
         if let Some(subs) = data.get("submissions").and_then(Value::as_array) {
+            let mut batch = Vec::new();
             for sub in subs {
-                submission_to_items(sub, sid, &mut items);
+                submission_to_items(sub, sid, &mut batch);
+            }
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(true);
+                    }
+                }
+            } else {
+                items_out.extend(batch);
             }
         }
     }
-    Ok(items)
+    Ok(false)
 }
 
-async fn search_all(ctx: &Ctx<'_>, sid: &str, params: &[(String, String)]) -> Result<Vec<MediaItem>> {
-    let mut ids = Vec::new();
+async fn search_all(
+    ctx: &Ctx<'_>,
+    sid: &str,
+    params: &[(String, String)],
+    items_out: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<()> {
     let mut rid: Option<String> = None;
     for page in 1..=100u64 {
         let mut url = Url::parse(&format!("{ROOT}/api_search.php"))?;
@@ -236,11 +256,15 @@ async fn search_all(ctx: &Ctx<'_>, sid: &str, params: &[(String, String)]) -> Re
         if subs.is_empty() {
             break;
         }
+        let mut page_ids = Vec::with_capacity(subs.len());
         for s in subs {
             let sid_str = str_val(s.get("submission_id"));
             if !sid_str.is_empty() {
-                ids.push(sid_str);
+                page_ids.push(sid_str);
             }
+        }
+        if fetch_details_stream(ctx, sid, &page_ids, items_out, tx).await? {
+            break;
         }
         if rid.is_none() {
             rid = data.get("rid").and_then(Value::as_str).map(str::to_string);
@@ -250,7 +274,7 @@ async fn search_all(ctx: &Ctx<'_>, sid: &str, params: &[(String, String)]) -> Re
             break;
         }
     }
-    fetch_details(ctx, sid, &ids).await
+    Ok(())
 }
 
 fn extract_following_users(page: &str) -> Vec<String> {
@@ -312,74 +336,20 @@ impl Extractor for InkbunnyExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported inkbunny URL"))?;
-        if let Mode::Following { url: start_url } = mode {
-            let (mut page, final_url) = ctx.client.get_text_final(&start_url, &[]).await?;
-            let start_page = qparam(&final_url, "page")
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(1);
-            let mut queue = Vec::new();
-            for offset in 0..100usize {
-                for u in extract_following_users(&page) {
-                    if !queue.contains(&u) {
-                        queue.push(u);
-                    }
-                }
-                if !page.contains("<a title='next page' ") {
-                    break;
-                }
-                let next_url = build_following_page_url(&final_url, start_page + offset + 1);
-                page = ctx.client.get_text(&next_url, &[]).await?;
-            }
-            return Ok(Extraction {
-                items: Vec::new(),
-                queue,
-            });
+        extract_inkbunny_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_inkbunny_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
-        let sid = login_sid(ctx).await?;
-        let items = match mode {
-            Mode::Post { id } => fetch_details(ctx, &sid, &[id]).await?,
-            Mode::User { user, scraps } => {
-                let mut params = vec![("username".into(), user)];
-                if let Some(s) = scraps {
-                    params.push(("scraps".into(), s.into()));
-                }
-                search_all(ctx, &sid, &params).await?
-            }
-            Mode::Pool { id, orderby } => {
-                search_all(
-                    ctx,
-                    &sid,
-                    &[("pool_id".into(), id), ("orderby".into(), orderby)],
-                )
-                .await?
-            }
-            Mode::Favorite { user_id, orderby } => {
-                search_all(
-                    ctx,
-                    &sid,
-                    &[("favs_user_id".into(), user_id), ("orderby".into(), orderby)],
-                )
-                .await?
-            }
-            Mode::Search { mut params } => {
-                for (k, _) in &mut params {
-                    if k == "stringtype" {
-                        *k = "string_join_type".into();
-                    } else if k == "days" {
-                        *k = "dayslimit".into();
-                    } else if k == "artist" {
-                        *k = "username".into();
-                    }
-                }
-                search_all(ctx, &sid, &params).await?
-            }
-            Mode::Following { .. } => unreachable!(),
-        };
-        Ok(Extraction {
-            items,
-            queue: Vec::new(),
-        })
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -393,6 +363,88 @@ impl Extractor for InkbunnyExtractor {
     fn archive_format(&self) -> &'static str {
         "{category}_{file_id}"
     }
+}
+
+async fn extract_inkbunny_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported inkbunny URL"))?;
+    if let Mode::Following { url: start_url } = mode {
+        let (mut page, final_url) = ctx.client.get_text_final(&start_url, &[]).await?;
+        let start_page = qparam(&final_url, "page")
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(1);
+        let mut queue = Vec::new();
+        for offset in 0..100usize {
+            for u in extract_following_users(&page) {
+                if !queue.contains(&u) {
+                    queue.push(u);
+                }
+            }
+            if !page.contains("<a title='next page' ") {
+                break;
+            }
+            let next_url = build_following_page_url(&final_url, start_page + offset + 1);
+            page = ctx.client.get_text(&next_url, &[]).await?;
+        }
+        return Ok(Extraction {
+            items: Vec::new(),
+            queue,
+        });
+    }
+    let sid = login_sid(ctx).await?;
+    let mut items = Vec::new();
+    match mode {
+        Mode::Post { id } => {
+            fetch_details_stream(ctx, &sid, &[id], &mut items, tx).await?;
+        }
+        Mode::User { user, scraps } => {
+            let mut params = vec![("username".into(), user)];
+            if let Some(s) = scraps {
+                params.push(("scraps".into(), s.into()));
+            }
+            search_all(ctx, &sid, &params, &mut items, tx).await?;
+        }
+        Mode::Pool { id, orderby } => {
+            search_all(
+                ctx,
+                &sid,
+                &[("pool_id".into(), id), ("orderby".into(), orderby)],
+                &mut items,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Favorite { user_id, orderby } => {
+            search_all(
+                ctx,
+                &sid,
+                &[("favs_user_id".into(), user_id), ("orderby".into(), orderby)],
+                &mut items,
+                tx,
+            )
+            .await?;
+        }
+        Mode::Search { mut params } => {
+            for (k, _) in &mut params {
+                if k == "stringtype" {
+                    *k = "string_join_type".into();
+                } else if k == "days" {
+                    *k = "dayslimit".into();
+                } else if k == "artist" {
+                    *k = "username".into();
+                }
+            }
+            search_all(ctx, &sid, &params, &mut items, tx).await?;
+        }
+        Mode::Following { .. } => unreachable!(),
+    }
+    Ok(Extraction {
+        items,
+        queue: Vec::new(),
+    })
 }
 
 #[cfg(test)]

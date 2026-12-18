@@ -30,18 +30,15 @@ fn chap_href_re() -> &'static Regex {
 
 fn site_root(url: &Url) -> Option<String> {
     let host = url.host_str()?.to_ascii_lowercase();
-    if matches!(
-        host.as_str(),
-        "tcbscans.com"
-            | "tcbscans.me"
-            | "onepiecechapters.com"
-            | "onepiecechapters.me"
-            | "tcb-backup.bihar-mirchi.com"
-            | "tcb-backup.bihar-mirchi.me"
-    ) {
-        Some(format!("https://{host}"))
-    } else {
-        None
+    match host.as_str() {
+        "tcbscans.com" | "tcbscans.me" | "tcbonepiecechapters.com" => {
+            Some("https://tcbonepiecechapters.com".to_string())
+        }
+        "onepiecechapters.com"
+        | "onepiecechapters.me"
+        | "tcb-backup.bihar-mirchi.com"
+        | "tcb-backup.bihar-mirchi.me" => Some(format!("https://{host}")),
+        _ => None,
     }
 }
 
@@ -156,6 +153,7 @@ mod tests {
     #[test]
     fn route_and_html_parsing() {
         assert!(parse_mode(&Url::parse("https://tcbscans.me/chapters/77/one-piece-ch-1100").unwrap()).is_some());
+        assert!(parse_mode(&Url::parse("https://tcbonepiecechapters.com/chapters/77/one-piece-ch-1100").unwrap()).is_some());
         assert!(parse_mode(&Url::parse("https://tcb-backup.bihar-mirchi.com/mangas/5/one-piece").unwrap()).is_some());
 
         let ch_html = r#"<h1 class="font-bold mt-8">One Piece - Chapter 1100</h1><img class="fixed-ratio-content" src="https://cdn.tcb/01.png">"#;

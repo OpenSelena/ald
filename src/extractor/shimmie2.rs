@@ -303,34 +303,68 @@ impl Extractor for Shimmie2Extractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Shimmie2 URL"))?;
-        match mode {
-            Mode::Post { inst, id } => {
-                let page_url = format!("{}/post/view/{id}", inst.root);
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                let items = parse_post_page(&html, &inst, &id).into_iter().collect();
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Tag { inst, tags, page } => {
-                let mut items = Vec::new();
-                for pnum in (page..).take(200) {
-                    let list_url = format!("{}/post/list/{tags}/{pnum}", inst.root);
-                    let html = ctx.client.get_text(&list_url, &[]).await?;
-                    let (page_items, has_next) = parse_list_page(&html, &inst, &tags, pnum + 1);
-                    let count = page_items.len();
-                    items.extend(page_items);
-                    if !has_next || count == 0 {
+        extract_shimmie2_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_shimmie2_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn extract_shimmie2_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Shimmie2 URL"))?;
+    match mode {
+        Mode::Post { inst, id } => {
+            let page_url = format!("{}/post/view/{id}", inst.root);
+            let html = ctx.client.get_text(&page_url, &[]).await?;
+            let items = parse_post_page(&html, &inst, &id).into_iter().collect();
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Tag { inst, tags, page } => {
+            let mut items = Vec::new();
+            for pnum in (page..).take(200) {
+                let list_url = format!("{}/post/list/{tags}/{pnum}", inst.root);
+                let html = ctx.client.get_text(&list_url, &[]).await?;
+                let (page_items, has_next) = parse_list_page(&html, &inst, &tags, pnum + 1);
+                let count = page_items.len();
+                if let Some(sender) = tx {
+                    let mut closed = false;
+                    for item in page_items {
+                        if sender.send(item).is_err() {
+                            closed = true;
+                            break;
+                        }
+                    }
+                    if closed {
                         break;
                     }
+                } else {
+                    items.extend(page_items);
                 }
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
+                if !has_next || count == 0 {
+                    break;
+                }
             }
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
         }
     }
 }

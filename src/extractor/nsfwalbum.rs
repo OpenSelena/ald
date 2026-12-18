@@ -230,59 +230,86 @@ impl Extractor for NsfwalbumExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode =
-            parse_mode(&url).ok_or_else(|| anyhow!("unsupported nsfwalbum URL: {url}"))?;
-        let page_url = format!("{ROOT}/album/{}", mode.album_id);
-        let page = ctx.client.get_text(&page_url, &[]).await?;
-        let meta = parse_album_metadata(&mode.album_id, &page);
-        let image_ids = parse_image_ids(&page);
-        let count = image_ids.len();
-        let page_reverse = ctx
-            .config
-            .extractor_value("nsfwalbum", "page-reverse")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let retries = ctx.config.retries;
+        extract_nsfwalbum_impl(ctx, url, None).await
+    }
 
-        let mut ordered: Vec<(usize, String)> = image_ids
-            .into_iter()
-            .enumerate()
-            .map(|(idx, id)| (idx + 1, id))
-            .collect();
-        if page_reverse {
-            ordered.reverse();
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_nsfwalbum_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
+    }
+}
 
-        let mut items = Vec::with_capacity(count);
-        for (num, image_id) in ordered {
-            let iframe_url = format!("{ROOT}/iframe_image.php?id={image_id}");
-            for _attempt in 0..=retries {
-                let Ok(iframe_html) = ctx.client.get_text(&iframe_url, &[]).await else {
-                    continue;
-                };
-                let raw_spirit = between(&iframe_html, "giraffe.annihilate(\"", "\"");
-                if raw_spirit.is_empty() {
-                    continue;
-                }
-                let spirit = annihilate(raw_spirit, 6);
-                let backend_url = build_backend_url(&spirit, &image_id);
-                let Ok(data) = ctx.client.get_json(&backend_url, &[]).await else {
-                    continue;
-                };
-                if let Some(item) =
-                    build_image_item(&meta, &image_id, num, count, &spirit, &data)
-                {
+async fn extract_nsfwalbum_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode =
+        parse_mode(&url).ok_or_else(|| anyhow!("unsupported nsfwalbum URL: {url}"))?;
+    let page_url = format!("{ROOT}/album/{}", mode.album_id);
+    let page = ctx.client.get_text(&page_url, &[]).await?;
+    let meta = parse_album_metadata(&mode.album_id, &page);
+    let image_ids = parse_image_ids(&page);
+    let count = image_ids.len();
+    let page_reverse = ctx
+        .config
+        .extractor_value("nsfwalbum", "page-reverse")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let retries = ctx.config.retries;
+
+    let mut ordered: Vec<(usize, String)> = image_ids
+        .into_iter()
+        .enumerate()
+        .map(|(idx, id)| (idx + 1, id))
+        .collect();
+    if page_reverse {
+        ordered.reverse();
+    }
+
+    let mut items = Vec::with_capacity(if tx.is_some() { 0 } else { count });
+    for (num, image_id) in ordered {
+        let iframe_url = format!("{ROOT}/iframe_image.php?id={image_id}");
+        for _attempt in 0..=retries {
+            let Ok(iframe_html) = ctx.client.get_text(&iframe_url, &[]).await else {
+                continue;
+            };
+            let raw_spirit = between(&iframe_html, "giraffe.annihilate(\"", "\"");
+            if raw_spirit.is_empty() {
+                continue;
+            }
+            let spirit = annihilate(raw_spirit, 6);
+            let backend_url = build_backend_url(&spirit, &image_id);
+            let Ok(data) = ctx.client.get_json(&backend_url, &[]).await else {
+                continue;
+            };
+            if let Some(item) =
+                build_image_item(&meta, &image_id, num, count, &spirit, &data)
+            {
+                if let Some(sender) = tx {
+                    if sender.send(item).is_err() {
+                        return Ok(Extraction::default());
+                    }
+                } else {
                     items.push(item);
-                    break;
                 }
+                break;
             }
         }
-
-        Ok(Extraction {
-            items,
-            queue: Vec::new(),
-        })
     }
+
+    Ok(Extraction {
+        items,
+        queue: Vec::new(),
+    })
 }
 
 #[cfg(test)]

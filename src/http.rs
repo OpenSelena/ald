@@ -771,6 +771,10 @@ fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
         .connect_timeout(Duration::from_secs_f64(cfg.timeout_secs))
         .read_timeout(Duration::from_secs_f64(cfg.timeout_secs.max(5.0)));
     let mut header_map = reqwest::header::HeaderMap::new();
+    header_map.insert(
+        reqwest::header::ACCEPT_LANGUAGE,
+        reqwest::header::HeaderValue::from_static("en-US,en;q=0.5"),
+    );
     for (name, value) in cfg.default_headers {
         if let (Ok(k), Ok(v)) = (
             reqwest::header::HeaderName::from_bytes(name.as_bytes()),

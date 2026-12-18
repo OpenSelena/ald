@@ -233,6 +233,10 @@ async fn paginate_projects(ctx: &Ctx<'_>, base_url: &str, extra: &[(&str, &str)]
                     ("Accept", "application/json, text/plain, */*"),
                     ("Cache-Control", "max-age=0"),
                     ("Origin", ROOT),
+                    ("Referer", "https://www.artstation.com/"),
+                    ("Sec-Fetch-Dest", "empty"),
+                    ("Sec-Fetch-Mode", "cors"),
+                    ("Sec-Fetch-Site", "same-origin"),
                 ],
             )
             .await?;
@@ -278,7 +282,14 @@ impl Extractor for ArtstationExtractor {
                     .client
                     .get_json(
                         &format!("{ROOT}/projects/{hash_id}.json"),
-                        &[("Cache-Control", "max-age=0")],
+                        &[
+                            ("Accept", "application/json, text/plain, */*"),
+                            ("Cache-Control", "max-age=0"),
+                            ("Referer", "https://www.artstation.com/"),
+                            ("Sec-Fetch-Dest", "empty"),
+                            ("Sec-Fetch-Mode", "cors"),
+                            ("Sec-Fetch-Site", "same-origin"),
+                        ],
                     )
                     .await?;
                 Ok(Extraction {

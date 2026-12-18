@@ -123,7 +123,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 }
 
 fn api_headers(ctx: &Ctx<'_>) -> Vec<(&'static str, String)> {
-    let mut headers = Vec::new();
+    let mut headers = vec![(
+        "User-Agent",
+        concat!("ald/", env!("CARGO_PKG_VERSION")).to_string(),
+    )];
     if let Some(key) = ctx
         .config
         .extractor_value("weasyl", "api-key")

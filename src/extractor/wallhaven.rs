@@ -112,6 +112,7 @@ async fn paginate_wallpapers(
     api_key: &str,
     base_params: &[(String, String)],
     user_hint: &str,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     for page in 1..=200u64 {
@@ -130,10 +131,21 @@ async fn paginate_wallpapers(
             .get_json(url.as_str(), &[("X-API-Key", api_key)])
             .await?;
         if let Some(arr) = resp.get("data").and_then(Value::as_array) {
+            let mut closed = false;
             for wp in arr {
                 if let Some(item) = wp_to_item(wp, user_hint) {
-                    items.push(item);
+                    if let Some(sender) = tx {
+                        if sender.send(item).is_err() {
+                            closed = true;
+                            break;
+                        }
+                    } else {
+                        items.push(item);
+                    }
                 }
+            }
+            if closed {
+                break;
             }
         }
         let cur = resp
@@ -151,6 +163,93 @@ async fn paginate_wallpapers(
     Ok(items)
 }
 
+async fn extract_wallhaven_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported wallhaven URL"))?;
+    let api_key = ctx
+        .config
+        .extractor_value("wallhaven", "api-key")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_API_KEY);
+
+    match mode {
+        Mode::Image { id } => {
+            let resp = ctx
+                .client
+                .get_json(&format!("{API_ROOT}/v1/w/{id}"), &[("X-API-Key", api_key)])
+                .await?;
+            let wp = resp
+                .get("data")
+                .ok_or_else(|| anyhow!("wallhaven {id}: missing data"))?;
+            let item = wp_to_item(wp, "")
+                .ok_or_else(|| anyhow!("wallhaven {id}: missing image path"))?;
+            if let Some(sender) = tx {
+                let _ = sender.send(item);
+                return Ok(Extraction::default());
+            }
+            Ok(Extraction {
+                items: vec![item],
+                queue: Vec::new(),
+            })
+        }
+        Mode::Search { params } => {
+            let items = paginate_wallpapers(ctx, "/v1/search", api_key, &params, "", tx).await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Uploads { user } => {
+            let params = vec![("q".into(), format!("@{user}"))];
+            let items = paginate_wallpapers(ctx, "/v1/search", api_key, &params, &user, tx).await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Collection { user, id } => {
+            let items = paginate_wallpapers(
+                ctx,
+                &format!("/v1/collections/{user}/{id}"),
+                api_key,
+                &[],
+                &user,
+                tx,
+            )
+            .await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Collections { user } => {
+            let resp = ctx
+                .client
+                .get_json(
+                    &format!("{API_ROOT}/v1/collections/{user}"),
+                    &[("X-API-Key", api_key)],
+                )
+                .await?;
+            let mut queue = Vec::new();
+            if let Some(arr) = resp.get("data").and_then(Value::as_array) {
+                for c in arr {
+                    if let Some(id) = c.get("id").and_then(Value::as_u64) {
+                        queue.push(format!("{SITE_ROOT}/user/{user}/favorites/{id}"));
+                    }
+                }
+            }
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
+        }
+    }
+}
+
 #[async_trait]
 impl Extractor for WallhavenExtractor {
     fn name(&self) -> &'static str {
@@ -166,81 +265,20 @@ impl Extractor for WallhavenExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported wallhaven URL"))?;
-        let api_key = ctx
-            .config
-            .extractor_value("wallhaven", "api-key")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(DEFAULT_API_KEY);
+        extract_wallhaven_impl(ctx, url, None).await
+    }
 
-        match mode {
-            Mode::Image { id } => {
-                let resp = ctx
-                    .client
-                    .get_json(&format!("{API_ROOT}/v1/w/{id}"), &[("X-API-Key", api_key)])
-                    .await?;
-                let wp = resp
-                    .get("data")
-                    .ok_or_else(|| anyhow!("wallhaven {id}: missing data"))?;
-                let item = wp_to_item(wp, "")
-                    .ok_or_else(|| anyhow!("wallhaven {id}: missing image path"))?;
-                Ok(Extraction {
-                    items: vec![item],
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Search { params } => {
-                let items = paginate_wallpapers(ctx, "/v1/search", api_key, &params, "").await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Uploads { user } => {
-                let params = vec![("q".into(), format!("@{user}"))];
-                let items = paginate_wallpapers(ctx, "/v1/search", api_key, &params, &user).await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Collection { user, id } => {
-                let items = paginate_wallpapers(
-                    ctx,
-                    &format!("/v1/collections/{user}/{id}"),
-                    api_key,
-                    &[],
-                    &user,
-                )
-                .await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Collections { user } => {
-                let resp = ctx
-                    .client
-                    .get_json(
-                        &format!("{API_ROOT}/v1/collections/{user}"),
-                        &[("X-API-Key", api_key)],
-                    )
-                    .await?;
-                let mut queue = Vec::new();
-                if let Some(arr) = resp.get("data").and_then(Value::as_array) {
-                    for c in arr {
-                        if let Some(id) = c.get("id").and_then(Value::as_u64) {
-                            queue.push(format!("{SITE_ROOT}/user/{user}/favorites/{id}"));
-                        }
-                    }
-                }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
-            }
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_wallhaven_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
