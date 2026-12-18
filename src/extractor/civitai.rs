@@ -180,7 +180,7 @@ async fn fetch_trpc_json(
     root: &str,
     endpoint: &str,
     input: &Value,
-    headers: &[(&str, String)],
+    headers: &[(&str, &str)],
 ) -> Result<Value> {
     let mut url = Url::parse(&format!("{root}/api/trpc/{endpoint}"))?;
     url.query_pairs_mut().append_pair("input", &input.to_string());
