@@ -1220,6 +1220,24 @@ async fn graphql_story_items(
     graphql_story_items_titled(ctx, userid, archive, "Stories").await
 }
 
+fn profile_story_bucket_ids(html: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut search = html;
+    while let Some(pos) = search.find("\"story_bucket\":{\"nodes\":[") {
+        let after = &search[pos + "\"story_bucket\":{\"nodes\":[".len()..];
+        let segment: String = after.chars().take(2000).collect();
+        if let Some(id_pos) = segment.find("\"id\":\"") {
+            let rest = &segment[id_pos + "\"id\":\"".len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() && !ids.contains(&digits) {
+                ids.push(digits);
+            }
+        }
+        search = after;
+    }
+    ids
+}
+
 async fn graphql_story_items_titled(
     ctx: &Ctx<'_>,
     userid: &str,
@@ -1230,6 +1248,17 @@ async fn graphql_story_items_titled(
     let mut bucket = userid.to_string();
     let mut owner_name = String::new();
     if !archive {
+        if let Ok(profile_html) = ctx
+            .client
+            .get_text(&format!("{ROOT}/{userid}"), &fb_headers())
+            .await
+        {
+            if let Some(profile_bucket) = profile_story_bucket_ids(&profile_html).into_iter().next() {
+                bucket = profile_bucket;
+            }
+        }
+    }
+    if !archive && bucket == userid {
         let variables = nav_variables(userid);
         let referer = format!("{ROOT}/stories/{userid}");
         let friendly = "StoriesSuspenseNavigationPaneRootWithEntryPointQuery";
@@ -1778,6 +1807,12 @@ mod tests {
         assert_eq!(
             highlight_bucket_ids(r#"{"highlight_units_section":{"units":[{"bucket_id":"1234567890123"}]}}"#),
             vec!["1234567890123".to_string()]
+        );
+        assert_eq!(
+            profile_story_bucket_ids(
+                r#"{"story_bucket":{"nodes":[{"should_show_close_friend_badge":false,"id":"122095131560563899","first_story_to_show":{"id":"999"}}]}}"#
+            ),
+            vec!["122095131560563899".to_string()]
         );
     }
 
