@@ -165,9 +165,13 @@ async fn trpc_call(ctx: &Ctx<'_>, endpoint: &str, params: Value, meta: Option<Va
     let headers = api_headers(auth, &ts);
     let resp = match fetch_trpc_json(ctx, ROOT, endpoint, &input, &headers).await {
         Ok(val) => val,
-        Err(primary_err) => fetch_trpc_json(ctx, TRPC_FALLBACK_ROOT, endpoint, &input, &headers)
-            .await
-            .map_err(|_| primary_err)?,
+        Err(primary_err) => {
+            let mut fallback_headers = headers.clone();
+            fallback_headers.push(("Referer", "https://civitai.red/"));
+            fetch_trpc_json(ctx, TRPC_FALLBACK_ROOT, endpoint, &input, &fallback_headers)
+                .await
+                .map_err(|_| primary_err)?
+        }
     };
     Ok(resp
         .pointer("/result/data/json")

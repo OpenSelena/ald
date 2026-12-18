@@ -4,11 +4,13 @@ use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
+use tokio::sync::mpsc;
 use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://www.patreon.com";
+const PATREON_UA: &str = "Patreon/126.9.0.15 (Android; Android 14; Scale/2.10)";
 
 const API_FIELDS: &str = "include=campaign,access_rules,attachments,attachments_media,audio,images,media,user,user_defined_tags\
 &fields[campaign]=name,url,is_nsfw\
@@ -120,6 +122,18 @@ fn extract_campaign_id_from_html(html: &str) -> Option<String> {
         if !cid.is_empty() {
             return Some(cid.to_string());
         }
+    }
+    static RE_CAMPAIGN_DATA: OnceLock<Regex> = OnceLock::new();
+    let re_data = RE_CAMPAIGN_DATA.get_or_init(|| {
+        Regex::new(r#""campaign"\s*:\s*\{\s*"data"\s*:\s*\{\s*"id"\s*:\s*"(\d+)""#).unwrap()
+    });
+    if let Some(caps) = re_data.captures(html) {
+        return Some(caps[1].to_string());
+    }
+    static RE_CAMPAIGN_PATH: OnceLock<Regex> = OnceLock::new();
+    let re_path = RE_CAMPAIGN_PATH.get_or_init(|| Regex::new(r#"/campaign/(\d+)/"#).unwrap());
+    if let Some(caps) = re_path.captures(html) {
+        return Some(caps[1].to_string());
     }
     None
 }
@@ -286,20 +300,37 @@ async fn paginate_api(
     ctx: &Ctx<'_>,
     initial_url: String,
     fallback_creator: &str,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     let mut next_url = Some(initial_url);
+    let headers = [
+        ("Content-Type", "application/vnd.api+json"),
+        ("User-Agent", PATREON_UA),
+    ];
     for _ in 0..400 {
         let Some(url) = next_url.take() else { break };
-        let resp = ctx
-            .client
-            .get_json(&url, &[("Content-Type", "application/vnd.api+json")])
-            .await?;
+        let resp = ctx.client.get_json(&url, &headers).await?;
         let inc = index_included(resp.get("included"));
+        let mut batch = Vec::new();
         if let Some(posts) = resp.get("data").and_then(Value::as_array) {
             for post in posts {
-                extract_post_items(post, &inc, fallback_creator, &mut items);
+                extract_post_items(post, &inc, fallback_creator, &mut batch);
             }
+        }
+        if let Some(sender) = tx {
+            let mut closed = false;
+            for item in batch {
+                if sender.send(item).is_err() {
+                    closed = true;
+                    break;
+                }
+            }
+            if closed {
+                break;
+            }
+        } else {
+            items.extend(batch);
         }
         next_url = resp
             .pointer("/links/next")
@@ -313,6 +344,145 @@ async fn paginate_api(
             });
     }
     Ok(items)
+}
+
+async fn extract_patreon_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported patreon URL"))?;
+    let ua_headers = [("User-Agent", PATREON_UA)];
+    match mode {
+        Mode::Home => {
+            let api_url = format!(
+                "{ROOT}/api/stream?{API_FIELDS}&filter[is_following]=true&json-api-use-default-includes=false"
+            );
+            let items = paginate_api(ctx, api_url, "home", tx).await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Collection { id } => {
+            let coll = ctx
+                .client
+                .get_json(&format!("{ROOT}/api/collection/{id}"), &ua_headers)
+                .await?;
+            let thumb = coll
+                .pointer("/data/attributes/thumbnail/url")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let campaign_id = between(thumb, "/campaign/", "/").unwrap_or("");
+            if campaign_id.is_empty() {
+                return Err(anyhow!("patreon collection {id}: missing campaign_id"));
+            }
+            let api_url = format!(
+                "{ROOT}/api/posts?{API_FIELDS}&filter[campaign_id]={campaign_id}&filter[contains_exclusive_posts]=true&filter[is_draft]=false&filter[collection_id]={id}&filter[include_drops]=true&sort=collection_order"
+            );
+            let items = paginate_api(ctx, api_url, &id, tx).await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Creator { creator, query } => {
+            let campaign_id = if let Some(id) = creator.strip_prefix("id:") {
+                id.to_string()
+            } else if let Some(cid) = url
+                .query_pairs()
+                .find(|(k, _)| k == "c" || k == "campaign_id")
+                .map(|(_, v)| v.into_owned())
+            {
+                cid
+            } else {
+                let page_url = if !creator.is_empty() {
+                    format!("{ROOT}/{creator}")
+                } else {
+                    format!("{ROOT}/user?{query}")
+                };
+                let html = ctx.client.get_text(&page_url, &ua_headers).await?;
+                extract_campaign_id_from_html(&html)
+                    .ok_or_else(|| anyhow!("patreon: unable to resolve campaign_id for {page_url}"))?
+            };
+            let api_url = format!(
+                "{ROOT}/api/posts?{API_FIELDS}&filter[campaign_id]={campaign_id}&filter[contains_exclusive_posts]=true&filter[is_draft]=false&sort=-published_at"
+            );
+            let items = paginate_api(ctx, api_url, &creator, tx).await?;
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
+        Mode::Post { slug, creator } => {
+            let page_url = if creator.is_empty() {
+                format!("{ROOT}/posts/{slug}")
+            } else {
+                format!("{ROOT}/{creator}/posts/{slug}")
+            };
+            let html = ctx.client.get_text(&page_url, &ua_headers).await?;
+            if let Some(bs) = extract_bootstrap(&html) {
+                if let Some(post_obj) = bs.get("post") {
+                    if let Some(data) = post_obj.get("data") {
+                        let inc = index_included(post_obj.get("included"));
+                        let mut items = Vec::new();
+                        extract_post_items(data, &inc, &creator, &mut items);
+                        if !items.is_empty() {
+                            if let Some(sender) = tx {
+                                for item in items {
+                                    let _ = sender.send(item);
+                                }
+                                return Ok(Extraction::default());
+                            }
+                            return Ok(Extraction {
+                                items,
+                                queue: Vec::new(),
+                            });
+                        }
+                    }
+                }
+            }
+            // Fallback to OpenGraph if bootstrap is absent or restricted.
+            let Some(media_url) = og_value(&html, "og:video")
+                .or_else(|| og_value(&html, "og:image"))
+            else {
+                return Ok(Extraction::default());
+            };
+            let stem = media_url
+                .split('?')
+                .next()
+                .unwrap_or(&media_url)
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| slug.clone());
+            let mut fields = BTreeMap::new();
+            fields.insert("category".into(), "patreon".into());
+            fields.insert("id".into(), slug.clone());
+            fields.insert("creator".into(), creator.clone());
+            fields.insert("user".into(), creator);
+            fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
+            fields.insert("filename".into(), stem);
+            fields.insert(
+                "extension".into(),
+                extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+            );
+            let item = MediaItem {
+                url: media_url,
+                fields,
+                referer: Some(page_url),
+            };
+            if let Some(sender) = tx {
+                let _ = sender.send(item);
+                return Ok(Extraction::default());
+            }
+            Ok(Extraction {
+                items: vec![item],
+                queue: Vec::new(),
+            })
+        }
+    }
 }
 
 #[async_trait]
@@ -330,126 +500,20 @@ impl Extractor for PatreonExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported patreon URL"))?;
-        match mode {
-            Mode::Home => {
-                let api_url = format!(
-                    "{ROOT}/api/stream?{API_FIELDS}&filter[is_following]=true&json-api-use-default-includes=false"
-                );
-                let items = paginate_api(ctx, api_url, "home").await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Collection { id } => {
-                let coll = ctx
-                    .client
-                    .get_json(&format!("{ROOT}/api/collection/{id}"), &[])
-                    .await?;
-                let thumb = coll
-                    .pointer("/data/attributes/thumbnail/url")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let campaign_id = between(thumb, "/campaign/", "/").unwrap_or("");
-                if campaign_id.is_empty() {
-                    return Err(anyhow!("patreon collection {id}: missing campaign_id"));
-                }
-                let api_url = format!(
-                    "{ROOT}/api/posts?{API_FIELDS}&filter[campaign_id]={campaign_id}&filter[contains_exclusive_posts]=true&filter[is_draft]=false&filter[collection_id]={id}&filter[include_drops]=true&sort=collection_order"
-                );
-                let items = paginate_api(ctx, api_url, &id).await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Creator { creator, query } => {
-                let campaign_id = if let Some(id) = creator.strip_prefix("id:") {
-                    id.to_string()
-                } else if let Some(cid) = url
-                    .query_pairs()
-                    .find(|(k, _)| k == "c" || k == "campaign_id")
-                    .map(|(_, v)| v.into_owned())
-                {
-                    cid
-                } else {
-                    let page_url = if !creator.is_empty() {
-                        format!("{ROOT}/{creator}")
-                    } else {
-                        format!("{ROOT}/user?{query}")
-                    };
-                    let html = ctx.client.get_text(&page_url, &[]).await?;
-                    extract_campaign_id_from_html(&html)
-                        .ok_or_else(|| anyhow!("patreon: unable to resolve campaign_id for {page_url}"))?
-                };
-                let api_url = format!(
-                    "{ROOT}/api/posts?{API_FIELDS}&filter[campaign_id]={campaign_id}&filter[contains_exclusive_posts]=true&filter[is_draft]=false&sort=-published_at"
-                );
-                let items = paginate_api(ctx, api_url, &creator).await?;
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
-            }
-            Mode::Post { slug, creator } => {
-                let page_url = if creator.is_empty() {
-                    format!("{ROOT}/posts/{slug}")
-                } else {
-                    format!("{ROOT}/{creator}/posts/{slug}")
-                };
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                if let Some(bs) = extract_bootstrap(&html) {
-                    if let Some(post_obj) = bs.get("post") {
-                        if let Some(data) = post_obj.get("data") {
-                            let inc = index_included(post_obj.get("included"));
-                            let mut items = Vec::new();
-                            extract_post_items(data, &inc, &creator, &mut items);
-                            if !items.is_empty() {
-                                return Ok(Extraction {
-                                    items,
-                                    queue: Vec::new(),
-                                });
-                            }
-                        }
-                    }
-                }
-                // Fallback to OpenGraph if bootstrap is absent or restricted.
-                let Some(media_url) = og_value(&html, "og:video")
-                    .or_else(|| og_value(&html, "og:image"))
-                else {
-                    return Ok(Extraction::default());
-                };
-                let stem = media_url
-                    .split('?')
-                    .next()
-                    .unwrap_or(&media_url)
-                    .rsplit('/')
-                    .next()
-                    .and_then(|name| name.rsplit_once('.'))
-                    .map(|(stem, _)| stem.to_string())
-                    .unwrap_or_else(|| slug.clone());
-                let mut fields = BTreeMap::new();
-                fields.insert("category".into(), "patreon".into());
-                fields.insert("id".into(), slug.clone());
-                fields.insert("creator".into(), creator.clone());
-                fields.insert("user".into(), creator);
-                fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
-                fields.insert("filename".into(), stem);
-                fields.insert(
-                    "extension".into(),
-                    extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
-                );
-                Ok(Extraction {
-                    items: vec![MediaItem {
-                        url: media_url,
-                        fields,
-                        referer: Some(page_url),
-                    }],
-                    queue: Vec::new(),
-                })
-            }
+        extract_patreon_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_patreon_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -522,5 +586,13 @@ mod tests {
         assert_eq!(items[0].url, "https://c10.patreonusercontent.com/a/b/img.png");
         assert_eq!(items[0].fields.get("creator").map(String::as_str), Some("Alice"));
         assert_eq!(items[1].url, "ytdl:https://stream.mux.com/abc.m3u8");
+    }
+
+    #[test]
+    fn extracts_campaign_id_without_next_data() {
+        let html = r#"<html><script>window.__DATA__={"campaign":{"data":{"id":"369707","type":"campaign"}}};</script></html>"#;
+        assert_eq!(extract_campaign_id_from_html(html).as_deref(), Some("369707"));
+        let cdn_html = r#"<img src="https://c10.patreonusercontent.com/4/campaign/998877/avatar.jpg">"#;
+        assert_eq!(extract_campaign_id_from_html(cdn_html).as_deref(), Some("998877"));
     }
 }
