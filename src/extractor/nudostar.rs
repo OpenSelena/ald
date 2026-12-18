@@ -127,8 +127,8 @@ fn parse_model_gallery(slug: &str, page_url: &str, html: &str) -> Result<Vec<Med
 
     let cnt: usize = cnt_str
         .parse()
-        .map_err(|_| anyhow!("nudostar model {slug}: invalid image count {cnt_str}"))?
-        .min(100_000);
+        .map_err(|_| anyhow!("nudostar model {slug}: invalid image count {cnt_str}"))?;
+    let cnt = cnt.min(100_000);
     let ext = end
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
