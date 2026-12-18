@@ -198,6 +198,14 @@ impl Extractor for XvideosExtractor {
     fn directory_format(&self) -> &'static str {
         "{category}/{user_name}/{gallery_id} {gallery_title}"
     }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
+    }
 }
 
 async fn extract_xvideos_impl(
@@ -275,15 +283,6 @@ async fn extract_xvideos_impl(
                 queue,
             })
         }
-    }
-}
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{num:>03}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{gallery_id}_{num}"
     }
 }
 

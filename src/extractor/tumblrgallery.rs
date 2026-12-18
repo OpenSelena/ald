@@ -199,6 +199,10 @@ impl Extractor for TumblrgalleryExtractor {
     fn filename_format(&self) -> &'static str {
         "{category}_{gallery_id}_{num:>03}_{id}.{extension}"
     }
+
+    fn archive_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{id}_{num}"
+    }
 }
 
 async fn emit_tumblrgallery_item(
@@ -339,11 +343,6 @@ async fn extract_tumblrgallery_impl(
                 queue: Vec::new(),
             })
         }
-    }
-}
-
-    fn archive_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{id}_{num}"
     }
 }
 
