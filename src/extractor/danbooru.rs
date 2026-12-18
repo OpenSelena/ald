@@ -525,6 +525,7 @@ async fn collect_tag_posts(
     let mut first = true;
     let mut page_cursor: Option<String> = None;
     let mut page_num: u64 = 1;
+    let mut iterations: u64 = 0;
 
     loop {
         let page_value;
@@ -579,12 +580,25 @@ async fn collect_tag_posts(
             break;
         }
         match mode {
-            PageMode::Desc => page_cursor = Some(format!("b{last_id}")),
-            PageMode::Asc => page_cursor = Some(format!("a{last_id}")),
+            PageMode::Desc => {
+                let next_cursor = format!("b{last_id}");
+                if page_cursor.as_deref() == Some(next_cursor.as_str()) {
+                    break;
+                }
+                page_cursor = Some(next_cursor);
+            }
+            PageMode::Asc => {
+                let next_cursor = format!("a{last_id}");
+                if page_cursor.as_deref() == Some(next_cursor.as_str()) {
+                    break;
+                }
+                page_cursor = Some(next_cursor);
+            }
             PageMode::Page => page_num += 1,
         }
         first = false;
-        if page_num > 100_000 {
+        iterations += 1;
+        if page_num > 100_000 || iterations > 10_000 {
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;

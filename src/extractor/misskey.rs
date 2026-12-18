@@ -340,10 +340,11 @@ async fn extract_misskey_impl(
                             }
                         }
                     }
-                    until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                    if count < 100 || until_id.is_none() {
+                    let next_until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                    if count < 100 || next_until_id.is_none() || next_until_id == until_id {
                         break;
                     }
+                    until_id = next_until_id;
                 }
             }
         }
@@ -378,10 +379,11 @@ async fn extract_misskey_impl(
                         return Ok(Extraction { items, queue });
                     }
                 }
-                until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                if count < 100 || until_id.is_none() {
+                let next_until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                if count < 100 || next_until_id.is_none() || next_until_id == until_id {
                     break;
                 }
+                until_id = next_until_id;
             }
         }
         Mode::UserNotes { username } => {
@@ -413,10 +415,11 @@ async fn extract_misskey_impl(
                         return Ok(Extraction { items, queue });
                     }
                 }
-                until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
-                if count < 100 || until_id.is_none() {
+                let next_until_id = list.last().and_then(|n| n.get("id")).and_then(Value::as_str).map(str::to_string);
+                if count < 100 || next_until_id.is_none() || next_until_id == until_id {
                     break;
                 }
+                until_id = next_until_id;
             }
         }
     }

@@ -19,6 +19,8 @@ enum Mode {
     },
     Video { id: String },
     Reel { id: String },
+    Story { id: String, path: String },
+    Stories { user: String },
     Info { user: String },
     Albums { user: String, album_name: Option<String> },
     Photos { user: String },
@@ -66,6 +68,7 @@ fn is_reserved_top(seg: &str) -> bool {
             | "media"
             | "watch"
             | "reel"
+            | "stories"
             | "login"
             | "groups"
             | "events"
@@ -87,6 +90,7 @@ fn user_tab_mode(user: String, tab: Option<&str>) -> Option<Mode> {
         }),
         Some("info") | Some("about") => Some(Mode::Info { user }),
         Some("avatar") => Some(Mode::Avatar { user }),
+        Some("stories") | Some("highlights") => Some(Mode::Stories { user }),
         _ => None,
     }
 }
@@ -108,6 +112,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["watch"] => v.map(|id| Mode::Video { id }),
         ["reel"] => v.map(|id| Mode::Reel { id }),
         ["reel", id] => Some(Mode::Reel { id: (*id).to_string() }),
+        ["stories", vanity, story_id, ..] => Some(Mode::Story {
+            id: (*story_id).to_string(),
+            path: format!("stories/{vanity}/{story_id}/"),
+        }),
+        ["stories", id] => Some(Mode::Story {
+            id: (*id).to_string(),
+            path: format!("stories/{id}/"),
+        }),
+        ["stories"] => qparam(url, "story_fbid").map(|id| Mode::Story {
+            path: format!("stories/{id}/"),
+            id,
+        }),
         ["profile.php"] => {
             let uid = qparam(url, "id").filter(|s| !s.is_empty())?;
             let sk = qparam(url, "sk");
@@ -180,6 +196,24 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }),
         [user, "videos", id] if !is_reserved_top(user) => Some(Mode::Video {
             id: (*id).to_string(),
+        }),
+        [user, "stories", rest @ ..] if !is_reserved_top(user) => {
+            let id = rest.first().copied().unwrap_or("").to_string();
+            let mut path = format!("{user}/stories");
+            if !rest.is_empty() {
+                path.push('/');
+                path.push_str(&rest.join("/"));
+            }
+            if id.is_empty() {
+                Some(Mode::Stories {
+                    user: (*user).to_string(),
+                })
+            } else {
+                Some(Mode::Story { id, path })
+            }
+        }
+        [user, "highlights", ..] if !is_reserved_top(user) => Some(Mode::Stories {
+            user: (*user).to_string(),
         }),
         [user, "info"] if !is_reserved_top(user) => Some(Mode::Info {
             user: (*user).to_string(),
@@ -540,6 +574,37 @@ fn parse_albums_page(html: &str, filter_name: Option<&str>) -> Vec<String> {
     queue
 }
 
+fn extract_story_links(html: &str) -> Vec<String> {
+    let decoded = html.replace("\\/", "/");
+    let mut links: Vec<String> = Vec::new();
+    let mut rest = decoded.as_str();
+    while let Some(pos) = rest.find("/stories/") {
+        let after = &rest[pos + "/stories/".len()..];
+        let first: String = after
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+            .collect();
+        if !first.is_empty() {
+            // Canonical form is /stories/<vanity>/<story_id>/; when the
+            // second segment is numeric, keep both segments.
+            let tail = after[first.len()..].strip_prefix('/').unwrap_or("");
+            let second: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let url = if !second.is_empty() && first.chars().all(|c| c.is_ascii_digit() || c.is_alphabetic()) {
+                format!("{ROOT}/stories/{first}/{second}/")
+            } else if first.chars().all(|c| c.is_ascii_digit()) {
+                format!("{ROOT}/stories/{first}/")
+            } else {
+                String::new()
+            };
+            if !url.is_empty() && !links.contains(&url) {
+                links.push(url);
+            }
+        }
+        rest = after;
+    }
+    links
+}
+
 fn parse_profile_set_id(html: &str) -> String {
     let raw = between(html, "\"pageItems\"", "\"page_info\"");
     let set_part = between(raw, "set=", "\"");
@@ -647,6 +712,7 @@ async fn extract_mode(
     tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
 ) -> Result<Vec<String>> {
     let mode = parse_mode(url).ok_or_else(|| anyhow!("unsupported facebook URL"))?;
+    let is_reel = matches!(mode, Mode::Reel { .. });
     match mode {
         Mode::Photo { fbid } => {
             let photo_url = format!("{ROOT}/photo/?fbid={fbid}&set=");
@@ -722,7 +788,11 @@ async fn extract_mode(
             Ok(Vec::new())
         }
         Mode::Video { id } | Mode::Reel { id } => {
-            let video_url = format!("{ROOT}/watch/?v={id}");
+            let video_url = if is_reel {
+                format!("{ROOT}/reel/{id}/")
+            } else {
+                format!("{ROOT}/watch/?v={id}")
+            };
             let html = ctx.client.get_text(&video_url, &fb_headers()).await?;
             let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) else {
                 return Ok(Vec::new());
@@ -744,6 +814,59 @@ async fn extract_mode(
                 });
             }
             Ok(Vec::new())
+        }
+        Mode::Story { id, path } => {
+            let page_url = format!("{ROOT}/{path}");
+            let html = ctx.client.get_text(&page_url, &fb_headers()).await?;
+            if let Some((best_url, audio_url, mut fields)) = parse_video_streams(&html, &id) {
+                fields.insert("num".into(), "1".into());
+                let _ = tx.send(MediaItem {
+                    url: best_url,
+                    fields: fields.clone(),
+                    referer: Some(page_url.clone()),
+                });
+                if let Some(aurl) = audio_url {
+                    let mut af = fields;
+                    af.insert("extension".into(), "m4a".into());
+                    af.insert("num".into(), "2".into());
+                    let _ = tx.send(MediaItem {
+                        url: aurl,
+                        fields: af,
+                        referer: Some(page_url),
+                    });
+                }
+                return Ok(Vec::new());
+            }
+            let photo = parse_photo_page(&html, &id);
+            if let Some(item) = photo_to_media_item(&photo, "Stories", 1, &page_url) {
+                let _ = tx.send(item);
+                return Ok(Vec::new());
+            }
+            if let Some(media_url) = og_value(&html, "og:image") {
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "facebook".into());
+                fields.insert("id".into(), id.clone());
+                fields.insert("title".into(), "Stories".into());
+                fields.insert("num".into(), "1".into());
+                fields.insert("filename".into(), id.clone());
+                fields.insert(
+                    "extension".into(),
+                    extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
+                );
+                let _ = tx.send(MediaItem {
+                    url: media_url,
+                    fields,
+                    referer: Some(page_url),
+                });
+            }
+            Ok(Vec::new())
+        }
+        Mode::Stories { user } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}"), &fb_headers())
+                .await?;
+            Ok(extract_story_links(&html))
         }
         Mode::Info { user } => {
             let _ = ctx
@@ -769,9 +892,10 @@ async fn extract_mode(
                     "facebook content unavailable for {user} (may require logged-in cookies via --cookies-from-browser firefox)"
                 ));
             }
+            let queue = extract_story_links(&html);
             let sid = parse_profile_set_id(&html);
             if sid.is_empty() {
-                return Ok(Vec::new());
+                return Ok(queue);
             }
             let set_html = ctx
                 .client
@@ -782,7 +906,7 @@ async fn extract_mode(
                 set_data.set_id = sid;
             }
             extract_set_items(ctx, set_data, true, &tx).await?;
-            Ok(Vec::new())
+            Ok(queue)
         }
         Mode::Avatar { user } => {
             let html = ctx
@@ -908,6 +1032,39 @@ mod tests {
         ));
         assert!(parse_mode(&Url::parse("https://www.facebook.com/profile.php").unwrap()).is_none());
         assert!(parse_mode(&Url::parse("https://example.org/alice/posts/1").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/stories/12345/").unwrap()),
+            Some(Mode::Story { id, .. }) if id == "12345"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/stories/alice/6789/").unwrap()),
+            Some(Mode::Story { id, path }) if id == "6789" && path == "stories/alice/6789/"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/stories").unwrap()),
+            Some(Mode::Stories { user }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/stories/999").unwrap()),
+            Some(Mode::Story { id, .. }) if id == "999"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/profile.php?id=42&sk=stories").unwrap()),
+            Some(Mode::Stories { user }) if user == "42"
+        ));
+    }
+
+    #[test]
+    fn extracts_story_links_from_profile_html() {
+        let html = r#"{"url":"https:\/\/www.facebook.com\/stories\/111\/1"},{"url":"https:\/\/www.facebook.com\/stories\/222\/"},{"url":"https:\/\/www.facebook.com\/stories\/111\/"}"#;
+        assert_eq!(
+            extract_story_links(html),
+            vec![
+                "https://www.facebook.com/stories/111/1/".to_string(),
+                "https://www.facebook.com/stories/222/".to_string(),
+                "https://www.facebook.com/stories/111/".to_string(),
+            ]
+        );
     }
 
     #[test]

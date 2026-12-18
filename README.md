@@ -45,7 +45,7 @@ Supported sites so far:
 - `mastodon`: user statuses, bookmarks, favorites, lists, following, tags, and single statuses (Mastodon instances)
 - `manganelo` family (`manganato`, `mangakakalot`, `natomanga`, `nelomanga`): manga → chapters, chapters, bookmarks
 - `twitter`: single tweets, quotes, user timelines (`tweets`/`with_replies`/`media`/`likes`/`highlights`), search, hashtags, home, bookmarks, lists & list members, communities, events, followers/following, avatars, banners via GraphQL/syndication, direct `pbs.twimg.com/media/` images, plus optional legacy `twitpic` resolution (`extractor.twitter.twitpic`)
-- `instagram`: single posts/reels, user feeds/posts/reels/tagged/highlights/saved/collections, guides, stories & stories tray, tags, followers/following, info, avatars via REST/GraphQL/embed
+- `instagram`: single posts/reels, user feeds/posts/reels/tagged/highlights (REST tray + GraphQL `edge_highlight_reels` fallback)/saved/collections, guides, stories & stories tray, tags, followers/following, info, avatars via REST/GraphQL/embed
 - `tiktok`: single video/photo posts, `vm.tiktok.com`/`vt.tiktok.com` shortlinks, and paginated user posts, avatars, reposts, stories, likes, saved, and following feeds
 - `mangafire`: manga pages queue chapters; chapters via the ajax/read API (VRF token)
 - `mangafox` (FanFox): manga pages queue chapters (`fanfox.net`, `m.fanfox.net`, `mangafox.me`); multi-page chapter reader images
@@ -183,7 +183,7 @@ Supported sites so far:
 - `adultempire`, `agnph`, `ahottie`, `cfake`, `eporner`, `everia`, `fapachi`, `fapello`, `fikfap`, `fitnakedgirls`, `fuskator`, `girlsreleased`, `girlswithmuscle`, `hotleak`, `imgth`, `leakgallery`, `mangoxo`, `motherless`, `nekohouse`, `nsfwalbum`, `okporn`, `picazor`, `pictoa`, `poringa`, `pornhub`, `pornpics`, `pornstarstube`, `s3ndpics`, `sexcom`, `thefap`, `tumblrgallery`, `urlgalleries`, `vipergirls`, `wikifeet`, `xasiat`, `xhamster`, `xvideos`, `yiffverse`, `yourlesbians`: remaining gallery, booru, forum, and tube extractors
 - `nudostar`: model photo sequences and image pages on `nudostar.tv`
 - `turbo`: albums and media files on `turbo.cr`, `turbovid.cr`, and `saint*` hosts
-- `facebook`: photos, paginated sets/posts, HD videos/audio, user photos, albums, avatars, and profile info
+- `facebook`: photos, paginated sets/posts, HD videos/audio, reels, stories & highlights (`/stories/<id>/`, `/stories/<vanity>/<story_id>/`, `/<user>/stories`, tray links queued from profiles), user photos, albums, avatars, and profile info
 - Pixiv ugoira: animated works download as ZIP with frame metadata; convert with the `ugoira` postprocessor (`ffmpeg`)
 - `deviantart`: galleries/folders via RSS or DeviantArt OAuth2 (`mature_content=true`), favorites/collections, scraps, journals, statuses, tags, search/gallery-search, watched deviations/posts, avatars, backgrounds/banners, following (`watching`), `sta.sh` & `fav.me` links, `/view/<id>` and single deviations via OpenGraph
 - `oauth`: interactive OAuth setup (`oauth:pixiv`, `oauth:reddit`, `oauth:deviantart`, `oauth:flickr`, `oauth:tumblr`, `oauth:smugmug`, `oauth:mastodon:<instance>`); caches tokens under `~/.cache/ald/tokens.json` (`extractor.<site>.refresh-token` / `access-token` / `access-token-secret` also accept explicit values or `"cache"`)

@@ -190,7 +190,8 @@ impl Extractor for MangadexExtractor {
                             queue.push(format!("{ROOT}/title/{id}"));
                         }
                     }
-                    if count < 100 {
+                    let total = data.get("total").and_then(Value::as_u64);
+                    if count < 100 || offset > 1_000_000 || total.is_some_and(|t| (offset + count) as u64 >= t) {
                         break;
                     }
                     offset += count;
@@ -388,7 +389,8 @@ impl Extractor for MangadexExtractor {
                             referer: Some(format!("{ROOT}/title/{uuid}?tab=art")),
                         });
                     }
-                    if count < 100 {
+                    let total = data.get("total").and_then(Value::as_u64);
+                    if count < 100 || offset > 1_000_000 || total.is_some_and(|t| (offset + count) as u64 >= t) {
                         break;
                     }
                     offset += count;

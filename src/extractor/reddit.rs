@@ -460,7 +460,12 @@ async fn collect_listing(
             items.extend(posts_from_value(post, queue));
         }
         match data.pointer("/data/after").and_then(Value::as_str) {
-            Some(next) if !next.is_empty() => after = Some(next.to_string()),
+            Some(next) if !next.is_empty() => {
+                if after.as_deref() == Some(next) {
+                    break;
+                }
+                after = Some(next.to_string());
+            }
             _ => break,
         }
         if count < 100 {

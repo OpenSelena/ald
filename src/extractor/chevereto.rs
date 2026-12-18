@@ -164,8 +164,12 @@ impl Extractor for CheveretoExtractor {
             Mode::Listing { path } => {
                 let mut queue = Vec::new();
                 let mut seen = std::collections::HashSet::new();
+                let mut visited = std::collections::HashSet::new();
                 let mut current = Some(join_url(inst.root, &path));
                 while let Some(page_url) = current {
+                    if !visited.insert(page_url.clone()) {
+                        break;
+                    }
                     let html = match ctx.client.get_text(&page_url, &[]).await {
                         Ok(html) => html,
                         Err(_) => break,

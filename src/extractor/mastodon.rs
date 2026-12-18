@@ -324,14 +324,15 @@ impl Extractor for MastodonExtractor {
                     for status in &list {
                         items.extend(status_items(status, &inst));
                     }
-                    max_id = list
+                    let next_max_id = list
                         .last()
                         .and_then(|s| s.get("id"))
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    if count < 40 || max_id.is_none() {
+                    if count < 40 || next_max_id.is_none() || next_max_id == max_id {
                         break;
                     }
+                    max_id = next_max_id;
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
@@ -355,14 +356,15 @@ impl Extractor for MastodonExtractor {
                     for status in &list {
                         items.extend(status_items(status, &inst));
                     }
-                    max_id = list
+                    let next_max_id = list
                         .last()
                         .and_then(|s| s.get("id"))
                         .and_then(Value::as_str)
                         .map(str::to_string);
-                    if count < 40 || max_id.is_none() {
+                    if count < 40 || next_max_id.is_none() || next_max_id == max_id {
                         break;
                     }
+                    max_id = next_max_id;
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }

@@ -1001,6 +1001,53 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
     Err(anyhow!("instagram user {user} not found"))
 }
 
+async fn highlights_tray_ids(ctx: &Ctx<'_>, uid: &str) -> Result<Vec<String>> {
+    if let Ok(tray) = api_get_json(ctx, &format!("/v1/highlights/{uid}/highlights_tray/")).await {
+        if let Some(arr) = tray.get("tray").and_then(Value::as_array) {
+            return Ok(arr
+                .iter()
+                .filter_map(|hl| {
+                    hl.get("id")
+                        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+                })
+                .collect());
+        }
+    }
+    // GraphQL fallback (upstream `edge_highlight_reels`, query_hash d4d88dc...):
+    // REST highlights_tray returns 404 for logged-out/changed endpoints.
+    let variables = serde_json::json!({
+        "user_id": uid,
+        "include_chaining": false,
+        "include_reel": false,
+        "include_suggested_users": false,
+        "include_logged_out_extras": true,
+        "include_highlight_reels": true,
+        "include_live_status": false,
+    })
+    .to_string();
+    let encoded: String = url::form_urlencoded::byte_serialize(variables.as_bytes()).collect();
+    let url = format!(
+        "{ROOT}/graphql/query/?query_hash=d4d88dc1500312af6f937f7b804c68c3&variables={encoded}"
+    );
+    let csrf = ctx.client.cookie_value(ROOT, "csrftoken").unwrap_or_default();
+    let mut headers = rest_headers(&csrf);
+    headers.push(("X-Instagram-AJAX", "1006267176"));
+    headers.push(("X-IG-WWW-Claim", "0"));
+    let header_refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, *v)).collect();
+    let data = ctx.client.get_json(&url, &header_refs).await?;
+    let edges = data
+        .pointer("/data/user/edge_highlight_reels/edges")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow!("instagram highlights GraphQL response missing edge_highlight_reels"))?;
+    Ok(edges
+        .iter()
+        .filter_map(|edge| {
+            edge.pointer("/node/id")
+                .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+        })
+        .collect())
+}
+
 fn best_candidate_url(obj: &Value) -> Option<String> {
     if let Some(vurl) = obj
         .pointer("/video_versions/0/url")
@@ -1408,7 +1455,10 @@ impl Extractor for InstagramExtractor {
                 let reel_id = if let Some(hid) = highlight_id {
                     hid
                 } else if let Some(u) = user.as_deref() {
-                    resolve_user(ctx, u).await?.0
+                    match u.strip_prefix("id:") {
+                        Some(uid) => uid.to_string(),
+                        None => resolve_user(ctx, u).await?.0,
+                    }
                 } else {
                     return Err(anyhow!("missing story target"));
                 };
@@ -1438,16 +1488,7 @@ impl Extractor for InstagramExtractor {
             }
             Mode::Highlights { username } => {
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let tray = api_get_json(ctx, &format!("/v1/highlights/{uid}/highlights_tray/")).await?;
-                let reel_ids: Vec<String> = tray
-                    .get("tray")
-                    .and_then(Value::as_array)
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|hl| hl.get("id").and_then(Value::as_str).map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let reel_ids = highlights_tray_ids(ctx, &uid).await?;
                 let mut items = Vec::new();
                 for chunk in reel_ids.chunks(5) {
                     let mut ep = Url::parse(&format!("{ROOT}/api/v1/feed/reels_media/"))?;
@@ -1458,12 +1499,14 @@ impl Extractor for InstagramExtractor {
                         }
                     }
                     let data = api_get_json(ctx, ep.as_str()).await?;
-                    if let Some(reels) = data.get("reels_media").and_then(Value::as_array) {
-                        for reel in reels {
-                            if let Some(ritems) = reel.get("items").and_then(Value::as_array) {
-                                for item in ritems {
-                                    push_rest_media(item, &username, &mut items);
-                                }
+                    let reels = data
+                        .get("reels_media")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| anyhow!("instagram highlights require authenticated cookies"))?;
+                    for reel in reels {
+                        if let Some(ritems) = reel.get("items").and_then(Value::as_array) {
+                            for item in ritems {
+                                push_rest_media(item, &username, &mut items);
                             }
                         }
                     }
