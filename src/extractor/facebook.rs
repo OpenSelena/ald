@@ -25,6 +25,9 @@ enum Mode {
     Info { user: String },
     Albums { user: String, album_name: Option<String> },
     Photos { user: String },
+    Videos { user: String },
+    Reels { user: String },
+    Share,
     Avatar { user: String },
     User { user: String },
 }
@@ -93,6 +96,8 @@ fn user_tab_mode(user: String, tab: Option<&str>) -> Option<Mode> {
         Some("avatar") => Some(Mode::Avatar { user }),
         Some("stories") => Some(Mode::Stories { user }),
         Some("highlights") => Some(Mode::Highlights { user }),
+        Some("videos") | Some("videos_by") => Some(Mode::Videos { user }),
+        Some("reels") | Some("reels_by") => Some(Mode::Reels { user }),
         _ => None,
     }
 }
@@ -112,8 +117,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 
     match segments.as_slice() {
         ["watch"] => v.map(|id| Mode::Video { id }),
+        ["watch", id] if !id.is_empty() => Some(Mode::Video { id: (*id).to_string() }),
         ["reel"] => v.map(|id| Mode::Reel { id }),
-        ["reel", id] => Some(Mode::Reel { id: (*id).to_string() }),
+        ["reel", id] if !id.is_empty() => Some(Mode::Reel { id: (*id).to_string() }),
+        ["share", ..] => Some(Mode::Share),
         ["stories", vanity, story_id, ..] => Some(Mode::Story {
             id: (*story_id).to_string(),
             path: format!("stories/{vanity}/{story_id}/"),
@@ -196,7 +203,22 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             first_photo_id: None,
             detect_jump: false,
         }),
+        [user, "videos"] if !is_reserved_top(user) => Some(Mode::Videos {
+            user: (*user).to_string(),
+        }),
+        [user, "videos", _slug, id] if !is_reserved_top(user) => Some(Mode::Video {
+            id: (*id).to_string(),
+        }),
         [user, "videos", id] if !is_reserved_top(user) => Some(Mode::Video {
+            id: (*id).to_string(),
+        }),
+        [user, "reels"] if !is_reserved_top(user) => Some(Mode::Reels {
+            user: (*user).to_string(),
+        }),
+        [user, "reels", id] if !is_reserved_top(user) => Some(Mode::Reel {
+            id: (*id).to_string(),
+        }),
+        [user, "video", id] if !is_reserved_top(user) => Some(Mode::Video {
             id: (*id).to_string(),
         }),
         [user, "stories", rest @ ..] if !is_reserved_top(user) => {
@@ -547,7 +569,7 @@ fn parse_albums_page(html: &str, filter_name: Option<&str>) -> Vec<String> {
     if items_json.is_empty() {
         return Vec::new();
     }
-    let wrapped = format!("{items_json}}}}}}}");
+    let wrapped = format!("{items_json}}}}}");
     let Ok(val) = serde_json::from_str::<Value>(&wrapped) else {
         return Vec::new();
     };
@@ -574,6 +596,47 @@ fn parse_albums_page(html: &str, filter_name: Option<&str>) -> Vec<String> {
         }
     }
     queue
+}
+
+fn extract_video_ids(html: &str) -> Vec<String> {
+    let patterns = [
+        r#"/videos/(?:[^/"?#]+/)?(\d{5,})"#,
+        r#"/watch/\?v=(\d{5,})"#,
+        r#"watch/\?v=(\d{5,})"#,
+        r#""video_?[Ii]d"\s*:\s*"(\d+)"#,
+        r#""videoId"\s*:\s*"(\d+)"#,
+        r#"/video/(\d{5,})"#,
+        r#"/reel/(\d{5,})"#,
+    ];
+    let decoded = html.replace("\\/", "/").replace("\\u002F", "/");
+    let mut out: Vec<String> = Vec::new();
+    for pattern in patterns {
+        if let Ok(re) = regex::Regex::new(pattern) {
+            for cap in re.captures_iter(&decoded) {
+                let id = cap[1].to_string();
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn extract_reel_ids(html: &str) -> Vec<String> {
+    let decoded = html.replace("\\/", "/").replace("\\u002F", "/");
+    let mut out: Vec<String> = Vec::new();
+    for pattern in [r#"/reels?/(\d{5,})"#, r#""reel_?[Ii]d"\s*:\s*"(\d+)"#] {
+        if let Ok(re) = regex::Regex::new(pattern) {
+            for cap in re.captures_iter(&decoded) {
+                let id = cap[1].to_string();
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn extract_story_links(html: &str) -> Vec<String> {
@@ -1445,8 +1508,18 @@ async fn extract_mode(
     tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
 ) -> Result<Vec<String>> {
     let mode = parse_mode(url).ok_or_else(|| anyhow!("unsupported facebook URL"))?;
+    if matches!(mode, Mode::Share) {
+        let (_, final_url) = ctx.client.get_text_final(url.as_str(), &fb_headers()).await?;
+        if let Some(next_mode) = parse_mode(&final_url) {
+            if !matches!(next_mode, Mode::Share) {
+                return Box::pin(extract_mode(ctx, &final_url, tx)).await;
+            }
+        }
+        return Ok(Vec::new());
+    }
     let is_reel = matches!(mode, Mode::Reel { .. });
     match mode {
+        Mode::Share => Ok(Vec::new()),
         Mode::Photo { fbid } => {
             let photo_url = format!("{ROOT}/photo/?fbid={fbid}&set=");
             let page = ctx.client.get_text(&photo_url, &fb_headers()).await?;
@@ -1677,6 +1750,33 @@ async fn extract_mode(
                 .await?;
             Ok(parse_albums_page(&html, album_name.as_deref()))
         }
+        Mode::Videos { user } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}/videos"), &fb_headers())
+                .await?;
+            Ok(extract_video_ids(&html)
+                .into_iter()
+                .map(|id| format!("{ROOT}/watch/?v={id}"))
+                .collect())
+        }
+        Mode::Reels { user } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{ROOT}/{user}/reels"), &fb_headers())
+                .await?;
+            let reel_ids = extract_reel_ids(&html);
+            if !reel_ids.is_empty() {
+                return Ok(reel_ids
+                    .into_iter()
+                    .map(|id| format!("{ROOT}/reel/{id}/"))
+                    .collect());
+            }
+            Ok(extract_video_ids(&html)
+                .into_iter()
+                .map(|id| format!("{ROOT}/watch/?v={id}"))
+                .collect())
+        }
         Mode::Photos { user } | Mode::User { user } => {
             let html = ctx
                 .client
@@ -1847,6 +1947,35 @@ mod tests {
             parse_mode(&Url::parse("https://www.facebook.com/profile.php?id=42&sk=stories").unwrap()),
             Some(Mode::Stories { user }) if user == "42"
         ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/watch/123456789").unwrap()),
+            Some(Mode::Video { id }) if id == "123456789"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/videos").unwrap()),
+            Some(Mode::Videos { user }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/videos/some-slug/987654321").unwrap()),
+            Some(Mode::Video { id }) if id == "987654321"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/reels").unwrap()),
+            Some(Mode::Reels { user }) if user == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/alice/reels/123456").unwrap()),
+            Some(Mode::Reel { id }) if id == "123456"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.facebook.com/share/r/abc123/").unwrap()),
+            Some(Mode::Share)
+        ));
+        assert_eq!(extract_reel_ids(r#"{"url":"https:\/\/www.facebook.com\/reel\/123456789"}"#), vec!["123456789"]);
+        assert_eq!(
+            extract_video_ids(r#"<a href="/alice/videos/123456789">x</a>"#),
+            vec!["123456789"]
+        );
     }
 
     #[test]

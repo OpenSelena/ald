@@ -42,6 +42,14 @@ fn is_host(url: &Url) -> bool {
     )
 }
 
+fn normalize_highlight_id(id: &str) -> String {
+    if id.starts_with("highlight:") {
+        id.to_string()
+    } else {
+        format!("highlight:{id}")
+    }
+}
+
 fn is_reserved(seg: &str) -> bool {
     matches!(
         seg,
@@ -64,7 +72,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["explore", "tags", tag, ..] => Some(Mode::Tag { tag: (*tag).to_string() }),
         ["stories", "me"] => Some(Mode::StoriesTray),
         ["stories", "highlights", id, ..] => Some(Mode::Stories {
-            highlight_id: Some(format!("highlight:{id}")),
+            highlight_id: Some(normalize_highlight_id(id)),
             user: None,
             media_id: None,
         }),
@@ -88,7 +96,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 .find(|(k, _)| k == "story_media_id")
                 .map(|(_, v)| v.into_owned());
             Some(Mode::Stories {
-                highlight_id: Some(decoded),
+                highlight_id: Some(normalize_highlight_id(&decoded)),
                 user: None,
                 media_id,
             })
@@ -293,6 +301,23 @@ const DEFAULT_REELS_PVS: &[&str] = &[
     "__relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider",
     "__relay_internal__pv__PolarisShortDramaEnabledrelayprovider",
 ];
+const OP_STORY_HIGHLIGHTS: &str = "PolarisProfileStoryHighlightsTrayContentQuery";
+const DEFAULT_STORY_HIGHLIGHTS_DOC_ID: &str = "29801247896135976";
+const OP_STORY_STANDALONE: &str = "PolarisStoriesV3ReelPageStandaloneQuery";
+const DEFAULT_STORY_STANDALONE_DOC_ID: &str = "29794010376906065";
+const DEFAULT_STORY_STANDALONE_PVS: &[&str] = &[
+    "__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider",
+    "__relay_internal__pv__PolarisLegalReportEnabledrelayprovider",
+];
+const OP_STORY_TRAY: &str = "PolarisStoriesV3TrayContainerQuery";
+const DEFAULT_STORY_TRAY_DOC_ID: &str = "38657722893875056";
+
+fn has_default_op(op: &str) -> bool {
+    matches!(
+        op,
+        OP_STORY_HIGHLIGHTS | OP_STORY_STANDALONE | OP_STORY_TRAY
+    )
+}
 
 fn id_from_shortcode(shortcode: &str) -> Option<u128> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -514,9 +539,9 @@ impl PolarisSession {
         scan_relay_js(&html, &mut doc_ids, &mut op_pvs);
 
         let all_ready = |docs: &BTreeMap<String, String>, pvs: &BTreeMap<String, Vec<String>>| {
-            needed_ops
-                .iter()
-                .all(|op| docs.contains_key(*op) && pvs.contains_key(*op))
+            needed_ops.iter().all(|op| {
+                has_default_op(op) || (docs.contains_key(*op) && pvs.contains_key(*op))
+            })
         };
 
         let js_headers = [("User-Agent", CHROME_UA)];
@@ -560,6 +585,7 @@ impl PolarisSession {
         let fallback: &[&str] = match op {
             "PolarisProfilePostsTabContentQuery_connection" => DEFAULT_POSTS_PVS,
             "PolarisProfileReelsTabContentQuery_connection" => DEFAULT_REELS_PVS,
+            OP_STORY_STANDALONE => DEFAULT_STORY_STANDALONE_PVS,
             _ => &[],
         };
         let pvs: Vec<&str> = match self.op_pvs.get(op) {
@@ -592,6 +618,9 @@ impl PolarisSession {
             .or(match op {
                 "PolarisProfilePostsTabContentQuery_connection" => Some(DEFAULT_POSTS_DOC_ID),
                 "PolarisProfileReelsTabContentQuery_connection" => Some(DEFAULT_REELS_DOC_ID),
+                OP_STORY_HIGHLIGHTS => Some(DEFAULT_STORY_HIGHLIGHTS_DOC_ID),
+                OP_STORY_STANDALONE => Some(DEFAULT_STORY_STANDALONE_DOC_ID),
+                OP_STORY_TRAY => Some(DEFAULT_STORY_TRAY_DOC_ID),
                 _ => None,
             })
             .ok_or_else(|| anyhow!("instagram Relay doc_id not found for {op}"))?;
@@ -1026,68 +1055,149 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
     Err(anyhow!("instagram user {user} not found"))
 }
 
-async fn highlights_tray_ids(ctx: &Ctx<'_>, uid: &str) -> Result<Vec<String>> {
-    if let Ok(tray) = api_get_json(ctx, &format!("/v1/highlights/{uid}/highlights_tray/")).await {
-        if let Some(arr) = tray.get("tray").and_then(Value::as_array) {
-            return Ok(arr
-                .iter()
-                .filter_map(|hl| {
-                    hl.get("id")
-                        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
-                })
-                .collect());
+async fn polaris_highlights_tray_ids(
+    ctx: &Ctx<'_>,
+    session: &PolarisSession,
+    uid: &str,
+    referer: &str,
+) -> Result<Vec<String>> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut after: Option<String> = None;
+    for _ in 0..50 {
+        let mut vars = serde_json::Map::new();
+        vars.insert(
+            "after".into(),
+            after
+                .as_ref()
+                .map_or(Value::Null, |c| Value::String(c.clone())),
+        );
+        vars.insert("before".into(), Value::Null);
+        vars.insert("first".into(), serde_json::json!(50));
+        vars.insert("last".into(), Value::Null);
+        vars.insert("max_highlights_to_fetch_on_pagination".into(), serde_json::json!(50));
+        vars.insert("user_id".into(), Value::String(uid.to_string()));
+        let data = session.query(ctx, OP_STORY_HIGHLIGHTS, vars, referer).await?;
+        let conn = data
+            .pointer("/data/highlights")
+            .ok_or_else(|| anyhow!("instagram highlights GraphQL response missing data.highlights"))?;
+        if let Some(edges) = conn.get("edges").and_then(Value::as_array) {
+            for edge in edges {
+                if let Some(id) = edge.pointer("/node/id").and_then(Value::as_str) {
+                    if !id.is_empty() && !ids.iter().any(|x| x == id) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+        }
+        let has_next = conn
+            .pointer("/page_info/has_next_page")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let next = conn
+            .pointer("/page_info/end_cursor")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        match (has_next, next) {
+            (true, Some(c)) if Some(&c) != after.as_ref() => after = Some(c),
+            _ => break,
         }
     }
-    // GraphQL fallback (upstream `edge_highlight_reels`, query_hash d4d88dc...):
-    // REST highlights_tray returns 404 for logged-out/changed endpoints.
-    let variables = serde_json::json!({
-        "user_id": uid,
-        "include_chaining": false,
-        "include_reel": false,
-        "include_suggested_users": false,
-        "include_logged_out_extras": true,
-        "include_highlight_reels": true,
-        "include_live_status": false,
-    })
-    .to_string();
-    let encoded: String = url::form_urlencoded::byte_serialize(variables.as_bytes()).collect();
-    let url = format!(
-        "{ROOT}/graphql/query/?query_hash=d4d88dc1500312af6f937f7b804c68c3&variables={encoded}"
-    );
-    let csrf = ctx.client.cookie_value(ROOT, "csrftoken").unwrap_or_default();
-    // Retry once on feedback_required: the failed response may carry a fresh
-    // x-ig-www-claim (captured by the HTTP client) that the retry echoes.
-    let mut data = None;
-    for attempt in 0..2 {
-        let claim = claim_for(ctx);
-        let mut headers = rest_headers(&csrf, &claim);
-        headers.push((
-            "X-Instagram-AJAX".to_string(),
-            "1006267176".to_string(),
-        ));
-        match ctx.client.get_json(&url, &header_refs(&headers)).await {
-            Ok(value) => {
-                data = Some(value);
-                break;
-            }
-            Err(err) if attempt == 0 && err.to_string().contains("feedback_required") => {
-                continue;
-            }
-            Err(err) => return Err(err),
+    Ok(ids)
+}
+
+fn story_item_matches_id(item: &Value, media_id: &str) -> bool {
+    if item.get("pk").and_then(Value::as_str) == Some(media_id) {
+        return true;
+    }
+    if item.get("code").and_then(Value::as_str) == Some(media_id) {
+        return true;
+    }
+    if let Some(id) = item.get("id").and_then(Value::as_str) {
+        if id == media_id || id.starts_with(&format!("{media_id}_")) {
+            return true;
         }
     }
-    let data = data.ok_or_else(|| anyhow!("instagram highlights GraphQL request failed"))?;
-    let edges = data
-        .pointer("/data/user/edge_highlight_reels/edges")
+    false
+}
+
+async fn polaris_reel_items(
+    ctx: &Ctx<'_>,
+    session: &PolarisSession,
+    reel_ids: &[String],
+    is_highlight: bool,
+    media_id: Option<&str>,
+    user_hint: &str,
+    referer: &str,
+) -> Result<Vec<MediaItem>> {
+    let mut items = Vec::new();
+    for chunk in reel_ids.chunks(10) {
+        let mut vars = serde_json::Map::new();
+        vars.insert("is_highlight".into(), Value::Bool(is_highlight));
+        vars.insert(
+            "media_id".into(),
+            media_id.map_or(Value::Null, |m| Value::String(m.to_string())),
+        );
+        vars.insert(
+            "reel_ids_arr".into(),
+            Value::Array(chunk.iter().map(|id| Value::String(id.clone())).collect()),
+        );
+        let data = session.query(ctx, OP_STORY_STANDALONE, vars, referer).await?;
+        let reels = data
+            .pointer("/data/xdt_api__v1__feed__reels_media/reels_media")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for reel in &reels {
+            let reel_user = reel
+                .pointer("/user/username")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(user_hint);
+            if let Some(ritems) = reel.get("items").and_then(Value::as_array) {
+                for item in ritems {
+                    if let Some(mid) = media_id {
+                        if !story_item_matches_id(item, mid) {
+                            continue;
+                        }
+                    }
+                    push_rest_media(item, reel_user, &mut items);
+                }
+            }
+        }
+    }
+    qualify_carousel_ids(&mut items);
+    Ok(items)
+}
+
+async fn polaris_tray_reel_ids(
+    ctx: &Ctx<'_>,
+    session: &PolarisSession,
+    referer: &str,
+) -> Result<Vec<String>> {
+    let mut vars = serde_json::Map::new();
+    vars.insert("data".into(), serde_json::json!({}));
+    let data = session.query(ctx, OP_STORY_TRAY, vars, referer).await?;
+    let viewer_id = ctx.client.cookie_value(ROOT, "ds_user_id");
+    let mut ids: Vec<String> = Vec::new();
+    if let Some(tray) = data
+        .pointer("/data/xdt_api__v1__feed__reels_tray/tray")
         .and_then(Value::as_array)
-        .ok_or_else(|| anyhow!("instagram highlights GraphQL response missing edge_highlight_reels"))?;
-    Ok(edges
-        .iter()
-        .filter_map(|edge| {
-            edge.pointer("/node/id")
-                .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
-        })
-        .collect())
+    {
+        for entry in tray {
+            if let Some(id) = entry.get("id").and_then(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_u64().map(|n| n.to_string()))
+            }) {
+                if viewer_id.as_deref() == Some(id.as_str()) || ids.contains(&id) {
+                    continue;
+                }
+                ids.push(id);
+            }
+        }
+    }
+    Ok(ids)
 }
 
 fn best_candidate_url(obj: &Value) -> Option<String> {
@@ -1476,112 +1586,87 @@ impl Extractor for InstagramExtractor {
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::StoriesTray => {
-                let data = api_get_json(ctx, "/v1/feed/reels_tray/").await?;
-                // The tray's first entry is usually the viewer themself, whose
-                // reels_media returns 500; skip it (and duplicates) up front.
-                let viewer_id = ctx.client.cookie_value(ROOT, "ds_user_id");
-                let mut seen: Vec<String> = Vec::new();
-                let mut queue = Vec::new();
-                if let Some(tray) = data.get("tray").and_then(Value::as_array) {
-                    for s in tray {
-                        if let Some(id) = s.get("id").and_then(|v| {
-                            v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))
-                        }) {
-                            if viewer_id.as_deref() == Some(id.as_str()) || seen.contains(&id) {
-                                continue;
-                            }
-                            seen.push(id.clone());
-                            queue.push(format!("{ROOT}/stories/id:{id}/"));
-                        }
-                    }
-                }
-                Ok(Extraction { items: Vec::new(), queue })
+                let referer = format!("{ROOT}/");
+                let session =
+                    PolarisSession::load(ctx, &referer, &[OP_STORY_TRAY, OP_STORY_STANDALONE]).await?;
+                let reel_ids = polaris_tray_reel_ids(ctx, &session, &referer).await?;
+                let items = if reel_ids.is_empty() {
+                    Vec::new()
+                } else {
+                    polaris_reel_items(
+                        ctx,
+                        &session,
+                        &reel_ids,
+                        false,
+                        None,
+                        "stories",
+                        &referer,
+                    )
+                    .await?
+                };
+                Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Stories {
                 highlight_id,
                 user,
                 media_id,
             } => {
-                // Tray-queued (`id:`) and highlight reels can vanish between
-                // tray fetch and media fetch (reels_media 500); treat those as
-                // empty instead of aborting the whole tray. Named users error.
-                let from_tray = highlight_id.is_some()
-                    || user
-                        .as_deref()
-                        .map(|u| u.starts_with("id:"))
-                        .unwrap_or(false);
-                let reel_id = if let Some(hid) = highlight_id {
-                    hid
+                let (reel_id, is_highlight, user_hint, referer) = if let Some(hid) = highlight_id {
+                    (hid, true, "stories".to_string(), format!("{ROOT}/"))
                 } else if let Some(u) = user.as_deref() {
                     match u.strip_prefix("id:") {
-                        Some(uid) => uid.to_string(),
-                        None => resolve_user(ctx, u).await?.0,
+                        Some(uid) => (
+                            uid.to_string(),
+                            false,
+                            "stories".to_string(),
+                            format!("{ROOT}/"),
+                        ),
+                        None => {
+                            let (uid, _) = resolve_user(ctx, u).await?;
+                            (uid, false, u.to_string(), format!("{ROOT}/{u}/"))
+                        }
                     }
                 } else {
                     return Err(anyhow!("missing story target"));
                 };
-                let mut ep = Url::parse(&format!("{ROOT}/api/v1/feed/reels_media/"))?;
-                ep.query_pairs_mut().append_pair("reel_ids", &reel_id);
-                let data = match api_get_json(ctx, ep.as_str()).await {
-                    Ok(value) => value,
-                    Err(err) if from_tray => {
-                        eprintln!(
-                            "warning: instagram story reel {reel_id} skipped: {err:#}"
-                        );
-                        return Ok(Extraction {
-                            items: Vec::new(),
-                            queue: Vec::new(),
-                        });
-                    }
-                    Err(err) => return Err(err),
-                };
-                let reels = data
-                    .get("reels_media")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| anyhow!("instagram stories require authenticated cookies"))?;
-                let mut items = Vec::new();
-                let u_label = user.as_deref().unwrap_or("stories");
-                for reel in reels {
-                    if let Some(ritems) = reel.get("items").and_then(Value::as_array) {
-                        for item in ritems {
-                            if let Some(ref mid) = media_id {
-                                if item.get("pk").and_then(Value::as_str) != Some(mid.as_str()) {
-                                    continue;
-                                }
-                            }
-                            push_rest_media(item, u_label, &mut items);
-                        }
-                    }
-                }
-                qualify_carousel_ids(&mut items);
+                let session = PolarisSession::load(ctx, &referer, &[OP_STORY_STANDALONE]).await?;
+                let items = polaris_reel_items(
+                    ctx,
+                    &session,
+                    &[reel_id],
+                    is_highlight,
+                    media_id.as_deref(),
+                    &user_hint,
+                    &referer,
+                )
+                .await?;
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Highlights { username } => {
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let reel_ids = highlights_tray_ids(ctx, &uid).await?;
-                let mut items = Vec::new();
-                for chunk in reel_ids.chunks(5) {
-                    let mut ep = Url::parse(&format!("{ROOT}/api/v1/feed/reels_media/"))?;
-                    {
-                        let mut qp = ep.query_pairs_mut();
-                        for rid in chunk {
-                            qp.append_pair("reel_ids", rid);
-                        }
-                    }
-                    let data = api_get_json(ctx, ep.as_str()).await?;
-                    let reels = data
-                        .get("reels_media")
-                        .and_then(Value::as_array)
-                        .ok_or_else(|| anyhow!("instagram highlights require authenticated cookies"))?;
-                    for reel in reels {
-                        if let Some(ritems) = reel.get("items").and_then(Value::as_array) {
-                            for item in ritems {
-                                push_rest_media(item, &username, &mut items);
-                            }
-                        }
-                    }
-                }
-                qualify_carousel_ids(&mut items);
+                let referer = format!("{ROOT}/{username}/");
+                let session = PolarisSession::load(
+                    ctx,
+                    &referer,
+                    &[OP_STORY_HIGHLIGHTS, OP_STORY_STANDALONE],
+                )
+                .await?;
+                let reel_ids =
+                    polaris_highlights_tray_ids(ctx, &session, &uid, &referer).await?;
+                let items = if reel_ids.is_empty() {
+                    Vec::new()
+                } else {
+                    polaris_reel_items(
+                        ctx,
+                        &session,
+                        &reel_ids,
+                        true,
+                        None,
+                        &username,
+                        &referer,
+                    )
+                    .await?
+                };
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Followers { username } => {
@@ -1775,6 +1860,24 @@ mod tests {
         assert!(matches!(
             parse_mode(&Url::parse("https://www.instagram.com/alice/highlights/").unwrap()),
             Some(Mode::Highlights { username }) if username == "alice"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://www.instagram.com/stories/highlights/12345/").unwrap()),
+            Some(Mode::Stories { highlight_id: Some(id), .. }) if id == "highlight:12345"
+        ));
+        assert_eq!(normalize_highlight_id("highlight:99"), "highlight:99");
+        assert_eq!(normalize_highlight_id("99"), "highlight:99");
+        assert!(has_default_op(OP_STORY_HIGHLIGHTS));
+        assert!(has_default_op(OP_STORY_STANDALONE));
+        assert!(has_default_op(OP_STORY_TRAY));
+        assert!(!has_default_op("PolarisProfilePageContentQuery"));
+        assert!(story_item_matches_id(
+            &serde_json::json!({"pk": "111", "id": "111_222"}),
+            "111"
+        ));
+        assert!(!story_item_matches_id(
+            &serde_json::json!({"pk": "111", "id": "111_222"}),
+            "999"
         ));
         assert!(matches!(
             parse_mode(&Url::parse("https://www.instagram.com/explore/tags/rust/").unwrap()),
