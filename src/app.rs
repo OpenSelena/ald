@@ -923,6 +923,30 @@ pub async fn run(args: Cli) -> Result<()> {
             Err(err) => {
                 failed_inputs.insert(raw.clone());
                 append_line(config.errorfile.as_ref(), &raw);
+                if entry.parent_category.is_some() {
+                    // A queued child (e.g. one tray reel) must not abort the
+                    // whole run; warn, mark failure status, and move on.
+                    let msg = format!(
+                        "warning: [{category}] queued URL failed for {raw}: {err:#}"
+                    );
+                    let ctrl = emit_log(
+                        &config,
+                        &entry_actions,
+                        &mut action_status,
+                        "warning",
+                        &msg,
+                    )
+                    .await;
+                    action_status |= 1;
+                    if ctrl.exit_code.is_some() {
+                        exit_override = ctrl.exit_code;
+                        break;
+                    }
+                    if ctrl.terminate {
+                        break;
+                    }
+                    continue;
+                }
                 return Err(err).with_context(|| format!("{category} failed for {raw}"));
             }
         };

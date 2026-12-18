@@ -87,6 +87,7 @@ pub struct Client {
     write_pages: bool,
     print_traffic: bool,
     page_counter: AtomicU64,
+    ig_www_claim: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -197,6 +198,7 @@ impl Client {
             write_pages: opts.write_pages,
             print_traffic: opts.print_traffic,
             page_counter: AtomicU64::new(1),
+            ig_www_claim: Mutex::new(None),
         })
     }
 
@@ -286,7 +288,30 @@ impl Client {
         }
     }
 
+    /// Last `x-ig-www-claim` response header seen (Instagram rotates it per
+    /// response; callers should echo it back on subsequent API requests).
+    pub fn ig_www_claim(&self) -> Option<String> {
+        self.ig_www_claim.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    pub fn set_ig_www_claim(&self, value: &str) {
+        let value = value.trim();
+        if !value.is_empty() {
+            if let Ok(mut slot) = self.ig_www_claim.lock() {
+                *slot = Some(value.to_string());
+            }
+        }
+    }
+
     fn record_response_cookies(&self, url_str: &str, headers: &reqwest::header::HeaderMap) {
+        if let Some(value) = headers
+            .get(reqwest::header::HeaderName::from_static("x-ig-www-claim"))
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.set_ig_www_claim(value);
+        }
         let Ok(url) = Url::parse(url_str) else {
             return;
         };
@@ -1029,5 +1054,25 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(count, 1);
         assert!(text.contains("example.com\tFALSE\t/\tTRUE\t0\tsid\tabc123"));
+    }
+
+    #[test]
+    fn captures_ig_www_claim_header() {
+        let client = Client::new(None, None, 0, None).unwrap();
+        assert_eq!(client.ig_www_claim(), None);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            "x-ig-www-claim",
+            reqwest::header::HeaderValue::from_static("pcaByxj9wOKxYzQv"),
+        );
+        client.record_response_cookies("https://www.instagram.com/", &headers);
+        assert_eq!(
+            client.ig_www_claim().as_deref(),
+            Some("pcaByxj9wOKxYzQv")
+        );
+        client.set_ig_www_claim("  rotated123  ");
+        assert_eq!(client.ig_www_claim().as_deref(), Some("rotated123"));
+        client.set_ig_www_claim("   ");
+        assert_eq!(client.ig_www_claim().as_deref(), Some("rotated123"));
     }
 }

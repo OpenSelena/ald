@@ -307,8 +307,8 @@ fn id_from_shortcode(shortcode: &str) -> Option<u128> {
     Some(num)
 }
 
-fn rest_headers(csrf: &str) -> Vec<(&str, &str)> {
-    let mut h = vec![
+fn rest_headers(csrf: &str, claim: &str) -> Vec<(String, String)> {
+    let mut h: Vec<(String, String)> = [
         ("User-Agent", CHROME_UA),
         ("Accept", "*/*"),
         ("X-IG-App-ID", "936619743392459"),
@@ -319,12 +319,29 @@ fn rest_headers(csrf: &str) -> Vec<(&str, &str)> {
         ("Sec-Fetch-Dest", "empty"),
         ("Sec-Fetch-Mode", "cors"),
         ("Sec-Fetch-Site", "same-origin"),
-    ];
+        // Echo the last `x-ig-www-claim` response header (captured by the
+        // HTTP client); "0" until Instagram issues one.
+        ("X-IG-WWW-Claim", if claim.is_empty() { "0" } else { claim }),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
     if !csrf.is_empty() {
-        h.push(("X-CSRFToken", csrf));
+        h.push(("X-CSRFToken".to_string(), csrf.to_string()));
     }
     h
 }
+
+fn header_refs(headers: &[(String, String)]) -> Vec<(&str, &str)> {
+    headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+}
+
+fn claim_for(ctx: &Ctx<'_>) -> String {
+    ctx.client
+        .ig_www_claim()
+        .unwrap_or_else(|| "0".to_string())
+}
+
 
 fn doc_headers() -> Vec<(&'static str, &'static str)> {
     vec![
@@ -943,7 +960,9 @@ async fn api_get_json(ctx: &Ctx<'_>, endpoint: &str) -> Result<Value> {
     } else {
         format!("{ROOT}/api{endpoint}")
     };
-    ctx.client.get_json(&url, &rest_headers(&csrf)).await
+    let claim = claim_for(ctx);
+    let headers = rest_headers(&csrf, &claim);
+    ctx.client.get_json(&url, &header_refs(&headers)).await
 }
 
 async fn api_post_form_json(
@@ -956,7 +975,11 @@ async fn api_post_form_json(
         .cookie_value(ROOT, "csrftoken")
         .unwrap_or_default();
     let url = format!("{ROOT}/api{endpoint}");
-    ctx.client.post_form_json(&url, form, &rest_headers(&csrf)).await
+    let claim = claim_for(ctx);
+    let headers = rest_headers(&csrf, &claim);
+    ctx.client
+        .post_form_json(&url, form, &header_refs(&headers))
+        .await
 }
 
 async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
@@ -980,11 +1003,13 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
         .client
         .cookie_value(ROOT, "csrftoken")
         .unwrap_or_default();
+    let claim = claim_for(ctx);
+    let headers = rest_headers(&csrf, &claim);
     let top = ctx
         .client
         .get_json(
             &format!("{ROOT}/web/search/topsearch/?query={encoded}"),
-            &rest_headers(&csrf),
+            &header_refs(&headers),
         )
         .await?;
     if let Some(users) = top.get("users").and_then(Value::as_array) {
@@ -1030,11 +1055,28 @@ async fn highlights_tray_ids(ctx: &Ctx<'_>, uid: &str) -> Result<Vec<String>> {
         "{ROOT}/graphql/query/?query_hash=d4d88dc1500312af6f937f7b804c68c3&variables={encoded}"
     );
     let csrf = ctx.client.cookie_value(ROOT, "csrftoken").unwrap_or_default();
-    let mut headers = rest_headers(&csrf);
-    headers.push(("X-Instagram-AJAX", "1006267176"));
-    headers.push(("X-IG-WWW-Claim", "0"));
-    let header_refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, *v)).collect();
-    let data = ctx.client.get_json(&url, &header_refs).await?;
+    // Retry once on feedback_required: the failed response may carry a fresh
+    // x-ig-www-claim (captured by the HTTP client) that the retry echoes.
+    let mut data = None;
+    for attempt in 0..2 {
+        let claim = claim_for(ctx);
+        let mut headers = rest_headers(&csrf, &claim);
+        headers.push((
+            "X-Instagram-AJAX".to_string(),
+            "1006267176".to_string(),
+        ));
+        match ctx.client.get_json(&url, &header_refs(&headers)).await {
+            Ok(value) => {
+                data = Some(value);
+                break;
+            }
+            Err(err) if attempt == 0 && err.to_string().contains("feedback_required") => {
+                continue;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    let data = data.ok_or_else(|| anyhow!("instagram highlights GraphQL request failed"))?;
     let edges = data
         .pointer("/data/user/edge_highlight_reels/edges")
         .and_then(Value::as_array)
@@ -1435,12 +1477,20 @@ impl Extractor for InstagramExtractor {
             }
             Mode::StoriesTray => {
                 let data = api_get_json(ctx, "/v1/feed/reels_tray/").await?;
+                // The tray's first entry is usually the viewer themself, whose
+                // reels_media returns 500; skip it (and duplicates) up front.
+                let viewer_id = ctx.client.cookie_value(ROOT, "ds_user_id");
+                let mut seen: Vec<String> = Vec::new();
                 let mut queue = Vec::new();
                 if let Some(tray) = data.get("tray").and_then(Value::as_array) {
                     for s in tray {
                         if let Some(id) = s.get("id").and_then(|v| {
                             v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string()))
                         }) {
+                            if viewer_id.as_deref() == Some(id.as_str()) || seen.contains(&id) {
+                                continue;
+                            }
+                            seen.push(id.clone());
                             queue.push(format!("{ROOT}/stories/id:{id}/"));
                         }
                     }
@@ -1452,6 +1502,14 @@ impl Extractor for InstagramExtractor {
                 user,
                 media_id,
             } => {
+                // Tray-queued (`id:`) and highlight reels can vanish between
+                // tray fetch and media fetch (reels_media 500); treat those as
+                // empty instead of aborting the whole tray. Named users error.
+                let from_tray = highlight_id.is_some()
+                    || user
+                        .as_deref()
+                        .map(|u| u.starts_with("id:"))
+                        .unwrap_or(false);
                 let reel_id = if let Some(hid) = highlight_id {
                     hid
                 } else if let Some(u) = user.as_deref() {
@@ -1464,7 +1522,19 @@ impl Extractor for InstagramExtractor {
                 };
                 let mut ep = Url::parse(&format!("{ROOT}/api/v1/feed/reels_media/"))?;
                 ep.query_pairs_mut().append_pair("reel_ids", &reel_id);
-                let data = api_get_json(ctx, ep.as_str()).await?;
+                let data = match api_get_json(ctx, ep.as_str()).await {
+                    Ok(value) => value,
+                    Err(err) if from_tray => {
+                        eprintln!(
+                            "warning: instagram story reel {reel_id} skipped: {err:#}"
+                        );
+                        return Ok(Extraction {
+                            items: Vec::new(),
+                            queue: Vec::new(),
+                        });
+                    }
+                    Err(err) => return Err(err),
+                };
                 let reels = data
                     .get("reels_media")
                     .and_then(Value::as_array)
