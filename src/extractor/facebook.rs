@@ -713,6 +713,63 @@ fn comet_token(html: &str, begin: &str) -> String {
     between(after_segment(html, begin), "\"token\":\"", "\"").to_string()
 }
 
+fn window_slice<'a>(text: &'a str, start: usize, max_chars: usize) -> &'a str {
+    let rest = text.get(start..).unwrap_or("");
+    match rest.char_indices().nth(max_chars) {
+        Some((idx, _)) => rest.get(..idx).unwrap_or(""),
+        None => rest,
+    }
+}
+
+fn quoted_user_id_after(segment: &str) -> Option<String> {
+    for marker in ["\"userID\":\"", "\\\"userID\\\":\\\""] {
+        let raw = between(segment, marker, "\"");
+        let digits: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() && digits.len() == raw.len() {
+            return Some(digits);
+        }
+        // Escaped form ends at the escaped quote, not a bare one.
+        if marker.contains('\\') {
+            let esc = between(segment, marker, "\\\"");
+            let digits: String = esc.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() && digits.len() == esc.len() {
+                return Some(digits);
+            }
+        }
+    }
+    None
+}
+
+fn user_id_for_vanity(html: &str, vanity: &str) -> Option<String> {
+    if vanity.is_empty() {
+        return None;
+    }
+    let markers = [
+        format!("\"userVanity\":\"{vanity}\""),
+        format!("\\\"userVanity\\\":\\\"{vanity}\\\""),
+    ];
+    for marker in &markers {
+        let mut search_from = 0usize;
+        while let Some(rel) = html.get(search_from..).and_then(|s| s.find(marker.as_str())) {
+            let pos = search_from + rel + marker.len();
+            if let Some(id) = quoted_user_id_after(window_slice(html, pos, 300)) {
+                return Some(id);
+            }
+            search_from = pos;
+        }
+    }
+    // Reverse order: `"userID":"<id>"` shortly after the vanity string.
+    let mut search_from = 0usize;
+    while let Some(rel) = html.get(search_from..).and_then(|s| s.find(vanity)) {
+        let pos = search_from + rel + vanity.len();
+        if let Some(id) = quoted_user_id_after(window_slice(html, pos, 300)) {
+            return Some(id);
+        }
+        search_from = pos;
+    }
+    None
+}
+
 fn user_id_from_html(html: &str) -> Option<String> {
     if let Some(url) = og_value(html, "al:android:url") {
         if let Some(id) = url.strip_prefix("fb://profile/") {
@@ -724,11 +781,22 @@ fn user_id_from_html(html: &str) -> Option<String> {
     }
     let raw = between(html, "fb://profile/", "\"");
     let digits: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.is_empty() {
-        None
-    } else {
-        Some(digits)
+    if !digits.is_empty() {
+        return Some(digits);
     }
+    // Logged-in profile SSR carries the owner as
+    // `"userVanity":"<vanity>","userID":"<id>"` (no fb://profile/ link).
+    for marker in ["\"userVanity\":\"", "\\\"userVanity\\\":\\\""] {
+        let mut search_from = 0usize;
+        while let Some(rel) = html.get(search_from..).and_then(|s| s.find(marker)) {
+            let pos = search_from + rel + marker.len();
+            if let Some(id) = quoted_user_id_after(window_slice(html, pos, 300)) {
+                return Some(id);
+            }
+            search_from = pos;
+        }
+    }
+    None
 }
 
 async fn resolve_user_id(ctx: &Ctx<'_>, user: &str) -> Result<String> {
@@ -739,7 +807,8 @@ async fn resolve_user_id(ctx: &Ctx<'_>, user: &str) -> Result<String> {
         .client
         .get_text(&format!("{ROOT}/{user}"), &fb_headers())
         .await?;
-    user_id_from_html(&html)
+    user_id_for_vanity(&html, user)
+        .or_else(|| user_id_from_html(&html))
         .ok_or_else(|| anyhow!("facebook: unable to resolve user id for {user}"))
 }
 
@@ -1803,6 +1872,16 @@ mod tests {
         );
         let profile = r#"<meta property="al:android:url" content="fb://profile/100078124005905">"#;
         assert_eq!(user_id_from_html(profile).as_deref(), Some("100078124005905"));
+        let vanity_profile = r#"{"viewerID":"111","userVanity":"shimmeringkatana","userID":"100078124005905","eligible":false}"#;
+        assert_eq!(
+            user_id_for_vanity(vanity_profile, "shimmeringkatana").as_deref(),
+            Some("100078124005905")
+        );
+        assert_eq!(
+            user_id_from_html(vanity_profile).as_deref(),
+            Some("100078124005905")
+        );
+        assert_eq!(user_id_for_vanity(vanity_profile, "someoneelse"), None);
         assert!(highlight_bucket_ids(r#"{"highlight_units_section":null}"#).is_empty());
         assert_eq!(
             highlight_bucket_ids(r#"{"highlight_units_section":{"units":[{"bucket_id":"1234567890123"}]}}"#),
