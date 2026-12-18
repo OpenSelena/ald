@@ -713,7 +713,7 @@ fn comet_token(html: &str, begin: &str) -> String {
     between(after_segment(html, begin), "\"token\":\"", "\"").to_string()
 }
 
-fn window_slice<'a>(text: &'a str, start: usize, max_chars: usize) -> &'a str {
+fn window_slice(text: &str, start: usize, max_chars: usize) -> &str {
     let rest = text.get(start..).unwrap_or("");
     match rest.char_indices().nth(max_chars) {
         Some((idx, _)) => rest.get(..idx).unwrap_or(""),
