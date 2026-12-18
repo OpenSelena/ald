@@ -284,26 +284,34 @@ fn paginated_url(base: &str, params: &[(String, String)], page_num: u64) -> Stri
     format!("{base}?{}", serializer.finish())
 }
 
+struct AryionPageQuery<'a> {
+    base: &'a str,
+    params: &'a [(String, String)],
+    needle: &'a str,
+    quote: &'a str,
+    headers: &'a [(&'a str, &'a str)],
+}
+
+struct AryionSink<'a> {
+    user_hint: Option<&'a str>,
+    extra: &'a BTreeMap<String, String>,
+    items_out: &'a mut Vec<MediaItem>,
+    tx: Option<&'a tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+}
+
 async fn fetch_and_emit_paginated(
     ctx: &Ctx<'_>,
-    base: &str,
-    params: &[(String, String)],
-    needle: &str,
-    quote: &str,
-    headers: &[(&str, &str)],
-    user_hint: Option<&str>,
-    extra: &BTreeMap<String, String>,
-    items_out: &mut Vec<MediaItem>,
-    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    query: &AryionPageQuery<'_>,
+    sink: &mut AryionSink<'_>,
 ) -> Result<()> {
     let mut page_num = 1u64;
     loop {
-        let url = paginated_url(base, params, page_num);
-        let page = ctx.client.get_text(&url, headers).await?;
-        let found = extract_all(&page, needle, quote);
+        let url = paginated_url(query.base, query.params, page_num);
+        let page = ctx.client.get_text(&url, query.headers).await?;
+        let found = extract_all(&page, query.needle, query.quote);
         let count = found.len();
         let batch: Vec<(String, String)> = found.into_iter().map(|id| (id, String::new())).collect();
-        if emit_aryion_posts(ctx, &batch, user_hint, extra, items_out, tx).await? {
+        if emit_aryion_posts(ctx, &batch, sink.user_hint, sink.extra, sink.items_out, sink.tx).await? {
             break;
         }
         if count == 0 || (count < 40 && !page.contains(">Next &gt;&gt;<")) {
@@ -579,19 +587,20 @@ async fn extract_aryion_impl(
                 let start = format!("{ROOT}/g4/latest.php?name={encoded}");
                 fetch_and_emit_next(ctx, &start, Some(user.as_str()), &extra, &mut items, tx).await?;
             } else {
-                fetch_and_emit_paginated(
-                    ctx,
-                    &format!("{ROOT}/g4/gallery/{user}"),
-                    &[],
-                    "class='gallery-item' id='",
-                    "'",
-                    &[],
-                    Some(user.as_str()),
-                    &extra,
-                    &mut items,
+                let query = AryionPageQuery {
+                    base: &format!("{ROOT}/g4/gallery/{user}"),
+                    params: &[],
+                    needle: "class='gallery-item' id='",
+                    quote: "'",
+                    headers: &[],
+                };
+                let mut sink = AryionSink {
+                    user_hint: Some(user.as_str()),
+                    extra: &extra,
+                    items_out: &mut items,
                     tx,
-                )
-                .await?;
+                };
+                fetch_and_emit_paginated(ctx, &query, &mut sink).await?;
             }
         }
         Mode::Favorite { user, folder } => {
@@ -604,19 +613,20 @@ async fn extract_aryion_impl(
             if ctx.client.cookie_value(ROOT, "phpbb3_rl7a3_sid").is_none() {
                 bail!("aryion watched submissions require authentication (cookies or username/password config)");
             }
-            fetch_and_emit_paginated(
-                ctx,
-                &format!("{ROOT}/g4/messagepage.php"),
-                &[],
-                "data-item-id=\"",
-                "\"",
-                &[("Cookie", "g4p_msgpage_style=plain")],
-                None,
-                &extra,
-                &mut items,
+            let query = AryionPageQuery {
+                base: &format!("{ROOT}/g4/messagepage.php"),
+                params: &[],
+                needle: "data-item-id=\"",
+                quote: "\"",
+                headers: &[("Cookie", "g4p_msgpage_style=plain")],
+            };
+            let mut sink = AryionSink {
+                user_hint: None,
+                extra: &extra,
+                items_out: &mut items,
                 tx,
-            )
-            .await?;
+            };
+            fetch_and_emit_paginated(ctx, &query, &mut sink).await?;
         }
         Mode::Tag { params } => {
             let search_tags = params
@@ -625,19 +635,20 @@ async fn extract_aryion_impl(
                 .map(|(_, value)| value.clone())
                 .unwrap_or_default();
             extra.insert("search_tags".into(), search_tags);
-            fetch_and_emit_paginated(
-                ctx,
-                &format!("{ROOT}/g4/tags.php"),
+            let query = AryionPageQuery {
+                base: &format!("{ROOT}/g4/tags.php"),
                 params,
-                "class='gallery-item' id='",
-                "'",
-                &[],
-                None,
-                &extra,
-                &mut items,
+                needle: "class='gallery-item' id='",
+                quote: "'",
+                headers: &[],
+            };
+            let mut sink = AryionSink {
+                user_hint: None,
+                extra: &extra,
+                items_out: &mut items,
                 tx,
-            )
-            .await?;
+            };
+            fetch_and_emit_paginated(ctx, &query, &mut sink).await?;
         }
         Mode::Search { query } => {
             let pairs: Vec<(String, String)> = Url::parse(&format!("https://x/?{query}"))

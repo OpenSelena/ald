@@ -255,7 +255,7 @@ async fn extract_xvideos_impl(
                     }
                 }
 
-                if fresh == 0 || count % 500 != 0 || page_idx == 199 {
+                if fresh == 0 || !count.is_multiple_of(500) || page_idx == 199 {
                     break;
                 }
                 let Some(next_path) = extract_next_page_path(&page) else {
