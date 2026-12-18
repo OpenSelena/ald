@@ -222,6 +222,14 @@ impl Extractor for RealbooruExtractor {
         }
         Ok(out.queue)
     }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
 }
 
 async fn emit_realbooru_item(
@@ -358,15 +366,6 @@ async fn extract_realbooru_impl(
         }
     }
     Ok(Extraction { items, queue: Vec::new() })
-}
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
-    }
 }
 
 fn extract_thumb_ids(page: &str) -> Vec<String> {
