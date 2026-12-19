@@ -137,6 +137,23 @@ fn parse_single_image(id_hint: &str, html: &str) -> Result<MediaItem> {
     })
 }
 
+fn emit_item_batch(
+    batch: Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    items: &mut Vec<MediaItem>,
+) -> bool {
+    if let Some(sender) = tx {
+        for item in batch {
+            if sender.send(item).is_err() {
+                return true;
+            }
+        }
+    } else {
+        items.extend(batch);
+    }
+    false
+}
+
 async fn paginate_chevereto_listing(
     ctx: &Ctx<'_>,
     root: &str,
@@ -144,8 +161,16 @@ async fn paginate_chevereto_listing(
     pathname: &str,
     album_title: &str,
     user_hint: &str,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
-    let mut items = parse_data_objects(initial_html, album_title, user_hint);
+    let mut items = Vec::new();
+    if emit_item_batch(
+        parse_data_objects(initial_html, album_title, user_hint),
+        tx,
+        &mut items,
+    ) {
+        return Ok(items);
+    }
     let mut seek = between(initial_html, "data-seek=\"", "\"").to_string();
     let token = between(initial_html, "PF.obj.config.auth_token=\"", "\"").to_string();
     if seek.is_empty() || token.is_empty() || !initial_html.contains("class=\"pagination-next\"") {
@@ -175,7 +200,13 @@ async fn paginate_chevereto_listing(
             .await?;
         let resp: Value = serde_json::from_slice(&raw)?;
         let html_chunk = resp.get("html").and_then(Value::as_str).unwrap_or("");
-        items.extend(parse_data_objects(html_chunk, album_title, user_hint));
+        if emit_item_batch(
+            parse_data_objects(html_chunk, album_title, user_hint),
+            tx,
+            &mut items,
+        ) {
+            return Ok(items);
+        }
         let next_seek = resp
             .get("seekEnd")
             .and_then(Value::as_str)
@@ -186,6 +217,54 @@ async fn paginate_chevereto_listing(
         seek = next_seek.to_string();
     }
     Ok(items)
+}
+
+async fn extract_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imgbb URL"))?;
+    let mut items = Vec::new();
+    match mode {
+        Mode::Image { id } => {
+            let html = ctx.client.get_text(&format!("{IBB_ROOT}/{id}"), &[]).await?;
+            let item = parse_single_image(&id, &html)?;
+            emit_item_batch(vec![item], tx, &mut items);
+        }
+        Mode::Album { id, pathname } => {
+            let html = ctx
+                .client
+                .get_text(&format!("{IBB_ROOT}/album/{id}"), &[])
+                .await?;
+            let title = unescape_html(between(&html, "property=\"og:title\" content=\"", "\""));
+            let real_id = between(&html, "data-text=\"album-name\" href=\"https://ibb.co/album/", "\"");
+            let actual_path = if real_id.is_empty() {
+                pathname
+            } else {
+                format!("/album/{real_id}")
+            };
+            items = paginate_chevereto_listing(
+                ctx,
+                IBB_ROOT,
+                &html,
+                &actual_path,
+                &title,
+                "",
+                tx,
+            )
+            .await?;
+        }
+        Mode::User { user } => {
+            let root = format!("https://{user}.imgbb.com");
+            let html = ctx.client.get_text(&format!("{root}/"), &[]).await?;
+            items = paginate_chevereto_listing(ctx, &root, &html, "/", "", &user, tx).await?;
+        }
+    }
+    Ok(Extraction {
+        items,
+        queue: Vec::new(),
+    })
 }
 
 #[async_trait]
@@ -203,36 +282,20 @@ impl Extractor for ImgbbExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imgbb URL"))?;
-        let items = match mode {
-            Mode::Image { id } => {
-                let html = ctx.client.get_text(&format!("{IBB_ROOT}/{id}"), &[]).await?;
-                vec![parse_single_image(&id, &html)?]
-            }
-            Mode::Album { id, pathname } => {
-                let html = ctx
-                    .client
-                    .get_text(&format!("{IBB_ROOT}/album/{id}"), &[])
-                    .await?;
-                let title = unescape_html(between(&html, "property=\"og:title\" content=\"", "\""));
-                let real_id = between(&html, "data-text=\"album-name\" href=\"https://ibb.co/album/", "\"");
-                let actual_path = if real_id.is_empty() {
-                    pathname
-                } else {
-                    format!("/album/{real_id}")
-                };
-                paginate_chevereto_listing(ctx, IBB_ROOT, &html, &actual_path, &title, "").await?
-            }
-            Mode::User { user } => {
-                let root = format!("https://{user}.imgbb.com");
-                let html = ctx.client.get_text(&format!("{root}/"), &[]).await?;
-                paginate_chevereto_listing(ctx, &root, &html, "/", "", &user).await?
-            }
-        };
-        Ok(Extraction {
-            items,
-            queue: Vec::new(),
-        })
+        extract_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            let _ = tx.send(item);
+        }
+        Ok(out.queue)
     }
 }
 

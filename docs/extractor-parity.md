@@ -90,6 +90,16 @@ before committing.
 `ReplayTransport` also records request headers and bodies for request-visible
 assertions, and `insert_sequence` supplies ordered responses for retry tests.
 
+## Partial-result streaming
+
+Paginated extractors use `Extractor::extract_stream` to send each item through
+the streaming channel as soon as its page or API batch completes. Extraction
+errors on a later page propagate to the command, but items already emitted stay
+consumed and downloaded/simulated. ImgBB albums are the pilot:
+`tests/streaming.rs` verifies page-one media survives a page-two failure, that
+multi-page order is preserved, and that non-streaming `extract()` still returns
+all pages.
+
 ## Shared HTTP behavior
 
 The shared `http::Client` applies gallery-dl-compatible defaults to every
