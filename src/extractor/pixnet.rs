@@ -67,7 +67,35 @@ fn check_password_or_next(root: &str, html: &str, item_id: &str) -> Result<Optio
     Ok(Some(join_url(root, href)))
 }
 
-fn parse_set_items(blog: &str, set_id: &str, set_title: &str, user: &str, pages: &[String]) -> Vec<MediaItem> {
+fn parse_int_str(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return String::new();
+    }
+    let stripped = trimmed.trim_start_matches('0');
+    if stripped.is_empty() {
+        "0".to_string()
+    } else {
+        stripped.to_string()
+    }
+}
+
+fn take_between<'a>(text: &'a str, begin: &str, end: &str) -> Option<(&'a str, &'a str)> {
+    let start = text.find(begin)? + begin.len();
+    let rest = &text[start..];
+    let stop = rest.find(end)?;
+    Some((&rest[..stop], &rest[stop + end.len()..]))
+}
+
+fn parse_set_items(
+    blog: &str,
+    set_id: &str,
+    set_title: &str,
+    folder_id: &str,
+    folder_title: &str,
+    user: &str,
+    pages: &[String],
+) -> Vec<MediaItem> {
     let mut entries = Vec::new();
     for page in pages {
         for chunk in page.split("<li id=\"").skip(1) {
@@ -101,7 +129,14 @@ fn parse_set_items(blog: &str, set_id: &str, set_title: &str, user: &str, pages:
         fields.insert("id".into(), if id.is_empty() { format!("{set_id}_{num}") } else { id.clone() });
         fields.insert("blog".into(), blog.to_string());
         fields.insert("user".into(), user.to_string());
+        fields.insert("folder_id".into(), folder_id.to_string());
+        fields.insert("folder_title".into(), folder_title.to_string());
         fields.insert("set_id".into(), set_id.to_string());
+        fields.insert("set_title".into(), set_title.to_string());
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{blog}/{folder_id} {folder_title}/{set_id} {set_title}".into(),
+        );
         fields.insert("title".into(), if alt.is_empty() { set_title.to_string() } else { alt });
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -142,6 +177,14 @@ impl Extractor for PixnetExtractor {
         parse_mode(url).is_some()
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}_{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported pixnet URL"))?;
         match mode {
@@ -177,6 +220,14 @@ impl Extractor for PixnetExtractor {
                 fields.insert("blog".into(), blog);
                 fields.insert("user".into(), user);
                 fields.insert("title".into(), title);
+                fields.insert(
+                    "_directory_format".into(),
+                    "{category}/{blog}".into(),
+                );
+                fields.insert(
+                    "_filename_format".into(),
+                    "{id}.{extension}".into(),
+                );
                 fields.insert("filename".into(), format!("pixnet_{id}"));
                 fields.insert("extension".into(), ext);
                 Ok(Extraction {
@@ -212,9 +263,45 @@ impl Extractor for PixnetExtractor {
                     .map(|(u, _)| u)
                     .unwrap_or(author_raw)
                     .trim();
-                let set_title = unescape_html(between(first, "<title>", " @").trim());
+                let fallback_title = unescape_html(between(first, "<title>", " @").trim());
+                let mut folder_id = String::new();
+                let mut folder_title = String::new();
+                let mut set_id = id.clone();
+                let mut set_title = fallback_title;
+                if let Some(bc_pos) = first.find("id=\"breadcrumb\"") {
+                    let mut rest = &first[bc_pos..];
+                    if let Some((v, r)) = take_between(rest, "/folder/", "\"") {
+                        folder_id = parse_int_str(v);
+                        rest = r;
+                    }
+                    if let Some((v, r)) = take_between(rest, ">", "<") {
+                        folder_title = unescape_html(v).trim().to_string();
+                        rest = r;
+                    }
+                    if let Some((v, r)) = take_between(rest, "/set/", "\"") {
+                        let parsed = parse_int_str(v);
+                        if !parsed.is_empty() {
+                            set_id = parsed;
+                        }
+                        rest = r;
+                    }
+                    if let Some((v, _)) = take_between(rest, ">", "<") {
+                        let parsed = unescape_html(v).trim().to_string();
+                        if !parsed.is_empty() {
+                            set_title = parsed;
+                        }
+                    }
+                }
                 Ok(Extraction {
-                    items: parse_set_items(&blog, &id, &set_title, user, &pages),
+                    items: parse_set_items(
+                        &blog,
+                        &set_id,
+                        &set_title,
+                        &folder_id,
+                        &folder_title,
+                        user,
+                        &pages,
+                    ),
                     queue: Vec::new(),
                 })
             }
@@ -284,7 +371,7 @@ mod tests {
         assert!(parse_mode(&Url::parse("https://www.pixnet.net/").unwrap()).is_none());
 
         let html = r#"<li id="photo-1"><a href="/album/photo/101"><img src="https://pic.pimg.tw/alice/abc_s.jpg" alt="Sunset"></a></li>"#.to_string();
-        let items = parse_set_items("alice", "654321", "Trips", "Alice", &[html]);
+        let items = parse_set_items("alice", "654321", "Trips", "", "", "Alice", &[html]);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://pic.pimg.tw/alice/abc.jpg");
         assert_eq!(items[0].fields["id"], "101");

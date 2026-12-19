@@ -168,6 +168,7 @@ async fn extract_post_videos(ctx: &Ctx<'_>, blog_host: &str, post_id: &str) -> V
 
 fn post_to_items(
     post: &Value,
+    blog_json: &Value,
     blog_id: &str,
     blog_name: &str,
     blog_host: &str,
@@ -184,6 +185,22 @@ fn post_to_items(
         .and_then(Value::as_str)
         .unwrap_or("");
     let date = post.get("published").and_then(Value::as_str).unwrap_or("");
+    let mut post_obj = post.clone();
+    if !author.is_empty() {
+        post_obj["author"] = Value::String(author.to_string());
+    }
+    if let Some(total) = post.pointer("/replies/totalItems") {
+        post_obj["replies"] = total.clone();
+    }
+    if !date.is_empty() {
+        post_obj["date"] = Value::String(date.to_string());
+    }
+    let post_json = post_obj.to_string();
+    let mut blog_obj = blog_json.clone();
+    if let Some(map) = blog_obj.as_object_mut() {
+        map.remove("selfLink");
+    }
+    let blog_json_text = blog_obj.to_string();
 
     let mut items = Vec::new();
     for (idx, (media_url, is_video)) in media_urls.iter().enumerate() {
@@ -193,14 +210,16 @@ fn post_to_items(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "blogger".into());
         fields.insert("blog_id".into(), blog_id.to_string());
+        fields.insert("blog".into(), blog_json_text.clone());
         fields.insert(
-            "blog".into(),
+            "blog_name".into(),
             if blog_name.is_empty() {
                 blog_host.to_string()
             } else {
                 blog_name.to_string()
             },
         );
+        fields.insert("post".into(), post_json.clone());
         if !post_id.is_empty() {
             fields.insert("id".into(), post_id.to_string());
         }
@@ -241,11 +260,15 @@ impl Extractor for BloggerExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{blog}/{date:%Y-%m-%d} {title}"
+        "blogger/{blog[name]}/{post[date]:%Y-%m-%d} {post[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{post[id]}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -357,7 +380,14 @@ impl Extractor for BloggerExtractor {
                 }
             }
 
-            items.extend(post_to_items(post, &blog_id, &blog_name, &blog_host, &media));
+            items.extend(post_to_items(
+                post,
+                &blog_json,
+                &blog_id,
+                &blog_name,
+                &blog_host,
+                &media,
+            ));
         }
 
         Ok(Extraction {

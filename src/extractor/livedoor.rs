@@ -132,6 +132,19 @@ fn post_to_items(post: &PostEntry, user: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "livedoor".into());
         fields.insert("user".into(), user.to_string());
+        fields.insert(
+            "post".into(),
+            serde_json::json!({
+                "id": post.id.clone(),
+                "title": post.title.clone(),
+                "categories": post.categories.clone(),
+                "description": post.description.clone(),
+                "date": post.date.clone(),
+                "user": user,
+                "body": "",
+            })
+            .to_string(),
+        );
         if !post.id.is_empty() {
             fields.insert("id".into(), post.id.clone());
         }
@@ -183,15 +196,15 @@ impl Extractor for LivedoorExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{post[user]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{title}_{num:>02}.{extension}"
+        "{post[id]}_{post[title]}_{num:>02}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{hash}"
+        "{post[id]}_{hash}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

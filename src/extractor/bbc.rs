@@ -235,7 +235,7 @@ impl Extractor for BbcExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{path}"
+        "{category}/{path:I}"
     }
 
     fn filename_format(&self) -> &'static str {

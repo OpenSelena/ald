@@ -119,6 +119,7 @@ fn extract_article_items(article_html: &str, domain: &str) -> Vec<MediaItem> {
         .map(|(_, r)| r)
         .unwrap_or("")
         .to_string();
+    let date = unescape_html(between(article_html, "<time datetime=\"", "\""));
     let raw_after_link = between(article_html, r#"class="entry-title-link"#, "</a>");
     let title = if !raw_after_link.is_empty() {
         unescape_html(raw_after_link.split_once('>').map(|(_, r)| r).unwrap_or(""))
@@ -151,27 +152,33 @@ fn extract_article_items(article_html: &str, domain: &str) -> Vec<MediaItem> {
         }
     }
 
+    let count = images.len();
     let mut items = Vec::new();
     for (idx, img_url) in images.into_iter().enumerate() {
         let num = idx + 1;
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "hatenablog".into());
         fields.insert("domain".into(), domain.to_string());
+        if !date.is_empty() {
+            fields.insert("date".into(), date.clone());
+        }
         if !entry.is_empty() {
             fields.insert("entry".into(), entry.clone());
         }
         if !title.is_empty() {
             fields.insert("title".into(), title.clone());
         }
+        fields.insert("count".into(), count.to_string());
         fields.insert("num".into(), num.to_string());
-        fields.insert(
-            "filename".into(),
-            if entry.is_empty() {
-                format!("hatenablog_{domain}_{num:02}")
-            } else {
-                format!("hatenablog_{domain}_{}_{num:02}", entry.replace('/', "_"))
-            },
-        );
+        let leaf = img_url
+            .split('?')
+            .next()
+            .unwrap_or(&img_url)
+            .rsplit('/')
+            .next()
+            .unwrap_or("");
+        let stem = leaf.rsplit_once('.').map(|(s, _)| s).unwrap_or(leaf).to_string();
+        fields.insert("filename".into(), stem);
         if let Some(ext) = extension_from_url(&img_url) {
             fields.insert("extension".into(), ext);
         }
@@ -248,6 +255,18 @@ impl Extractor for HatenablogExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{domain}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{domain}_{entry}_{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

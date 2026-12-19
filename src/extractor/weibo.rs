@@ -272,9 +272,25 @@ fn status_to_items(raw_status: &Value, opts: WeiboOpts) -> Vec<MediaItem> {
         if !sid.is_empty() {
             fields.insert("id".into(), sid.clone());
         }
-        if !user.is_empty() {
-            fields.insert("user".into(), user.to_string());
+        let user_json = raw_status
+            .get("user")
+            .filter(|v| v.is_object())
+            .cloned()
+            .unwrap_or_else(|| {
+                if user.is_empty() {
+                    Value::Null
+                } else {
+                    serde_json::json!({"screen_name": user})
+                }
+            });
+        if !user_json.is_null() {
+            fields.insert("user".into(), user_json.to_string());
         }
+        let mut status_json = raw_status.clone();
+        if status_json.get("id").is_none() && !sid.is_empty() {
+            status_json["id"] = Value::String(sid.clone());
+        }
+        fields.insert("status".into(), status_json.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("filename".into(), format!("{sid}_{num:02}"));
         fields.insert("extension".into(), final_ext);
@@ -314,6 +330,18 @@ impl Extractor for WeiboExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[screen_name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{status[id]}_{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{status[id]}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -456,7 +484,31 @@ impl Extractor for WeiboExtractor {
                                         let mut fields = BTreeMap::new();
                                         fields.insert("category".into(), "weibo".into());
                                         fields.insert("id".into(), pid.to_string());
-                                        fields.insert("user".into(), user.clone());
+                                        fields.insert("pid".into(), pid.to_string());
+                                        fields.insert(
+                                            "user".into(),
+                                            serde_json::json!({"screen_name": user}).to_string(),
+                                        );
+                                        let pic_title = alb
+                                            .get("pic_title")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("");
+                                        fields.insert(
+                                            "subalbum".into(),
+                                            serde_json::json!({"pic_title": pic_title}).to_string(),
+                                        );
+                                        fields.insert(
+                                            "_directory_format".into(),
+                                            "{category}/{user[screen_name]}/Album/{subalbum[pic_title]|''}".into(),
+                                        );
+                                        fields.insert(
+                                            "_filename_format".into(),
+                                            "{filename}.{extension}".into(),
+                                        );
+                                        fields.insert(
+                                            "_archive_format".into(),
+                                            "{subalbum[pic_title]}_{pid}".into(),
+                                        );
                                         fields.insert("filename".into(), pid.to_string());
                                         fields.insert("extension".into(), "jpg".into());
                                         items.push(MediaItem {

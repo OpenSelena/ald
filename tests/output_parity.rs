@@ -174,6 +174,14 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("mixdrop", "{category}", "{title} ({id}).{extension}", "{id}"),
         ("uploadir", "{category}", "{filename} ({id}).{extension}", "{id}"),
         ("audiochan", "{category}/{user[display_name]}", "{title} ({slug}).{extension}", "{audioFile[id]}"),
+        // Continuation batch C8 (blog/social platforms)
+        ("bbc", "{category}/{path:I}", "{num:>02}.{extension}", "{programme}_{num}"),
+        ("blogger", "blogger/{blog[name]}/{post[date]:%Y-%m-%d} {post[title]}", "{num:>03}.{extension}", "{post[id]}_{num}"),
+        ("hatenablog", "{category}/{domain}", "{category}_{domain}_{entry}_{num:>02}.{extension}", "{filename}"),
+        ("livedoor", "{category}/{post[user]}", "{post[id]}_{post[title]}_{num:>02}.{extension}", "{post[id]}_{hash}"),
+        ("lofter", "{category}/{blog_name}", "{id}_{num}.{extension}", "{id}_{num}"),
+        ("pixnet", "{category}", "{num:>03}_{id}.{extension}", "{id}"),
+        ("weibo", "{category}/{user[screen_name]}", "{status[id]}_{num:>02}.{extension}", "{status[id]}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -295,6 +303,15 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("mixdrop", vec![("category", "mixdrop"), ("title", "Sample Video"), ("id", "abc123"), ("extension", "mp4")], "mixdrop", "Sample Video (abc123).mp4", "abc123"),
         ("uploadir", vec![("category", "uploadir"), ("filename", "Sample"), ("id", "AbC123"), ("extension", "pdf")], "uploadir", "Sample (AbC123).pdf", "AbC123"),
         ("audiochan", vec![("category", "audiochan"), ("user", r#"{"display_name":"Alice"}"#), ("title", "Rain Sounds"), ("slug", "rain-sounds"), ("extension", "flac"), ("audioFile", r#"{"id":"af_123"}"#)], "audiochan/Alice", "Rain Sounds (rain-sounds).flac", "af_123"),
+        ("bbc", vec![("category", "bbc"), ("programme", "p084qtzs"), ("path", "BBC One/Drama"), ("title", "Title"), ("num", "1"), ("extension", "jpg")], "bbc/BBC One/Drama", "01.jpg", "p084qtzs_1"),
+        ("blogger", vec![("category", "blogger"), ("blog", r#"{"name":"My Blog"}"#), ("post", r#"{"id":"p1","date":"2024-05-06T00:00:00Z","title":"Post Title"}"#), ("num", "2"), ("extension", "jpg")], "blogger/My Blog/2024-05-06 Post Title", "002.jpg", "p1_2"),
+        ("hatenablog", vec![("category", "hatenablog"), ("domain", "foo.hatenablog.com"), ("entry", "abc"), ("num", "2"), ("filename", "img1"), ("extension", "jpg")], "hatenablog/foo.hatenablog.com", "hatenablog_foo.hatenablog.com_abc_02.jpg", "img1"),
+        ("livedoor", vec![("category", "livedoor"), ("post", r#"{"id":"9988","title":"First & Best","user":"demo"}"#), ("num", "2"), ("hash", "abcd1234"), ("extension", "jpg")], "livedoor/demo", "9988_First & Best_02.jpg", "9988_abcd1234"),
+        ("lofter", vec![("category", "lofter"), ("blog_name", "gengar563"), ("id", "1e82da8c_1c98dae1b"), ("num", "2"), ("extension", "jpg")], "lofter/gengar563", "1e82da8c_1c98dae1b_2.jpg", "1e82da8c_1c98dae1b_2"),
+        ("pixnet", vec![("category", "pixnet"), ("id", "123"), ("blog", "alice"), ("extension", "jpg"), ("_directory_format", "{category}/{blog}"), ("_filename_format", "{id}.{extension}")], "pixnet/alice", "123.jpg", "123"),
+        ("pixnet", vec![("category", "pixnet"), ("blog", "alice"), ("folder_id", "1405768"), ("folder_title", "Folder"), ("set_id", "654321"), ("set_title", "Trips"), ("id", "101"), ("num", "2"), ("extension", "jpg"), ("_directory_format", "{category}/{blog}/{folder_id} {folder_title}/{set_id} {set_title}")], "pixnet/alice/1405768 Folder/654321 Trips", "002_101.jpg", "101"),
+        ("weibo", vec![("category", "weibo"), ("user", r#"{"screen_name":"Alice"}"#), ("status", r#"{"id":"4339748116375525"}"#), ("num", "2"), ("extension", "jpg")], "weibo/Alice", "4339748116375525_02.jpg", "4339748116375525_2"),
+        ("weibo", vec![("category", "weibo"), ("user", r#"{"screen_name":"Alice"}"#), ("subalbum", r#"{"pic_title":"Album 1"}"#), ("pid", "p1"), ("filename", "p1"), ("extension", "jpg"), ("_directory_format", "{category}/{user[screen_name]}/Album/{subalbum[pic_title]|''}"), ("_filename_format", "{filename}.{extension}"), ("_archive_format", "{subalbum[pic_title]}_{pid}")], "weibo/Alice/Album/Album 1", "p1.jpg", "Album 1_p1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

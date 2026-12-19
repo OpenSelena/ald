@@ -115,6 +115,7 @@ fn post_to_items(raw_post: &Value) -> Vec<MediaItem> {
         _ => {}
     }
 
+    let count = urls.len();
     let mut items = Vec::new();
     for (idx, media_url) in urls.into_iter().enumerate() {
         let num = idx + 1;
@@ -126,6 +127,7 @@ fn post_to_items(raw_post: &Value) -> Vec<MediaItem> {
         if !id.is_empty() {
             fields.insert("id".into(), id.clone());
         }
+        fields.insert("count".into(), count.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("filename".into(), format!("{id}_{num}"));
         if let Some(ext) = extension_from_url(&media_url) {
@@ -166,6 +168,18 @@ impl Extractor for LofterExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{blog_name}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
