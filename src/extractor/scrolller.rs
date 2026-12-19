@@ -718,8 +718,8 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://cdn.scrolller.com/orig.jpg");
         assert_eq!(items[0].fields["subreddit"], "Landscapes");
-        assert!(QUERY_SUBREDDIT_CHILDREN.contains("$nsfw: NsfwFilter"));
-        assert!(QUERY_USER_POSTS.contains("$nsfw: NsfwFilter"));
-        assert!(QUERY_FOLLOWING.contains("$nsfw: NsfwFilter"));
+        assert!(QUERY_SUBREDDIT_CHILDREN.contains("$isNsfw: Boolean"));
+        assert!(QUERY_USER_POSTS.contains("$isNsfw: Boolean"));
+        assert!(QUERY_FOLLOWING.contains("$isNsfw: Boolean"));
     }
 }

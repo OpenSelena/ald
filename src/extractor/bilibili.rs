@@ -2,9 +2,10 @@ use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::time::Duration;
 use url::Url;
 
-use crate::extractor::{between, extension_from_url, join_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{join_url, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://www.bilibili.com";
 const API_BASE: &str = "https://api.bilibili.com/x/polymer/web-dynamic/v1";
@@ -60,14 +61,79 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn parse_initial_state(html: &str, article_id: &str) -> Result<Value> {
-    let raw = between(html, "window.__INITIAL_STATE__=", "};");
-    if raw.is_empty() {
-        bail!("bilibili {article_id}: unable to extract window.__INITIAL_STATE__");
+fn extract_initial_state_json(html: &str) -> Option<&str> {
+    let marker = "window.__INITIAL_STATE__";
+    let start = html.find(marker)?;
+    let after_marker_start = start + marker.len();
+    let after_marker = &html[after_marker_start..];
+    let eq = after_marker.find('=')?;
+    let after_eq_start = after_marker_start + eq + 1;
+    let after_eq = &html[after_eq_start..];
+    let brace_rel = after_eq.find('{')?;
+    let json_start = after_eq_start + brace_rel;
+    let bytes = html.as_bytes();
+    let mut depth = 0i64;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (offset, &byte) in bytes[json_start..].iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    let end = json_start + offset + 1;
+                    return html.get(json_start..end);
+                }
+            }
+            _ => {}
+        }
     }
-    let json_text = format!("{raw}}}");
-    serde_json::from_str(&json_text)
-        .map_err(|e| anyhow!("bilibili {article_id}: invalid INITIAL_STATE JSON: {e}"))
+    None
+}
+
+fn parse_initial_state(html: &str, article_id: &str) -> Result<Value> {
+    let Some(json_text) = extract_initial_state_json(html) else {
+        bail!("bilibili {article_id}: unable to extract window.__INITIAL_STATE__");
+    };
+    serde_json::from_str(json_text)
+        .map_err(|e| anyhow!("bilibili {article_id}: invalid INITIAL_STATE json: {e}"))
+}
+
+fn scalar_strings(object: Option<&serde_json::Map<String, Value>>) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (key, value) in object.into_iter().flatten() {
+        let rendered = match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            Value::Bool(flag) => flag.to_string(),
+            _ => continue,
+        };
+        out.insert(key.clone(), rendered);
+    }
+    out
+}
+
+fn url_name_ext(url: &str) -> (String, String) {
+    let decoded = percent_encoding::percent_decode_str(url)
+        .decode_utf8_lossy()
+        .into_owned();
+    let path = decoded.split(['?', '#']).next().unwrap_or(&decoded);
+    let name = path.rsplit('/').next().unwrap_or("");
+    match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), ext.to_ascii_lowercase()),
+        None => (name.to_string(), String::new()),
+    }
 }
 
 fn collect_article_items(state: &Value, article_id: &str, include_livephoto: bool) -> Vec<MediaItem> {
@@ -81,8 +147,11 @@ fn collect_article_items(state: &Value, article_id: &str, include_livephoto: boo
                 if let Some(name) = author.get("name").and_then(Value::as_str) {
                     username = name.to_string();
                 }
-                if let Some(mid) = author.get("mid").and_then(Value::as_u64) {
-                    user_id = mid.to_string();
+                if let Some(mid) = author
+                    .get("mid")
+                    .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+                {
+                    user_id = mid;
                 }
             }
             if let Some(arr) = module
@@ -105,6 +174,8 @@ fn collect_article_items(state: &Value, article_id: &str, include_livephoto: boo
     }
 
     let referer = format!("{ROOT}/opus/{article_id}");
+    let root_fields = scalar_strings(state.as_object());
+    let count = pics.len();
     let mut items = Vec::new();
     for (idx, pic) in pics.into_iter().enumerate() {
         let num = idx + 1;
@@ -112,18 +183,35 @@ fn collect_article_items(state: &Value, article_id: &str, include_livephoto: boo
             continue;
         };
         let url = join_url(ROOT, raw_url);
+        let pic_fields = scalar_strings(pic.as_object());
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "bilibili".into());
         fields.insert("id".into(), article_id.to_string());
+        fields.insert("num".into(), num.to_string());
+        fields.insert("count".into(), count.to_string());
+        for (key, value) in &root_fields {
+            if !matches!(key.as_str(), "category" | "id" | "num" | "count") {
+                fields.insert(key.clone(), value.clone());
+            }
+        }
+        for (key, value) in &pic_fields {
+            if !matches!(key.as_str(), "url" | "live_url" | "num" | "count" | "category" | "id") {
+                fields.insert(key.clone(), value.clone());
+            }
+        }
         if !username.is_empty() {
             fields.insert("username".into(), username.clone());
         }
         if !user_id.is_empty() {
             fields.insert("user_id".into(), user_id.clone());
         }
-        fields.insert("num".into(), num.to_string());
-        fields.insert("filename".into(), format!("{article_id}_{num}"));
-        if let Some(ext) = extension_from_url(&url) {
+        if let Some(raw) = pic.get("url").and_then(Value::as_str) {
+            fields.insert("url".into(), raw.to_string());
+        }
+        let (filename, ext) = url_name_ext(&url);
+        fields.insert("filename".into(), filename);
+        fields.insert("suffix".into(), String::new());
+        if !ext.is_empty() {
             fields.insert("extension".into(), ext);
         }
         items.push(MediaItem {
@@ -140,10 +228,11 @@ fn collect_article_items(state: &Value, article_id: &str, include_livephoto: boo
             {
                 let live_url = join_url(ROOT, live_raw);
                 let mut live_fields = fields;
-                live_fields.insert("filename".into(), format!("{article_id}_{num}l"));
-                if let Some(ext) = extension_from_url(&live_url) {
-                    live_fields.insert("extension".into(), ext);
-                }
+                let (filename, ext) = url_name_ext(&live_url);
+                live_fields.insert("filename".into(), filename);
+                live_fields.insert("extension".into(), ext);
+                live_fields.insert("suffix".into(), "l".into());
+                live_fields.insert("live_url".into(), live_raw.to_string());
                 items.push(MediaItem {
                     url: live_url,
                     fields: live_fields,
@@ -181,8 +270,30 @@ impl Extractor for BilibiliExtractor {
         match mode {
             Mode::Article { id } => {
                 let page_url = format!("{ROOT}/opus/{id}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                let state = parse_initial_state(&html, &id)?;
+                let risk_wait = ctx
+                    .config
+                    .extractor_value("bilibili", "risk-wait")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(300);
+                let mut attempts = 0u32;
+                let state = loop {
+                    let html = ctx.client.get_text(&page_url, &[]).await?;
+                    match parse_initial_state(&html, &id) {
+                        Ok(state) => break state,
+                        Err(err) => {
+                            if !html.contains("window._riskdata_") {
+                                return Err(err);
+                            }
+                            attempts += 1;
+                            if attempts > 10 {
+                                bail!("bilibili {id}: risk-control page persisted after retries");
+                            }
+                            if risk_wait > 0 {
+                                tokio::time::sleep(Duration::from_secs(risk_wait)).await;
+                            }
+                        }
+                    }
+                };
                 Ok(Extraction {
                     items: collect_article_items(&state, &id, livephoto),
                     queue: Vec::new(),
@@ -258,6 +369,18 @@ impl Extractor for BilibiliExtractor {
                 })
             }
         }
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{username}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{num}{suffix}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}{suffix}"
     }
 }
 

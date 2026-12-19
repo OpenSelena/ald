@@ -1,4 +1,5 @@
 use anyhow::{anyhow, bail, Result};
+use serde_json::json;
 use async_trait::async_trait;
 use regex::Regex;
 use std::collections::{BTreeMap, HashSet};
@@ -62,9 +63,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn next_page_re() -> &'static Regex {
+fn next_page_segment_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"class="pager__list_next[^"]*"[^>]*href="([^"]+)""#).unwrap())
+    RE.get_or_init(|| Regex::new(r#"(?s)class="pager__list_next[^"]*"(.{0,500}?)</li>"#).unwrap())
 }
 
 fn post_item_re() -> &'static Regex {
@@ -79,7 +80,34 @@ fn series_item_re() -> &'static Regex {
 
 fn fullscale_id_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"/fullscale_image\?image_id=(\d+)").unwrap())
+    RE.get_or_init(|| Regex::new(r#"/fullscale_image\?image_id=([^&"'\s]+)"#).unwrap())
+}
+
+fn href_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"href="([^"]+)""#).unwrap())
+}
+
+fn extract_next_page(html: &str) -> Option<String> {
+    let segment = next_page_segment_re().captures(html)?.get(1)?.as_str();
+    href_re()
+        .captures(segment)
+        .and_then(|caps| caps.get(1))
+        .map(|m| join_url(ROOT, &unescape_html(m.as_str())))
+}
+
+fn html_attr(html: &str, marker: &str) -> String {
+    between(html, marker, "\"")
+        .to_string()
+}
+
+fn xfolio_image_id(raw_url: &str) -> String {
+    let parts: Vec<&str> = raw_url.splitn(6, '/').collect();
+    if parts.len() >= 2 {
+        parts[parts.len() - 2].to_string()
+    } else {
+        String::new()
+    }
 }
 
 fn img_src_re() -> &'static Regex {
@@ -95,37 +123,85 @@ async fn get_checked_html(ctx: &Ctx<'_>, url: &str) -> Result<String> {
     Ok(html)
 }
 
-fn parse_work_items(html: &str, creator: &str, work_id: &str, work_url: &str) -> Vec<MediaItem> {
-    let mut items = Vec::new();
-    let title = unescape_html(between(html, r#"property="og:title" content=""#, "\""))
+fn parse_work_items(
+    html: &str,
+    creator: &str,
+    work_id: &str,
+    work_url: &str,
+    allow_fullsize: bool,
+) -> Vec<MediaItem> {
+    let raw_title = unescape_html(&html_attr(
+        html,
+        r#"property="og:title" content=""#,
+    ));
+    let title = raw_title
+        .rsplit_once(" - ")
+        .map(|(title, _)| title)
+        .unwrap_or(raw_title.as_str())
         .trim()
         .to_string();
+    let description = unescape_html(&html_attr(
+        html,
+        r#"property="og:description" content=""#,
+    ));
+    let creator_id = html_attr(html, r#" data-creator-id=""#);
+    let creator_userid = html_attr(html, r#" data-creator-user-id=""#);
+    let creator_name = html_attr(html, r#" data-creator-name=""#);
+    let creator_profile = unescape_html(&html_attr(
+        html,
+        r#" data-creator-profile=""#,
+    ));
+    let series_id = html
+        .find("/series/")
+        .map(|pos| html[pos + "/series/".len()..].split('"').next().unwrap_or("").to_string())
+        .unwrap_or_default();
 
-    if let Some(pos) = html.find("-fullscale_download_") {
+    let mut base_fields = BTreeMap::new();
+    base_fields.insert("category".into(), "xfolio".into());
+    base_fields.insert("creator".into(), creator.to_string());
+    base_fields.insert("creator_slug".into(), creator.to_string());
+    base_fields.insert("work_id".into(), work_id.to_string());
+    if !title.is_empty() {
+        base_fields.insert("title".into(), title);
+    }
+    if !description.is_empty() {
+        base_fields.insert("description".into(), description);
+    }
+    for (key, value) in [
+        ("creator_id", creator_id),
+        ("creator_userid", creator_userid),
+        ("creator_name", creator_name),
+        ("creator_profile", creator_profile),
+        ("series_id", series_id),
+    ] {
+        if !value.is_empty() {
+            base_fields.insert(key.into(), value);
+        }
+    }
+
+    if allow_fullsize && html.contains("-fullscale_download_") {
+        let pos = html.find("-fullscale_download_").unwrap_or(0);
         let mut end = html.len().min(pos + 600);
         while end > pos && !html.is_char_boundary(end) {
             end -= 1;
         }
         let slice = &html[pos..end];
         if slice.contains(r#"data-is-purchased="1""#) {
-            let mut fields = BTreeMap::new();
-            fields.insert("category".into(), "xfolio".into());
-            fields.insert("creator".into(), creator.to_string());
-            fields.insert("work_id".into(), work_id.to_string());
-            if !title.is_empty() {
-                fields.insert("title".into(), title.clone());
-            }
-            fields.insert("filename".into(), format!("xfolio_{work_id}_zip"));
+            let mut fields = base_fields.clone();
+            fields.insert("image_id".into(), "0".into());
+            fields.insert("count".into(), "1".into());
+            fields.insert("num".into(), "1".into());
+            fields.insert("filename".into(), work_id.to_string());
             fields.insert("extension".into(), "zip".into());
-            items.push(MediaItem {
+            return vec![MediaItem {
                 url: format!("{ROOT}/user_asset.php?id={work_id}&type=work_zip"),
                 fields,
                 referer: Some(work_url.to_string()),
-            });
+            }];
         }
     }
 
-    let mut idx = 0usize;
+    let mut files: Vec<(String, String, String, bool)> = Vec::new();
     let mut rest = html;
     while let Some(pos) = rest.find(r#"class="article__wrap_img"#) {
         rest = &rest[pos + 1..];
@@ -139,54 +215,53 @@ fn parse_work_items(html: &str, creator: &str, work_id: &str, work_url: &str) ->
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_string())
         {
-            idx += 1;
-            let mut fields = BTreeMap::new();
-            fields.insert("category".into(), "xfolio".into());
-            fields.insert("creator".into(), creator.to_string());
-            fields.insert("work_id".into(), work_id.to_string());
-            fields.insert("image_id".into(), image_id.clone());
-            fields.insert("num".into(), idx.to_string());
-            if !title.is_empty() {
-                fields.insert("title".into(), title.clone());
-            }
-            fields.insert("filename".into(), format!("xfolio_{work_id}_{idx:02}_{image_id}"));
-            fields.insert("extension".into(), "jpg".into());
-            items.push(MediaItem {
-                url: format!(
-                    "{ROOT}/user_asset.php?id={image_id}&work_id={work_id}&work_image_id={image_id}&type=work_image"
-                ),
-                fields,
-                referer: Some(format!(
-                    "{ROOT}/fullscale_image?image_id={image_id}&work_id={work_id}"
-                )),
-            });
+            let url = format!(
+                "{ROOT}/user_asset.php?id={image_id}&work_id={work_id}&work_image_id={image_id}&type=work_image"
+            );
+            files.push((url, image_id, "jpg".into(), false));
         } else if let Some(raw_src) = img_src_re()
             .captures(block)
             .and_then(|c| c.get(1))
             .map(|m| unescape_html(m.as_str()))
         {
-            idx += 1;
+            let image_id = xfolio_image_id(&raw_src);
             let img_url = join_url(ROOT, &raw_src);
-            let mut fields = BTreeMap::new();
-            fields.insert("category".into(), "xfolio".into());
-            fields.insert("creator".into(), creator.to_string());
-            fields.insert("work_id".into(), work_id.to_string());
-            fields.insert("num".into(), idx.to_string());
-            if !title.is_empty() {
-                fields.insert("title".into(), title.clone());
-            }
-            fields.insert("filename".into(), format!("xfolio_{work_id}_{idx:02}"));
-            if let Some(ext) = extension_from_url(&img_url) {
-                fields.insert("extension".into(), ext);
-            }
-            items.push(MediaItem {
-                url: img_url,
-                fields,
-                referer: Some(format!("{ROOT}/")),
-            });
+            let extension = extension_from_url(&img_url).unwrap_or_else(|| "jpg".into());
+            files.push((img_url, image_id, extension, true));
         }
     }
 
+    let count = files.len();
+    let mut items = Vec::with_capacity(count);
+    for (idx, (url, image_id, extension, is_fallback)) in files.into_iter().enumerate() {
+        let num = idx + 1;
+        let mut fields = base_fields.clone();
+        fields.insert("image_id".into(), image_id.clone());
+        fields.insert("num".into(), num.to_string());
+        fields.insert("count".into(), count.to_string());
+        fields.insert("filename".into(), format!("{work_id}_{image_id}"));
+        fields.insert("extension".into(), extension);
+        let referer = if is_fallback {
+            fields.insert(
+                "_http_headers".into(),
+                json!({
+                    "Referer": format!("{ROOT}/"),
+                    "Sec-Fetch-Dest": "image",
+                    "Sec-Fetch-Mode": "no-cors",
+                    "Sec-Fetch-Site": "same-site",
+                })
+                .to_string(),
+            );
+            format!("{ROOT}/")
+        } else {
+            format!("{ROOT}/fullscale_image?image_id={image_id}&work_id={work_id}")
+        };
+        items.push(MediaItem {
+            url,
+            fields,
+            referer: Some(referer),
+        });
+    }
     items
 }
 
@@ -201,10 +276,7 @@ fn extract_listing_urls(html: &str, re: &Regex) -> (Vec<String>, Option<String>)
             }
         }
     }
-    let next = next_page_re()
-        .captures(html)
-        .and_then(|c| c.get(1))
-        .map(|m| join_url(ROOT, &unescape_html(m.as_str())));
+    let next = extract_next_page(html);
     (urls, next)
 }
 
@@ -249,8 +321,20 @@ impl Extractor for XfolioExtractor {
             Mode::Work { creator, work_id } => {
                 let work_url = format!("{ROOT}/portfolio/{creator}/works/{work_id}");
                 let html = get_checked_html(ctx, &work_url).await?;
+                let logged_in = ctx.client.cookie_value(ROOT, "xfolio_session").is_some();
+                let fullsize = ctx
+                    .config
+                    .extractor_value("xfolio", "fullsize")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true);
                 Ok(Extraction {
-                    items: parse_work_items(&html, &creator, &work_id, &work_url),
+                    items: parse_work_items(
+                        &html,
+                        &creator,
+                        &work_id,
+                        &work_url,
+                        logged_in && fullsize,
+                    ),
                     queue: Vec::new(),
                 })
             }
@@ -271,6 +355,18 @@ impl Extractor for XfolioExtractor {
                 })
             }
         }
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{creator_slug}/{work_id}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{work_id}_{image_id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{work_id}_{image_id}"
     }
 }
 
@@ -297,7 +393,13 @@ mod tests {
             <div class="article__wrap_img"><a href="/fullscale_image?image_id=555&work_id=10">zoom</a></div>
             <div class="article__wrap_img"><img src="/cdn/sample.png"></div>
         "#;
-        let items = parse_work_items(html, "alice", "10", "https://xfolio.jp/portfolio/alice/works/10");
+        let items = parse_work_items(
+            html,
+            "alice",
+            "10",
+            "https://xfolio.jp/portfolio/alice/works/10",
+            true,
+        );
         assert_eq!(items.len(), 2);
         assert!(items[0].url.contains("user_asset.php?id=555"));
         assert_eq!(items[1].url, "https://xfolio.jp/cdn/sample.png");
