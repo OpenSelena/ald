@@ -102,7 +102,7 @@
       "status": "upstream-blocked"
     },
     "aryion": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed empty success for the favorites smoke URL from the runner (guest login scrape yields no items).",
       "smoke_url": "https://aryion.com/g4/favorites/CultOfTheShyCorpus",
       "status": "upstream-blocked"
     },
@@ -332,7 +332,7 @@
       "status": "upstream-blocked"
     },
     "furaffinity": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP.",
       "smoke_url": "https://furaffinity.net/view/21835115/",
       "status": "upstream-blocked"
     },
@@ -467,9 +467,9 @@
       "status": "upstream-blocked"
     },
     "inkbunny": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: gallery smoke URL extracted 502 items in GitHub smoke runs 50518409415 and 50519205832.",
       "smoke_url": "https://inkbunny.net/gallery/soina",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "instagram": {
       "rationale": "Offline replay tests cover unauthenticated auth-required failures, cookie REST post/avatar flows, dynamic Polaris doc-id/relay submission, and profile extraction; live authenticated smoke remains required.",
@@ -492,9 +492,9 @@
       "status": "upstream-blocked"
     },
     "iwara": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: image smoke URL extracted 12 items in GitHub smoke runs 50518409415 and 50519205832.",
       "smoke_url": "https://www.iwara.ai/image/CpU4ST8vhc93D3/hutao",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "joyreactor": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -712,7 +712,7 @@
       "status": "upstream-blocked"
     },
     "newgrounds": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP.",
       "smoke_url": "https://art.ngfiles.com/images/0/94_tomfulp_ryu-is-hawt.gif",
       "status": "upstream-blocked"
     },
@@ -1167,7 +1167,7 @@
       "status": "upstream-blocked"
     },
     "weasyl": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP.",
       "smoke_url": "https://www.weasyl.com/favorites/furoferre",
       "status": "upstream-blocked"
     },
