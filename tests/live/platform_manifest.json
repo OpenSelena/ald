@@ -347,7 +347,7 @@
       "status": "upstream-blocked"
     },
     "gelbooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 extracted the single-post smoke URL, but run 50515747889 timed out; status stays upstream-blocked until consistent.",
       "smoke_url": "https://gelbooru.com/index.php?id=313638&page=post&s=view",
       "status": "upstream-blocked"
     },
@@ -882,9 +882,9 @@
       "status": "upstream-blocked"
     },
     "realbooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: favorites smoke URL extracted 1 item in GitHub smoke runs 50515374759 and 50515747889.",
       "smoke_url": "https://realbooru.com/index.php?page=favorites&s=view&id=274",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "recursive": {
       "rationale": "Verified via offline fixtures and/or recorded live responses.",
@@ -927,12 +927,12 @@
       "status": "upstream-blocked"
     },
     "sankaku": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke runs 50515374759 (network error to sankakuapi.com) and 50515747889 (empty search success) did not extract items from the runner IP.",
       "smoke_url": "https://beta.sankakucomplex.com/?tags=bonocho",
       "status": "upstream-blocked"
     },
     "sankakucomplex": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 observed 401, run 50515747889 extracted 58 items; status stays upstream-blocked until consistent.",
       "smoke_url": "https://news.sankakucomplex.com/2019/05/11/twitter-cosplayers",
       "status": "upstream-blocked"
     },
@@ -1097,9 +1097,9 @@
       "status": "upstream-blocked"
     },
     "twibooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: single-post smoke URL extracted 1 item in GitHub smoke runs 50515374759 and 50515747889.",
       "smoke_url": "https://twibooru.org/1",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "twitter": {
       "rationale": "Offline replay tests cover guest-token activation, pinned bearer, session auth headers, single-tweet and profile GraphQL timelines, and actionable auth-required errors; authenticated live smoke remains required for protected routes.",
