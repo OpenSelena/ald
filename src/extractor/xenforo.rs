@@ -45,8 +45,14 @@ enum Mode {
 pub struct XenforoExtractor;
 
 fn resolve(url: &Url) -> Option<Instance> {
-    let host = url.host_str()?.to_ascii_lowercase();
-    let inst = INSTANCES.iter().find(|i| i.host == host).copied()?;
+    let host = url
+        .host_str()?
+        .trim_start_matches("www.")
+        .to_ascii_lowercase();
+    let inst = INSTANCES
+        .iter()
+        .find(|i| i.host.trim_start_matches("www.") == host)
+        .copied()?;
     if !inst.prefix.is_empty() {
         let path = url.path();
         if path != inst.prefix && !path.starts_with(&format!("{}/", inst.prefix)) {
