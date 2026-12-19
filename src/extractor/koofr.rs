@@ -206,6 +206,10 @@ fn extract_dir_items(
 
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "koofr".into());
+            fields.insert(
+                "post".into(),
+                serde_json::json!({"id": kctx.post_id, "title": kctx.post_title}).to_string(),
+            );
             fields.insert("post_id".into(), kctx.post_id.to_string());
             fields.insert("post_title".into(), kctx.post_title.to_string());
             fields.insert("path".into(), joined_dir.clone());
@@ -374,15 +378,15 @@ impl Extractor for KoofrExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{post_title} ({post_id})/{path}"
+        "{category}/{post[title]} ({post[id]})/{path:I}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{num:>03} {filename} ({hash_or_id[:8]}).{extension}"
+        "{num:>03} {filename} ({hash|id:[:8]}).{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{post_id}_{path}_{hash_or_id}"
+        "{post[id]}_{path:J/}_{hash|id}"
     }
 }
 

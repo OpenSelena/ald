@@ -46,6 +46,21 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
+fn nameext_from_url(raw_url: &str) -> (String, String) {
+    let parsed = Url::parse(raw_url).ok();
+    let leaf = parsed
+        .as_ref()
+        .and_then(|u| {
+            u.path_segments()
+                .and_then(|mut segs| segs.next_back().map(str::to_string))
+        })
+        .unwrap_or_default();
+    match leaf.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), ext.to_ascii_lowercase()),
+        None => (leaf, String::new()),
+    }
+}
+
 fn parse_post_html(slug: &str, html: &str) -> Result<Vec<MediaItem>> {
     let title = unescape_html(between(html, "<title>", " - imgpile<").trim());
     let post_id = between(html, "data-post-id=\"", "\"").to_string();
@@ -65,19 +80,33 @@ fn parse_post_html(slug: &str, html: &str) -> Result<Vec<MediaItem>> {
     }
 
     let count = urls.len();
+    let post_json = serde_json::json!({
+        "id_slug": slug,
+        "title": title.clone(),
+        "id": post_id.clone(),
+        "author": author.clone(),
+        "count": count,
+    })
+    .to_string();
     let mut items = Vec::with_capacity(count);
     for (idx, (media_id, media_url)) in urls.into_iter().enumerate() {
         let num = idx + 1;
-        let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+        let (stem, url_ext) = nameext_from_url(&media_url);
+        let ext = if url_ext.is_empty() {
+            extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string())
+        } else {
+            url_ext
+        };
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "imgpile".into());
         fields.insert("id".into(), if media_id.is_empty() { post_id.clone() } else { media_id });
+        fields.insert("post".into(), post_json.clone());
         fields.insert("post_slug".into(), slug.to_string());
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), author.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), format!("imgpile_{slug}_{num:03}"));
+        fields.insert("filename".into(), stem);
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url: media_url,
@@ -100,6 +129,14 @@ impl Extractor for ImgpileExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{post[author]}/{post[title]} ({post[id_slug]})"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{post[id_slug]}_{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

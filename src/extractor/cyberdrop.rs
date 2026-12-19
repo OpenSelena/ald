@@ -87,9 +87,14 @@ async fn resolve_file(
             extension_from_url(&dl_url).unwrap_or_else(|| "mp4".into()),
         ),
     };
+    let (name_part, id_part) = match stem.rsplit_once('-') {
+        Some((name, id)) => (name.to_string(), id.to_string()),
+        None => (String::new(), stem.clone()),
+    };
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "cyberdrop".into());
-    fields.insert("id".into(), file_id.to_string());
+    fields.insert("name".into(), name_part);
+    fields.insert("id".into(), id_part);
     fields.insert("album_id".into(), album_id.to_string());
     fields.insert("album_name".into(), album_name.to_string());
     fields.insert("num".into(), num.to_string());
@@ -121,9 +126,10 @@ impl Extractor for CyberdropExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported cyberdrop URL"))?;
         match mode {
             Mode::File { id } => {
-                let item = resolve_file(ctx, &id, "", "", 1, 1)
+                let mut item = resolve_file(ctx, &id, "", "", 1, 1)
                     .await
                     .ok_or_else(|| anyhow!("cyberdrop file {id}: failed to resolve auth URL"))?;
+                item.fields.insert("_directory_format".into(), "{category}".into());
                 Ok(Extraction {
                     items: vec![item],
                     queue: Vec::new(),
@@ -155,7 +161,7 @@ impl Extractor for CyberdropExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_name}"
+        "{category}/{album_name} ({album_id})"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -163,7 +169,7 @@ impl Extractor for CyberdropExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{album_id}_{id}"
     }
 }
 

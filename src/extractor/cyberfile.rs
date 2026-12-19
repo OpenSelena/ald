@@ -322,7 +322,7 @@ impl Extractor for CyberfileExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        ""
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

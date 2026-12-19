@@ -182,6 +182,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("lofter", "{category}/{blog_name}", "{id}_{num}.{extension}", "{id}_{num}"),
         ("pixnet", "{category}", "{num:>03}_{id}.{extension}", "{id}"),
         ("weibo", "{category}/{user[screen_name]}", "{status[id]}_{num:>02}.{extension}", "{status[id]}_{num}"),
+        // Continuation batch C9 (remaining image/file hosts)
+        ("erome", "{category}/{user}", "{album_id} {title} {num:>02}.{extension}", "{album_id}_{num}"),
+        ("cyberdrop", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
+        ("cyberfile", "{category}/{uploader}/{folder}", "{filename}.{extension}", ""),
+        ("imagepond", "{category}/{user}/{album}", "{filename}.{extension}", "{id}"),
+        ("imageshack", "{category}/{owner[username]}", "{date:%Y-%m-%d} {id}{title:? - //[:230]}.{extension}", "{id}"),
+        ("imgth", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("imgpile", "{category}/{post[author]}/{post[title]} ({post[id_slug]})", "{filename}.{extension}", "{post[id_slug]}_{id}"),
+        ("koofr", "{category}/{post[title]} ({post[id]})/{path:I}", "{num:>03} {filename} ({hash|id:[:8]}).{extension}", "{post[id]}_{path:J/}_{hash|id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -312,6 +321,17 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("pixnet", vec![("category", "pixnet"), ("blog", "alice"), ("folder_id", "1405768"), ("folder_title", "Folder"), ("set_id", "654321"), ("set_title", "Trips"), ("id", "101"), ("num", "2"), ("extension", "jpg"), ("_directory_format", "{category}/{blog}/{folder_id} {folder_title}/{set_id} {set_title}")], "pixnet/alice/1405768 Folder/654321 Trips", "002_101.jpg", "101"),
         ("weibo", vec![("category", "weibo"), ("user", r#"{"screen_name":"Alice"}"#), ("status", r#"{"id":"4339748116375525"}"#), ("num", "2"), ("extension", "jpg")], "weibo/Alice", "4339748116375525_02.jpg", "4339748116375525_2"),
         ("weibo", vec![("category", "weibo"), ("user", r#"{"screen_name":"Alice"}"#), ("subalbum", r#"{"pic_title":"Album 1"}"#), ("pid", "p1"), ("filename", "p1"), ("extension", "jpg"), ("_directory_format", "{category}/{user[screen_name]}/Album/{subalbum[pic_title]|''}"), ("_filename_format", "{filename}.{extension}"), ("_archive_format", "{subalbum[pic_title]}_{pid}")], "weibo/Alice/Album/Album 1", "p1.jpg", "Album 1_p1"),
+        ("erome", vec![("category", "erome"), ("user", "alice"), ("album_id", "A1"), ("title", "Album"), ("num", "2"), ("extension", "mp4")], "erome/alice", "A1 Album 02.mp4", "A1_2"),
+        ("cyberdrop", vec![("category", "cyberdrop"), ("album_id", "alb1"), ("album_name", "Album"), ("num", "2"), ("filename", "file"), ("id", "f1"), ("extension", "jpg")], "cyberdrop/Album (alb1)", "file.jpg", "alb1_f1"),
+        ("cyberdrop", vec![("category", "cyberdrop"), ("album_id", ""), ("album_name", ""), ("filename", "doc"), ("id", "f2"), ("extension", "mp4"), ("_directory_format", "{category}")], "cyberdrop", "doc.mp4", "_f2"),
+        ("cyberfile", vec![("category", "cyberfile"), ("uploader", "Alice"), ("folder", "MyFolder"), ("filename", "archive_01"), ("extension", "zip")], "cyberfile/Alice/MyFolder", "archive_01.zip", ""),
+        ("imagepond", vec![("category", "imagepond"), ("user", "alice"), ("album", "Album"), ("filename", "photo"), ("id", "abc"), ("extension", "webp")], "imagepond/alice/Album", "photo.webp", "abc"),
+        ("imageshack", vec![("category", "imageshack"), ("owner", r#"{"username":"alice"}"#), ("date", "2024-05-06T00:00:00Z"), ("id", "p987"), ("title", "Sunset"), ("extension", "png")], "imageshack/alice", "2024-05-06 p987 - Sunset.png", "p987"),
+        ("imageshack", vec![("category", "imageshack"), ("owner", r#"{"username":"alice"}"#), ("gallery", r#"{"id":"alb456","title":"Trip"}"#), ("date", "2024-05-06T00:00:00Z"), ("id", "p987"), ("title", "Sunset"), ("extension", "png"), ("_directory_format", "{category}/{owner[username]}/{gallery[title]} ({gallery[id]})"), ("_archive_format", "{gallery[id]}/{id}")], "imageshack/alice/Trip (alb456)", "2024-05-06 p987 - Sunset.png", "alb456/p987"),
+        ("imgth", vec![("category", "imgth"), ("gallery_id", "37"), ("title", "Wallpaper"), ("num", "2"), ("extension", "jpg")], "imgth/37 Wallpaper", "imgth_37_002.jpg", "37_2"),
+        ("imgpile", vec![("category", "imgpile"), ("post", r#"{"author":"alice","title":"My Set","id_slug":"AbCdEfG","id":"42"}"#), ("id", "1001"), ("filename", "a"), ("extension", "png")], "imgpile/alice/My Set (AbCdEfG)", "a.png", "AbCdEfG_1001"),
+        ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", "folder/sub"), ("id", "id1"), ("hash", "deadbeefcafe0000"), ("num", "1"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)/folder/sub", "001 photo (deadbeef).jpg", "p1_folder/sub_deadbeefcafe0000"),
+        ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", ""), ("id", "id1"), ("hash", ""), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)", "002 photo (id1).jpg", "p1__id1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

@@ -100,13 +100,36 @@ fn parse_file_html(path: &str, final_url: &Url, html: &str) -> Result<MediaItem>
             "jpg".to_string()
         }
     });
+    let stem = Url::parse(&media_url)
+        .ok()
+        .and_then(|u| {
+            u.path_segments()
+                .and_then(|mut segs| segs.next_back().map(str::to_string))
+        })
+        .and_then(|leaf| leaf.rsplit_once('.').map(|(s, _)| s.to_string()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| id.clone());
+    let album_id = between(html, "/a/", "\"").to_string();
+    let album = if album_id.is_empty() {
+        String::new()
+    } else {
+        let after = html
+            .find("/a/")
+            .map(|p| &html[p..])
+            .unwrap_or("");
+        let raw = between(after, "<span ", "<");
+        let title_html = raw.split_once('>').map(|(_, r)| r).unwrap_or("");
+        unescape_html(title_html).trim().to_string()
+    };
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imagepond".into());
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
     fields.insert("user".into(), user);
-    fields.insert("filename".into(), format!("imagepond_{id}"));
+    fields.insert("album".into(), album);
+    fields.insert("album_id".into(), album_id);
+    fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
     Ok(MediaItem {
         url: media_url,
@@ -137,6 +160,14 @@ impl Extractor for ImagepondExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user}/{album}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

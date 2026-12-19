@@ -202,11 +202,11 @@ impl Extractor for EromeExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{album_id} {title} {num:>02}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{album_id}_{num}"
+        "{album_id}_{num}"
     }
 }
 

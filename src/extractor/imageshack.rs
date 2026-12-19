@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
-use crate::extractor::{extension_from_url, join_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{
+    extension_from_url, join_url, timestamp_to_iso, Ctx, Extraction, Extractor, MediaItem,
+};
 
 const ROOT: &str = "https://imageshack.com";
 const LIMIT: usize = 40;
@@ -68,7 +70,7 @@ fn normalize_scheme(raw: &str) -> String {
     }
 }
 
-fn img_to_item(img: &Value, album_hint: &str) -> Option<MediaItem> {
+fn img_to_item(img: &Value, album_hint: &str, gallery_json: Option<&str>) -> Option<MediaItem> {
     let id = img.get("id").and_then(Value::as_str)?.to_string();
     let direct = img
         .get("direct_link")
@@ -89,22 +91,59 @@ fn img_to_item(img: &Value, album_hint: &str) -> Option<MediaItem> {
         .get("original_filename")
         .and_then(Value::as_str)
         .unwrap_or("");
-    let ext = orig_name
+    let (orig_stem, orig_ext) = orig_name
         .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .filter(|e| !e.is_empty() && e.len() <= 8)
-        .or_else(|| extension_from_url(&media_url))
-        .unwrap_or_else(|| "jpg".to_string());
+        .map(|(s, e)| (s.to_string(), e.to_ascii_lowercase()))
+        .unwrap_or_else(|| (orig_name.to_string(), String::new()));
+    let ext = if !orig_ext.is_empty() && orig_ext.len() <= 8 {
+        orig_ext
+    } else {
+        extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string())
+    };
+    let stem = if orig_stem.is_empty() {
+        Url::parse(&media_url)
+            .ok()
+            .and_then(|u| {
+                u.path_segments()
+                    .and_then(|mut s| s.next_back().map(str::to_string))
+            })
+            .and_then(|leaf| leaf.rsplit_once('.').map(|(s, _)| s.to_string()))
+            .unwrap_or_else(|| id.clone())
+    } else {
+        orig_stem
+    };
+    let owner_json = img
+        .get("owner")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({"username": user}))
+        .to_string();
+    let date = img
+        .get("creation_date")
+        .map(timestamp_to_iso)
+        .unwrap_or_default();
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imageshack".into());
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
     fields.insert("user".into(), user);
+    fields.insert("owner".into(), owner_json);
+    if !date.is_empty() {
+        fields.insert("date".into(), date);
+    }
     if !album_hint.is_empty() {
         fields.insert("album".into(), album_hint.to_string());
     }
-    fields.insert("filename".into(), format!("imageshack_{id}"));
+    if let Some(gallery) = gallery_json {
+        fields.insert("gallery".into(), gallery.to_string());
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{owner[username]}/{gallery[title]} ({gallery[id]})".into(),
+        );
+        fields.insert("_archive_format".into(), "{gallery[id]}/{id}".into());
+    }
+    fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
     Some(MediaItem {
         url: media_url,
@@ -129,6 +168,7 @@ async fn paginate_api(
     let mut items = Vec::new();
     let mut offset = 0usize;
     let headers = api_headers();
+    let mut gallery_json: Option<String> = None;
     for _ in 0..200 {
         let sep = if base_url.contains('?') { '&' } else { '?' };
         let url = format!("{base_url}{sep}limit={LIMIT}&offset={offset}&hide_empty=true&ts={}", unix_ts());
@@ -136,6 +176,35 @@ async fn paginate_api(
         let Some(result) = resp.get("result") else {
             break;
         };
+        if gallery_json.is_none() && !album_hint.is_empty() {
+            let mut gmap = serde_json::Map::new();
+            gmap.insert(
+                "id".into(),
+                result
+                    .get("id")
+                    .cloned()
+                    .unwrap_or_else(|| Value::String(album_hint.to_string())),
+            );
+            gmap.insert(
+                "title".into(),
+                result.get("title").cloned().unwrap_or_else(|| Value::String(String::new())),
+            );
+            gmap.insert(
+                "description".into(),
+                result
+                    .get("description")
+                    .cloned()
+                    .unwrap_or_else(|| Value::String(String::new())),
+            );
+            gmap.insert(
+                "owner".into(),
+                result.get("owner").cloned().unwrap_or(Value::Null),
+            );
+            if let Some(created) = result.get("creation_date") {
+                gmap.insert("date".into(), Value::String(timestamp_to_iso(created)));
+            }
+            gallery_json = Some(Value::Object(gmap).to_string());
+        }
         let arr = result
             .get("images")
             .and_then(Value::as_array)
@@ -146,7 +215,7 @@ async fn paginate_api(
         }
         let batch_len = arr.len();
         for img in arr {
-            if let Some(item) = img_to_item(&img, album_hint) {
+            if let Some(item) = img_to_item(&img, album_hint, gallery_json.as_deref()) {
                 items.push(item);
             }
         }
@@ -182,6 +251,18 @@ impl Extractor for ImageshackExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{owner[username]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{date:%Y-%m-%d} {id}{title:? - //[:230]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imageshack URL"))?;
         let items = match mode {
@@ -191,7 +272,7 @@ impl Extractor for ImageshackExtractor {
                 let result = resp
                     .get("result")
                     .ok_or_else(|| anyhow!("imageshack {id}: missing result"))?;
-                img_to_item(result, "").into_iter().collect()
+                img_to_item(result, "", None).into_iter().collect()
             }
             Mode::Album { id } => {
                 paginate_api(
@@ -236,7 +317,7 @@ mod tests {
             "original_filename": "sunset.png",
             "owner": { "username": "alice" }
         });
-        let item = img_to_item(&raw, "alb456").unwrap();
+        let item = img_to_item(&raw, "alb456", None).unwrap();
         assert_eq!(item.url, "https://imagizer.imageshack.com/img922/1/p987.png");
         assert_eq!(item.fields["extension"], "png");
         assert_eq!(item.fields["album"], "alb456");
