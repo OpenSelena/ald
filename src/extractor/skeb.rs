@@ -139,7 +139,13 @@ async fn fetch_work(
         fields.insert("post_num".into(), post_num.to_string());
         fields.insert("file_id".into(), fid.clone());
         fields.insert("user".into(), screen_name.clone());
-        fields.insert("creator".into(), screen_name.clone());
+        fields.insert(
+            "creator".into(),
+            serde_json::json!({"screen_name": screen_name.clone()}).to_string(),
+        );
+        fields.insert("creator_screen_name".into(), screen_name.clone());
+        fields.insert("_file_id".into(), fid.clone());
+        fields.insert("content_category".into(), "preview".into());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("{post_num}_{fid}"));
@@ -335,15 +341,15 @@ impl Extractor for SkebExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{creator}"
+        "{category}/{creator[screen_name]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{post_num}_{file_id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{post_num}_{file_id}"
+        "{post_num}_{_file_id}_{content_category}"
     }
 }
 

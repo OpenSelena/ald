@@ -350,6 +350,19 @@ impl Extractor for Ao3Extractor {
             }
         }
     }
+
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{author}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}.{extension}"
+    }
 }
 
 #[cfg(test)]

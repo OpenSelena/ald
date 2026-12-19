@@ -446,11 +446,11 @@ impl Extractor for MangafireExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter_string}"
+        "{category}/{manga}/{volume:?v/ />02}{chapter:?c//>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{num:>03}.{extension}"
+        "{manga}{volume:?_v//>02}{chapter:?_c//>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

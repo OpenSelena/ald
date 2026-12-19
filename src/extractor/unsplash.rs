@@ -79,7 +79,11 @@ fn photo_to_item(photo: &Value, fmt: &str, folder_hint: &str) -> Option<MediaIte
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "unsplash".into());
     fields.insert("id".into(), id.clone());
-    fields.insert("user".into(), username);
+    fields.insert(
+        "user".into(),
+        serde_json::json!({"username": username}).to_string(),
+    );
+    fields.insert("username".into(), username);
     fields.insert("filename".into(), id);
     fields.insert("extension".into(), "jpg".into());
     Some(MediaItem {
@@ -207,15 +211,15 @@ impl Extractor for UnsplashExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user[username]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

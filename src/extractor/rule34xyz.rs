@@ -200,6 +200,18 @@ impl Extractor for Rule34xyzExtractor {
             queue: Vec::new(),
         })
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
 }
 
 #[cfg(test)]

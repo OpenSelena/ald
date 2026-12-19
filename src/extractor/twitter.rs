@@ -258,7 +258,12 @@ async fn scrape_timeline(ctx: &Ctx<'_>, page_url: &str, user_label: &str) -> Vec
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "twitter".into());
         fields.insert("id".into(), stem.clone());
-        fields.insert("user".into(), user_label.to_string());
+        fields.insert("tweet_id".into(), stem.clone());
+        fields.insert("retweet_id".into(), "0".into());
+        fields.insert(
+            "user".into(),
+            serde_json::json!({"id": "", "name": user_label}).to_string(),
+        );
         fields.insert("username".into(), user_label.to_string());
         fields.insert("num".into(), (index + 1).to_string());
         fields.insert("filename".into(), stem);
@@ -608,7 +613,7 @@ impl TwitterOptions {
                     let status_url = item
                         .fields
                         .get("id")
-                        .and_then(|id| item.fields.get("user").map(|user| (id, user)))
+                        .and_then(|id| item.fields.get("username").map(|user| (id, user)))
                         .map(|(id, user)| format!("https://x.com/{user}/status/{id}"))
                         .unwrap_or_else(|| item.url.clone());
                     item.url = format!("ytdl:{status_url}");
@@ -1147,21 +1152,36 @@ fn push_tweet_result_inner(
         .unwrap_or("")
         .to_string();
     let referer = format!("https://x.com/{screen_name}/status/{tweet_id}");
+    let author_result = result.pointer("/core/user_results/result");
+    let author_id = author_result
+        .and_then(|u| u.get("rest_id"))
+        .and_then(Value::as_str)
+        .or_else(|| legacy.and_then(|l| l.get("user_id_str")).and_then(Value::as_str))
+        .or_else(|| result.get("rest_id").and_then(Value::as_str))
+        .unwrap_or("");
+    let author_nick = author_result
+        .and_then(|u| u.pointer("/legacy/name").or_else(|| u.pointer("/core/name")))
+        .and_then(Value::as_str)
+        .unwrap_or(&screen_name)
+        .to_string();
+    let user_json = serde_json::json!({
+        "id": author_id,
+        "name": screen_name.clone(),
+        "nick": author_nick,
+    })
+    .to_string();
     let mut base_fields = BTreeMap::new();
     base_fields.insert("category".into(), "twitter".into());
     base_fields.insert("id".into(), tweet_id.clone());
     base_fields.insert("tweet_id".into(), tweet_id.clone());
-    base_fields.insert("user".into(), screen_name.clone());
+    base_fields.insert("retweet_id".into(), "0".into());
+    base_fields.insert("user".into(), user_json.clone());
+    base_fields.insert("author".into(), user_json);
     base_fields.insert("username".into(), screen_name.clone());
     base_fields.insert("date".into(), created.clone());
     base_fields.insert("created_at".into(), created.clone());
     base_fields.insert("text".into(), text.clone());
-    if let Some(author_id) = result
-        .get("rest_id")
-        .and_then(Value::as_str)
-        .or_else(|| result.pointer("/core/user_results/result/rest_id").and_then(Value::as_str))
-        .or_else(|| legacy.and_then(|l| l.get("user_id_str")).and_then(Value::as_str))
-    {
+    if !author_id.is_empty() {
         base_fields.insert("author_id".into(), author_id.to_string());
     }
     if let Some(legacy) = legacy {
@@ -1201,6 +1221,25 @@ fn push_tweet_result_inner(
         }
         if let Some(id) = legacy.get("quoted_by_id_str").and_then(Value::as_str) {
             base_fields.insert("quote_by".into(), id.to_string());
+        }
+        if let Some(id) = legacy
+            .get("quoted_status_id_str")
+            .and_then(Value::as_str)
+        {
+            base_fields.insert("quote_id".into(), id.to_string());
+        }
+        if let Some(hash_tags) = legacy
+            .pointer("/entities/hashtags")
+            .and_then(Value::as_array)
+        {
+            let tags: Vec<Value> = hash_tags
+                .iter()
+                .filter_map(|tag| tag.get("text").and_then(Value::as_str))
+                .map(|tag| Value::String(tag.to_string()))
+                .collect();
+            if !tags.is_empty() {
+                base_fields.insert("hashtags".into(), Value::Array(tags).to_string());
+            }
         }
     }
     if result.get("pinned").and_then(Value::as_bool) == Some(true) {
@@ -2089,12 +2128,19 @@ impl Extractor for TwitterExtractor {
                 let media_url = raw_url.replace("_normal.", ".");
                 let id_part = media_url.rsplit('/').nth(1).unwrap_or("avatar").to_string();
                 let mut fields = BTreeMap::new();
+                let author_id = user_obj.get("rest_id").and_then(Value::as_str).unwrap_or("");
+                let user_json = serde_json::json!({"id": author_id, "name": screen_name}).to_string();
                 fields.insert("category".into(), "twitter".into());
                 fields.insert("id".into(), id_part);
-                fields.insert("user".into(), screen_name.clone());
+                fields.insert("tweet_id".into(), "avatar".into());
+                fields.insert("retweet_id".into(), "0".into());
+                fields.insert("user".into(), user_json);
                 fields.insert("username".into(), screen_name);
                 fields.insert("num".into(), "1".into());
                 fields.insert("filename".into(), "avatar".into());
+                fields.insert("date".into(), String::new());
+                fields.insert("_filename_format".into(), "avatar {date}.{extension}".into());
+                fields.insert("_archive_format".into(), "AV_{user[id]}_{date}".into());
                 fields.insert(
                     "extension".into(),
                     extension_from_url(&media_url).unwrap_or_else(|| "jpg".into()),
@@ -2123,12 +2169,19 @@ impl Extractor for TwitterExtractor {
                 };
                 let ts = banner_url.rsplit('/').next().unwrap_or("banner");
                 let mut fields = BTreeMap::new();
+                let author_id = user_obj.get("rest_id").and_then(Value::as_str).unwrap_or("");
+                let user_json = serde_json::json!({"id": author_id, "name": screen_name}).to_string();
                 fields.insert("category".into(), "twitter".into());
                 fields.insert("id".into(), ts.to_string());
-                fields.insert("user".into(), screen_name.clone());
+                fields.insert("tweet_id".into(), ts.to_string());
+                fields.insert("retweet_id".into(), "0".into());
+                fields.insert("user".into(), user_json);
                 fields.insert("username".into(), screen_name);
                 fields.insert("num".into(), "1".into());
                 fields.insert("filename".into(), format!("background_{ts}"));
+                fields.insert("date".into(), String::new());
+                fields.insert("_filename_format".into(), "background {date}.{extension}".into());
+                fields.insert("_archive_format".into(), "BG_{user[id]}_{date}".into());
                 fields.insert(
                     "extension".into(),
                     extension_from_url(banner_url).unwrap_or_else(|| "jpg".into()),
@@ -2177,15 +2230,15 @@ impl Extractor for TwitterExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user[name]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{num}.{extension}"
+        "{tweet_id}_{num}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{num}"
+        "{tweet_id}_{retweet_id}_{num}"
     }
 }
 
@@ -2199,6 +2252,8 @@ fn direct_image_item(id: &str, fmt: &str) -> MediaItem {
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "twitter".into());
     fields.insert("id".into(), id.to_string());
+    fields.insert("tweet_id".into(), id.to_string());
+    fields.insert("retweet_id".into(), "0".into());
     fields.insert("num".into(), "1".into());
     fields.insert("filename".into(), id.to_string());
     fields.insert("extension".into(), fmt.to_string());
@@ -2348,7 +2403,8 @@ mod tests {
         let (items, cursor, _) = parse_timeline_with_twitpic(&data, "alice");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://pbs.twimg.com/media/XYZ.jpg?name=orig");
-        assert_eq!(items[0].fields.get("user").map(String::as_str), Some("alice"));
+        assert_eq!(items[0].fields.get("username").map(String::as_str), Some("alice"));
+        assert!(items[0].fields.get("user").is_some_and(|v| v.contains("\"name\":\"alice\"")));
         assert_eq!(items[0].fields.get("text").map(String::as_str), Some("hello wolf"));
         assert_eq!(cursor.as_deref(), Some("CURSOR123"));
     }
@@ -2510,7 +2566,7 @@ mod tests {
             Some("12345")
         );
         assert_eq!(
-            extraction.items[0].fields.get("user").map(String::as_str),
+            extraction.items[0].fields.get("username").map(String::as_str),
             Some("alice")
         );
         let requests = observed.requests();

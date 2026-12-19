@@ -218,10 +218,17 @@ fn parse_profile_page(data: &serde_json::Value, username: &str) -> (Vec<MediaIte
                 .and_then(|name| name.rsplit_once('.'))
                 .map(|(stem, _)| stem.to_string())
                 .unwrap_or_else(|| shortcode.to_string());
+            let media_id_value = node
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(shortcode)
+                .to_string();
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "instagram".into());
             fields.insert("id".into(), shortcode.to_string());
-            fields.insert("post_id".into(), shortcode.to_string());
+            fields.insert("post_id".into(), media_id_value.clone());
+            fields.insert("media_id".into(), media_id_value);
             fields.insert("shortcode".into(), shortcode.to_string());
             fields.insert("user".into(), username.to_string());
             fields.insert("username".into(), username.to_string());
@@ -1498,10 +1505,19 @@ fn best_candidate_url(obj: &Value) -> Option<String> {
 }
 
 fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
+    let post_pk = item
+        .get("pk")
+        .or_else(|| item.get("id"))
+        .and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        })
+        .filter(|s| !s.is_empty());
     let shortcode = item
         .get("code")
         .and_then(Value::as_str)
-        .or_else(|| item.get("pk").and_then(Value::as_str))
+        .or_else(|| post_pk.as_deref())
         .unwrap_or("")
         .to_string();
     let username = item
@@ -1546,8 +1562,24 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
         } else {
             shortcode.clone()
         };
+        let item_media_id = media
+            .get("pk")
+            .or_else(|| media.get("id"))
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_u64().map(|n| n.to_string()))
+            })
+            .filter(|s| !s.is_empty())
+            .or_else(|| post_pk.clone())
+            .unwrap_or_else(|| resolved_id.clone());
+        let post_id_value = post_pk.clone().unwrap_or_else(|| resolved_id.clone());
         fields.insert("id".into(), resolved_id.clone());
-        fields.insert("post_id".into(), resolved_id);
+        fields.insert("post_id".into(), post_id_value.clone());
+        fields.insert("media_id".into(), item_media_id);
+        if media_list.len() > 1 {
+            fields.insert("sidecar_media_id".into(), post_id_value);
+        }
         fields.insert("shortcode".into(), shortcode.clone());
         fields.insert("user".into(), username.clone());
         fields.insert("username".into(), username.clone());
@@ -2065,8 +2097,10 @@ impl Extractor for InstagramExtractor {
                     return Ok(Extraction::default());
                 }
                 let mut fields = BTreeMap::new();
+                let avatar_id = format!("{username}_avatar");
                 fields.insert("category".into(), "instagram".into());
-                fields.insert("id".into(), format!("{username}_avatar"));
+                fields.insert("id".into(), avatar_id.clone());
+                fields.insert("media_id".into(), avatar_id);
                 fields.insert("user".into(), username.clone());
                 fields.insert("username".into(), username);
                 fields.insert("filename".into(), "avatar".into());
@@ -2133,9 +2167,13 @@ impl Extractor for InstagramExtractor {
                     .map(|(stem, _)| stem.to_string())
                     .unwrap_or_else(|| shortcode.clone());
                 let mut fields = BTreeMap::new();
+                let media_id_value = id_from_shortcode(&shortcode)
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| shortcode.clone());
                 fields.insert("category".into(), "instagram".into());
                 fields.insert("id".into(), shortcode.clone());
-                fields.insert("post_id".into(), shortcode.clone());
+                fields.insert("post_id".into(), media_id_value.clone());
+                fields.insert("media_id".into(), media_id_value);
                 fields.insert("shortcode".into(), shortcode);
                 fields.insert("filename".into(), stem);
                 fields.insert(
@@ -2155,12 +2193,16 @@ impl Extractor for InstagramExtractor {
         }
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{username}"
+    }
+
     fn filename_format(&self) -> &'static str {
-        "{id}.{extension}"
+        "{sidecar_media_id:?/_/}{media_id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{media_id}"
     }
 }
 
@@ -2319,7 +2361,9 @@ mod tests {
         assert_eq!(items[1].url, "https://cdn.example/2.jpg");
         assert_eq!(items[0].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_1"));
         assert_eq!(items[1].fields.get("id").map(String::as_str), Some("DhAxkrzmlYO_2"));
-        assert_eq!(items[0].fields.get("post_id").map(String::as_str), Some("DhAxkrzmlYO"));
+        assert_eq!(items[0].fields.get("post_id").map(String::as_str), Some("4053457689850304014"));
+        assert_eq!(items[0].fields.get("media_id").map(String::as_str), Some("4053457114600000484"));
+        assert_eq!(items[0].fields.get("sidecar_media_id").map(String::as_str), Some("4053457689850304014"));
         assert_eq!(next.as_deref(), Some("CUR_NEXT"));
 
         assert_eq!(id_from_shortcode("DhAxkrzmlYO"), Some(4053457689850304014));

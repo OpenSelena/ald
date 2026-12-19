@@ -102,6 +102,7 @@ fn note_items(
         .cloned()
         .unwrap_or_default();
 
+    let instance = inst.root.trim_start_matches("https://").to_string();
     let mut items = Vec::new();
     for (index, file) in files.iter().enumerate() {
         let Some(url) = file.get("url").and_then(Value::as_str) else {
@@ -116,16 +117,35 @@ fn note_items(
             .and_then(|name| name.rsplit_once('.'))
             .map(|(stem, _)| stem.to_string())
             .unwrap_or_else(|| note_id.clone());
+        let file_id = file
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&stem)
+            .to_string();
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), inst.category.to_string());
         fields.insert("id".into(), note_id.clone());
         fields.insert("note_id".into(), note_id.clone());
+        fields.insert("instance".into(), instance.clone());
         fields.insert("username".into(), username.clone());
-        fields.insert("user".into(), username.clone());
+        fields.insert(
+            "user".into(),
+            serde_json::json!({
+                "username": username.clone(),
+                "host": host.clone(),
+            })
+            .to_string(),
+        );
         fields.insert("host".into(), host.clone());
         fields.insert(
-            "instance".into(),
-            inst.root.trim_start_matches("https://").to_string(),
+            "file".into(),
+            serde_json::json!({
+                "id": file_id,
+                "url": url,
+                "type": file.get("type").cloned().unwrap_or(Value::Null),
+            })
+            .to_string(),
         );
         fields.insert("created_at".into(), created.clone());
         fields.insert("date".into(), created.clone());
@@ -184,14 +204,31 @@ fn user_asset_item(kind: &str, inst: &Instance, user: &Value, img_url: &str, use
         .and_then(|name| name.rsplit_once('.'))
         .map(|(s, _)| s.to_string())
         .unwrap_or_else(|| kind.to_string());
+    let host = user
+        .get("host")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), inst.category.to_string());
-    fields.insert("id".into(), format!("{username}_{kind}"));
-    fields.insert("username".into(), username.to_string());
-    fields.insert("user".into(), username.to_string());
+    fields.insert("id".into(), kind.to_string());
     fields.insert(
-        "host".into(),
-        user.get("host").and_then(Value::as_str).unwrap_or("").to_string(),
+        "instance".into(),
+        inst.root.trim_start_matches("https://").to_string(),
+    );
+    fields.insert("username".into(), username.to_string());
+    fields.insert(
+        "user".into(),
+        serde_json::json!({
+            "username": username.clone(),
+            "host": host.clone(),
+        })
+        .to_string(),
+    );
+    fields.insert("host".into(), host);
+    fields.insert(
+        "file".into(),
+        serde_json::json!({"id": stem.clone(), "url": img_url}).to_string(),
     );
     fields.insert("filename".into(), kind.to_string());
     fields.insert(
@@ -199,7 +236,6 @@ fn user_asset_item(kind: &str, inst: &Instance, user: &Value, img_url: &str, use
         extension_from_url(img_url).unwrap_or_else(|| "jpg".into()),
     );
     fields.insert("num".into(), "1".into());
-    let _ = stem;
     MediaItem {
         url: img_url.to_string(),
         fields,
@@ -239,15 +275,15 @@ impl Extractor for MisskeyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "misskey/{instance}/{user[username]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{created_at}_{id}_{num}.{extension}"
+        "{category}_{id}_{file[id]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{num}"
+        "{id}_{file[id]}"
     }
 }
 

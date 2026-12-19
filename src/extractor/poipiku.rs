@@ -122,8 +122,10 @@ fn build_post_items(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "poipiku".into());
         fields.insert("id".into(), post_id.to_string());
+        fields.insert("post_id".into(), post_id.to_string());
         fields.insert("user_id".into(), user_id.to_string());
         fields.insert("user".into(), user_name.to_string());
+        fields.insert("user_name".into(), user_name.to_string());
         fields.insert("description".into(), desc.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -273,6 +275,19 @@ impl Extractor for PoipikuExtractor {
                 })
             }
         }
+    }
+
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user_id} {user_name}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{post_id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{post_id}_{num}"
     }
 }
 

@@ -218,12 +218,33 @@ fn fields_for(inst: &Instance, slug: &str, url: &str, index: usize) -> BTreeMap<
             }
         })
         .unwrap_or_else(|| slug.to_string());
+    let (thread_title, thread_id) = slug
+        .rsplit_once('.')
+        .filter(|(_, tail)| !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()))
+        .map(|(title, tail)| (title.replace('-', " "), tail.to_string()))
+        .unwrap_or_else(|| (slug.replace('-', " "), id.clone()));
+    let post_id = thread_id.clone();
     fields.insert("category".into(), inst.category.to_string());
     fields.insert("id".into(), id);
     fields.insert("slug".into(), slug.to_string());
     fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
     fields.insert("num".into(), index.to_string());
+    fields.insert("type".into(), "inline".into());
+    fields.insert("post_id".into(), post_id.clone());
+    fields.insert(
+        "post".into(),
+        serde_json::json!({"id": post_id}).to_string(),
+    );
+    fields.insert(
+        "thread".into(),
+        serde_json::json!({
+            "id": thread_id,
+            "title": thread_title,
+            "section": "",
+        })
+        .to_string(),
+    );
     fields
 }
 
@@ -395,7 +416,15 @@ impl Extractor for XenforoExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{slug}"
+        "{category}/{thread[section]}/{thread[title]} ({thread[id]})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{post[id]}_{num:>02}{id:?_//}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{post[id]}/{type[0]}{id}_{filename}"
     }
 }
 

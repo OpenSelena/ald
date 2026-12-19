@@ -432,7 +432,7 @@ impl Extractor for PostmillExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}_{filename}"
+        "{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

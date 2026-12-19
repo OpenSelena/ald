@@ -1508,12 +1508,22 @@ async fn consume_entry_stream(
                     }
                 }
 
+                let item_dir_fmt = item
+                    .fields
+                    .get("_directory_format")
+                    .map(String::as_str)
+                    .unwrap_or(ctx.dir_fmt);
+                let item_file_fmt = item
+                    .fields
+                    .get("_filename_format")
+                    .map(String::as_str)
+                    .unwrap_or(ctx.file_fmt);
                 let dest = build_dest_path_for(
                     ctx.config,
                     ctx.category,
                     effective_base,
-                    ctx.dir_fmt,
-                    ctx.file_fmt,
+                    item_dir_fmt,
+                    item_file_fmt,
                     &item.fields,
                 );
                 if let Some(ref k) = ctx.config.metadata_path {
@@ -1551,7 +1561,13 @@ async fn consume_entry_stream(
                     let mut meta = Map::new();
                     for (k, v) in &item.fields {
                         if !k.starts_with('_') {
-                            meta.insert(k.clone(), Value::String(v.clone()));
+                            let value = if v.starts_with('{') || v.starts_with('[') {
+                                serde_json::from_str::<Value>(v)
+                                    .unwrap_or_else(|_| Value::String(v.clone()))
+                            } else {
+                                Value::String(v.clone())
+                            };
+                            meta.insert(k.clone(), value);
                         }
                     }
                     let rec = serde_json::json!({
@@ -1578,10 +1594,15 @@ async fn consume_entry_stream(
                     }
                 }
 
+                let item_archive_fmt = item
+                    .fields
+                    .get("_archive_format")
+                    .map(String::as_str)
+                    .unwrap_or(ctx.archive_fmt);
                 let archive_key = format!(
                     "{}{}",
                     ctx.archive_prefix,
-                    template::render(ctx.archive_fmt, &item.fields)
+                    template::render(item_archive_fmt, &item.fields)
                 );
                 let referer = ctx.config.extractor_referer(ctx.category).or(item.referer);
                 state.dl_state.any_tasks = true;

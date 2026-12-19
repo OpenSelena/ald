@@ -848,7 +848,7 @@ impl Extractor for KemonoExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{num:>02}_{filename}.{extension}"
+        "{id}_{title[:180]}_{num:>02}_{filename[:180]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

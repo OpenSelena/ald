@@ -286,11 +286,11 @@ impl Extractor for WallhavenExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}_{resolution}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

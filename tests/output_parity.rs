@@ -1,0 +1,187 @@
+use ald::extractor;
+use ald::template;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+const FIXTURE: &str = include_str!("fixtures/gallerydl-1.32.22-parity.json");
+const DOC: &str = include_str!("../docs/output-parity.md");
+
+#[derive(Deserialize)]
+struct Fixture {
+    config_options: BTreeMap<String, Vec<String>>,
+}
+
+fn documented_policies() -> BTreeMap<String, String> {
+    let mut rows = BTreeMap::new();
+    for line in DOC.lines() {
+        if !line.starts_with("| ") || line.starts_with("| Module ") || line.starts_with("| ---") {
+            continue;
+        }
+        let cells: Vec<&str> = line.split('|').collect();
+        if cells.len() < 4 {
+            continue;
+        }
+        let module = cells[1].trim().to_string();
+        let status = cells[3].trim().to_string();
+        if !module.is_empty() {
+            rows.insert(module, status);
+        }
+    }
+    rows
+}
+
+fn formats_for(category: &str) -> (String, String, String) {
+    let input = format!("{category}:https://example.com/path");
+    let resolved = extractor::resolve_input(&input)
+        .unwrap_or_else(|err| panic!("resolve {input}: {err}"))
+        .unwrap_or_else(|| panic!("no extractor for {input}"));
+    (
+        resolved.extractor.directory_format().to_string(),
+        resolved.extractor.filename_format().to_string(),
+        resolved.extractor.archive_format().to_string(),
+    )
+}
+
+fn fields(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect()
+}
+
+#[test]
+fn every_fixture_and_registered_category_has_output_policy() {
+    let fixture: Fixture = serde_json::from_str(FIXTURE).expect("fixture JSON");
+    let documented = documented_policies();
+    let allowed: BTreeSet<&str> = ["adopted", "excluded"].into_iter().collect();
+    let mut missing = Vec::new();
+    for module in fixture.config_options.keys() {
+        match documented.get(module) {
+            Some(status) if allowed.contains(status.as_str()) => {}
+            Some(status) => missing.push(format!("{module}: invalid status {status}")),
+            None => missing.push(format!("{module}: fixture module not documented")),
+        }
+    }
+    for (category, _) in extractor::list() {
+        match documented.get(category) {
+            Some(status) if allowed.contains(status.as_str()) => {}
+            Some(status) => missing.push(format!("{category}: invalid status {status}")),
+            None => missing.push(format!("{category}: registered category not documented")),
+        }
+    }
+    assert!(missing.is_empty(), "output parity policy gaps:\n{}", missing.join("\n"));
+    assert!(documented.values().any(|status| status == "adopted"));
+    assert!(documented.values().any(|status| status == "excluded"));
+}
+
+#[test]
+fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
+    let expected: &[(&str, &str, &str, &str)] = &[
+        ("twitter", "{category}/{user[name]}", "{tweet_id}_{num}.{extension}", "{tweet_id}_{retweet_id}_{num}"),
+        ("instagram", "{category}/{username}", "{sidecar_media_id:?/_/}{media_id}.{extension}", "{media_id}"),
+        ("pixiv", "{category}/{user[id]} {user[account]}", "{id}_p{num}.{extension}", "{id}{suffix}.{extension}"),
+        ("pixiv-novel", "{category}/{user[id]} {user[account]}", "{id}_p{num}.{extension}", "{id}{suffix}.{extension}"),
+        ("tumblr", "{category}/{blog_name}", "{category}_{blog_name}_{id}_{num:>02}.{extension}", "{id}_{num}"),
+        ("reddit", "{category}/{subreddit}", "{id}{num:? //>02} {title|link_title:[:220]}.{extension}", "{filename}"),
+        ("tiktok", "{category}/{user}", "{id}{num:?_//>02} {title[b:150]}{file_id:? [/]/}.{extension}", "{id}_{num}_{file_id}"),
+        ("bluesky", "{category}/{author[handle]}", "{createdAt[:19]}_{post_id}_{num}.{extension}", "{filename}"),
+        ("mastodon", "mastodon/{instance}/{account[username]}", "{category}_{id}_{media[id]}.{extension}", "{media[id]}"),
+        ("misskey", "misskey/{instance}/{user[username]}", "{category}_{id}_{file[id]}.{extension}", "{id}_{file[id]}"),
+        ("patreon", "{category}/{creator[full_name]}", "{id}_{title}_{num:>02}.{extension}", "{id}_{num}"),
+        ("kemono", "{category}/{service}/{user}", "{id}_{title[:180]}_{num:>02}_{filename[:180]}.{extension}", "{service}_{user}_{id}_{num}"),
+        ("facebook", "{category}/{username}/{title}{set_id:? (/)/}", "{id}.{extension}", "{id}.{extension}"),
+        ("deviantart", "{category}/{username}", "{category}_{index}_{title}.{extension}", "g_{_username}_{index}.{extension}"),
+        ("flickr", "{category}/{user[username]}", "{category}_{id}.{extension}", "{id}"),
+        ("artstation", "{category}/{userinfo[username]}", "{category}_{id}_{asset[id]}_{title}.{extension}", "{asset[id]}"),
+        ("civitai", "{category}/{user[username]}/images", "{file[id]}.{extension}", "{file[uuid]}"),
+        ("danbooru", "{category}/{search_tags}", "{category}_{id}_{filename}.{extension}", "{id}"),
+        ("fanbox", "{category}/{creatorId}", "{id}_{num}.{extension}", "{id}_{num}"),
+        ("xenforo", "{category}/{thread[section]}/{thread[title]} ({thread[id]})", "{post[id]}_{num:>02}{id:?_//}_{filename}.{extension}", "{post[id]}/{type[0]}{id}_{filename}"),
+        ("mangadex", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor}_{page:>03}.{extension}", "{chapter_id}_{page}"),
+        ("steamgriddb", "{category}/{subcategory}/{game[id]}", "{game[id]}_{id}_{num:>02}.{extension}", "{filename}"),
+        ("nitter", "nitter/{user[name]}", "{tweet_id}_{num}.{extension}", "{tweet_id}_{num}"),
+        ("unsplash", "{category}/{user[username]}", "{id}.{extension}", "{id}"),
+        ("vsco", "{category}/{user}", "{id}.{extension}", "{id}"),
+        ("tenor", "{category}", "{id}{title:? //}.{extension}", "{id}"),
+        ("zerochan", "{category}/{search_tags}", "{id}.{extension}", "{id}"),
+        ("sizebooru", "{category}", "{id}.{extension}", "{id}"),
+        ("philomena", "{category}/{search_tags}", "{filename}.{extension}", "{id}"),
+        ("paheal", "{category}/{search_tags}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("rule34xyz", "{category}/{search_tags}", "{category}_{id}.{extension}", "{id}"),
+        ("wallhaven", "{category}", "{category}_{id}_{resolution}.{extension}", "{id}"),
+        ("ao3", "{category}/{author}", "{id} {title}.{extension}", "{id}.{extension}"),
+        ("postmill", "{category}/{instance}/{forum}", "{id}_{title[:220]}.{extension}", "{filename}"),
+        ("foolslide", "{category}/{manga}/{chapter_string}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{id}"),
+        ("mangafire", "{category}/{manga}/{volume:?v/ />02}{chapter:?c//>03}{chapter_minor:?//}{title:?: //}", "{manga}{volume:?_v//>02}{chapter:?_c//>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga_id}_{chapter_id}_{page}"),
+        ("webtoons", "{category}/{comic}", "{episode_no}-{num:>02}{type:?-//}.{extension}", "{title_no}_{episode_no}_{num}"),
+        ("poipiku", "{category}/{user_id} {user_name}", "{post_id}_{num}.{extension}", "{post_id}_{num}"),
+        ("itaku", "{category}/{owner_username}", "{id}{title:? //}.{extension}", "{id}"),
+        ("skeb", "{category}/{creator[screen_name]}", "{post_num}_{file_id}.{extension}", "{post_num}_{_file_id}_{content_category}"),
+        ("booth", "{category}/{shop[name]}/{id} {name}", "{num:>02} {filename}.{extension}", "{id}_{filename}"),
+        ("xfolio", "{category}/{creator_slug}/{work_id}", "{work_id}_{image_id}.{extension}", "{work_id}_{image_id}"),
+    ];
+    for (category, dir, file, archive) in expected {
+        assert_eq!(
+            formats_for(category),
+            ((*dir).to_string(), (*file).to_string(), (*archive).to_string()),
+            "default output formats for {category}"
+        );
+    }
+}
+
+#[test]
+fn golden_rendered_paths_for_adopted_modules() {
+    type Row = (&'static str, Vec<(&'static str, &'static str)>, &'static str, &'static str, &'static str);
+    let rows: Vec<Row> = vec![
+        ("twitter", vec![("category", "twitter"), ("user", r#"{"name":"alice"}"#), ("tweet_id", "123"), ("retweet_id", "0"), ("num", "1"), ("extension", "jpg")], "twitter/alice", "123_1.jpg", "123_0_1"),
+        ("instagram", vec![("category", "instagram"), ("username", "alice"), ("media_id", "456"), ("extension", "jpg")], "instagram/alice", "456.jpg", "456"),
+        ("instagram", vec![("category", "instagram"), ("username", "alice"), ("media_id", "456"), ("sidecar_media_id", "789"), ("extension", "jpg")], "instagram/alice", "789_456.jpg", "456"),
+        ("pixiv", vec![("category", "pixiv"), ("user", r#"{"id":"55","account":"artist"}"#), ("id", "100"), ("num", "0"), ("suffix", ""), ("extension", "jpg")], "pixiv/55 artist", "100_p0.jpg", "100.jpg"),
+        ("pixiv-novel", vec![("category", "pixiv-novel"), ("user", r#"{"id":"55","account":"artist"}"#), ("id", "9"), ("num", "0"), ("suffix", ""), ("extension", "txt")], "pixiv-novel/55 artist", "9_p0.txt", "9.txt"),
+        ("tumblr", vec![("category", "tumblr"), ("blog_name", "alice"), ("id", "9"), ("num", "1"), ("extension", "jpg")], "tumblr/alice", "tumblr_alice_9_01.jpg", "9_1"),
+        ("reddit", vec![("category", "reddit"), ("subreddit", "pics"), ("id", "abc"), ("num", "0"), ("title", "Hello"), ("link_title", "Hello"), ("filename", "abc"), ("extension", "jpg")], "reddit/pics", "abc Hello.jpg", "abc"),
+        ("tiktok", vec![("category", "tiktok"), ("user", "alice"), ("id", "123"), ("num", "0"), ("title", "Hi"), ("file_id", ""), ("extension", "mp4")], "tiktok/alice", "123 Hi.mp4", "123_0_"),
+        ("bluesky", vec![("category", "bluesky"), ("author", r#"{"handle":"alice.bsky.social"}"#), ("createdAt", "2026-12-17T00:00:00Z"), ("post_id", "p1"), ("num", "1"), ("filename", "cid"), ("extension", "jpg")], "bluesky/alice.bsky.social", "2026-12-17T00:00:00_p1_1.jpg", "cid"),
+        ("mastodon", vec![("category", "mastodon"), ("instance", "mastodon.social"), ("account", r#"{"username":"alice"}"#), ("id", "42"), ("media", r#"{"id":"m1"}"#), ("extension", "jpg")], "mastodon/mastodon.social/alice", "mastodon_42_m1.jpg", "m1"),
+        ("misskey", vec![("category", "misskey"), ("instance", "misskey.io"), ("user", r#"{"username":"alice"}"#), ("id", "n1"), ("file", r#"{"id":"f1"}"#), ("extension", "png")], "misskey/misskey.io/alice", "misskey_n1_f1.png", "n1_f1"),
+        ("patreon", vec![("category", "patreon"), ("creator", r#"{"full_name":"Alice"}"#), ("id", "42"), ("title", "Post"), ("num", "1"), ("extension", "jpg")], "patreon/Alice", "42_Post_01.jpg", "42_1"),
+        ("kemono", vec![("category", "kemono"), ("service", "patreon"), ("user", "42"), ("id", "7"), ("title", "Post"), ("filename", "art"), ("num", "1"), ("extension", "jpg")], "kemono/patreon/42", "7_Post_01_art.jpg", "patreon_42_7_1"),
+        ("facebook", vec![("category", "facebook"), ("username", "alice"), ("title", "Album"), ("set_id", ""), ("id", "55"), ("extension", "jpg")], "facebook/alice/Album", "55.jpg", "55.jpg"),
+        ("deviantart", vec![("category", "deviantart"), ("username", "Alice"), ("_username", "alice"), ("index", "123"), ("title", "Art"), ("extension", "jpg")], "deviantart/Alice", "deviantart_123_Art.jpg", "g_alice_123.jpg"),
+        ("flickr", vec![("category", "flickr"), ("user", r#"{"username":"alice"}"#), ("id", "42"), ("extension", "jpg")], "flickr/alice", "flickr_42.jpg", "42"),
+        ("artstation", vec![("category", "artstation"), ("userinfo", r#"{"username":"alice"}"#), ("id", "hash"), ("asset", r#"{"id":"55"}"#), ("title", "Art"), ("extension", "jpg")], "artstation/alice", "artstation_hash_55_Art.jpg", "55"),
+        ("civitai", vec![("category", "civitai"), ("user", r#"{"username":"alice"}"#), ("file", r#"{"id":"7","uuid":"u1"}"#), ("extension", "png")], "civitai/alice/images", "7.png", "u1"),
+        ("danbooru", vec![("category", "danbooru"), ("search_tags", "wolf"), ("id", "7"), ("filename", "bb"), ("extension", "jpg")], "danbooru/wolf", "danbooru_7_bb.jpg", "7"),
+        ("fanbox", vec![("category", "fanbox"), ("creatorId", "55"), ("id", "42"), ("num", "1"), ("extension", "jpg")], "fanbox/55", "42_1.jpg", "42_1"),
+        ("xenforo", vec![("category", "xenforo"), ("thread", r#"{"section":"forum","title":"Topic","id":"9"}"#), ("post", r#"{"id":"77"}"#), ("id", "5"), ("num", "1"), ("filename", "img"), ("type", "inline"), ("extension", "jpg")], "xenforo/forum/Topic (9)", "77_01_5_img.jpg", "77/i5_img"),
+        ("mangadex", vec![("category", "mangadex"), ("manga", "Manga"), ("volume", "0"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", ""), ("page", "1"), ("chapter_id", "cid"), ("extension", "jpg")], "mangadex/Manga/c012.5", "Manga_c012.5_001.jpg", "cid_1"),
+        ("steamgriddb", vec![("category", "steamgriddb"), ("subcategory", "grids"), ("game", r#"{"id":"400"}"#), ("id", "3001"), ("num", "1"), ("filename", "abc"), ("extension", "png")], "steamgriddb/grids/400", "400_3001_01.png", "abc"),
+        ("nitter", vec![("category", "nitter"), ("user", r#"{"name":"alice"}"#), ("tweet_id", "99"), ("num", "1"), ("extension", "jpg")], "nitter/alice", "99_1.jpg", "99_1"),
+        ("unsplash", vec![("category", "unsplash"), ("user", r#"{"username":"alice"}"#), ("id", "abc"), ("extension", "jpg")], "unsplash/alice", "abc.jpg", "abc"),
+        ("vsco", vec![("category", "vsco"), ("user", "alice"), ("id", "abc"), ("extension", "jpg")], "vsco/alice", "abc.jpg", "abc"),
+        ("tenor", vec![("category", "tenor"), ("id", "123"), ("title", "Cat"), ("extension", "gif")], "tenor", "123 Cat.gif", "123"),
+        ("zerochan", vec![("category", "zerochan"), ("search_tags", "wolf"), ("id", "55"), ("extension", "jpg")], "zerochan/wolf", "55.jpg", "55"),
+        ("sizebooru", vec![("category", "sizebooru"), ("id", "55"), ("extension", "jpg")], "sizebooru", "55.jpg", "55"),
+        ("philomena", vec![("category", "derpibooru"), ("search_tags", "safe"), ("id", "7"), ("filename", "derpibooru_7"), ("extension", "png")], "derpibooru/safe", "derpibooru_7.png", "7"),
+        ("paheal", vec![("category", "paheal"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "png")], "paheal/wolf", "paheal_7_abc.png", "7"),
+        ("rule34xyz", vec![("category", "rule34xyz"), ("search_tags", "wolf"), ("id", "7"), ("extension", "jpg")], "rule34xyz/wolf", "rule34xyz_7.jpg", "7"),
+        ("wallhaven", vec![("category", "wallhaven"), ("id", "7"), ("resolution", "1920x1080"), ("extension", "png")], "wallhaven", "wallhaven_7_1920x1080.png", "7"),
+        ("ao3", vec![("category", "ao3"), ("author", "Alice"), ("id", "123"), ("title", "Story"), ("extension", "html")], "ao3/Alice", "123 Story.html", "123.html"),
+        ("postmill", vec![("category", "postmill"), ("instance", "forum.example"), ("forum", "general"), ("id", "9"), ("title", "Hello"), ("filename", "img"), ("extension", "jpg")], "postmill/forum.example/general", "9_Hello.jpg", "img"),
+        ("foolslide", vec![("category", "foolslide"), ("manga", "M"), ("chapter_string", "c1"), ("chapter", "12"), ("chapter_minor", ""), ("page", "1"), ("id", "cid"), ("extension", "jpg")], "foolslide/M/c1", "M_c012_001.jpg", "cid"),
+        ("mangafire", vec![("category", "mangafire"), ("manga", "M"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("manga_id", "mid"), ("chapter_id", "cid"), ("extension", "jpg")], "mangafire/M/c05", "M_c05_001.jpg", "mid_cid_1"),
+        ("webtoons", vec![("category", "webtoons"), ("comic", "C"), ("episode_no", "5"), ("num", "1"), ("type", ""), ("title_no", "7"), ("extension", "jpg")], "webtoons/C", "5-01.jpg", "7_5_1"),
+        ("poipiku", vec![("category", "poipiku"), ("user_id", "42"), ("user_name", "Alice"), ("post_id", "99"), ("num", "1"), ("extension", "png")], "poipiku/42 Alice", "99_1.png", "99_1"),
+        ("itaku", vec![("category", "itaku"), ("owner_username", "alice"), ("id", "55"), ("title", "Art"), ("extension", "jpg")], "itaku/alice", "55 Art.jpg", "55"),
+        ("skeb", vec![("category", "skeb"), ("creator", r#"{"screen_name":"alice"}"#), ("post_num", "42"), ("file_id", "f1"), ("_file_id", "f2"), ("content_category", "preview"), ("extension", "png")], "skeb/alice", "42_f1.png", "42_f2_preview"),
+        ("booth", vec![("category", "booth"), ("shop", r#"{"name":"AliceShop"}"#), ("id", "123"), ("name", "Item"), ("num", "1"), ("filename", "img"), ("extension", "jpg")], "booth/AliceShop/123 Item", "01 img.jpg", "123_img"),
+        ("xfolio", vec![("category", "xfolio"), ("creator_slug", "alice"), ("work_id", "87495"), ("image_id", "555"), ("extension", "jpg")], "xfolio/alice/87495", "87495_555.jpg", "87495_555"),
+    ];
+    for (category, pairs, want_dir, want_file, want_archive) in rows {
+        let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);
+        let values = fields(&pairs);
+        assert_eq!(template::render(&dir_fmt, &values), want_dir, "directory golden {category}");
+        assert_eq!(template::render(&file_fmt, &values), want_file, "filename golden {category}");
+        assert_eq!(template::render(&archive_fmt, &values), want_archive, "archive golden {category}");
+    }
+}

@@ -149,6 +149,10 @@ impl Extractor for SizebooruExtractor {
     fn filename_format(&self) -> &'static str {
         "{id}.{extension}"
     }
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
 }
 
 #[cfg(test)]

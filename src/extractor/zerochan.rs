@@ -252,11 +252,11 @@ impl Extractor for ZerochanExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

@@ -1874,12 +1874,16 @@ impl Extractor for FacebookExtractor {
         extract_mode(ctx, &url, tx).await
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{username}/{title}{set_id:? (/)/}"
+    }
+
     fn filename_format(&self) -> &'static str {
         "{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}.{extension}"
     }
 }
 

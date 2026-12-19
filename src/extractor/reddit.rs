@@ -428,6 +428,12 @@ impl Extractor for RedditExtractor {
             Mode::User { user, sort } => {
                 let base = format!("{host_base}/user/{user}/{sort}.json");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
+                for item in &mut items {
+                    let user_json = serde_json::json!({"name": user}).to_string();
+                    item.fields.insert("user".into(), user_json);
+                    item.fields
+                        .insert("_directory_format".into(), "{category}/Users/{user[name]}".into());
+                }
             }
             Mode::SubredditSearch { subreddit, query } => {
                 let query_string = Serializer::new(String::new())
@@ -497,11 +503,11 @@ impl Extractor for RedditExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{num}.{extension}"
+        "{id}{num:? //>02} {title|link_title:[:220]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{num}"
+        "{filename}"
     }
 }
 

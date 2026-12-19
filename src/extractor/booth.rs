@@ -108,15 +108,30 @@ fn parse_item_json_and_html(id: &str, json: &Value, html: &str) -> Vec<MediaItem
     for (idx, media_url) in urls.into_iter().enumerate() {
         let num = idx + 1;
         let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+        let file_stem = media_url
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(&media_url)
+            .rsplit('/')
+            .next()
+            .and_then(|part| part.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .filter(|stem| !stem.is_empty())
+            .unwrap_or_else(|| format!("booth_{id}_{num:02}"));
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "booth".into());
         fields.insert("id".into(), id.to_string());
         fields.insert("title".into(), name.clone());
+        fields.insert("name".into(), name.clone());
         fields.insert("user".into(), shop.clone());
+        fields.insert(
+            "shop".into(),
+            serde_json::json!({"name": shop.clone()}).to_string(),
+        );
         fields.insert("date".into(), date.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), format!("booth_{id}_{num:02}"));
+        fields.insert("filename".into(), file_stem);
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url: media_url,
@@ -242,6 +257,19 @@ impl Extractor for BoothExtractor {
                 })
             }
         }
+    }
+
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{shop[name]}/{id} {name}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>02} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{filename}"
     }
 }
 

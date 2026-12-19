@@ -440,7 +440,7 @@ impl Extractor for FanboxExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 }
 

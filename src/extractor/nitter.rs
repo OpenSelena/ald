@@ -298,7 +298,11 @@ fn collect_tweet_items(
         fields.insert("tweet_id".into(), tweet.tweet_id.clone());
         fields.insert("id".into(), tweet.tweet_id.clone());
         if !user_val.is_empty() {
-            fields.insert("user".into(), user_val.to_string());
+            fields.insert(
+                "user".into(),
+                serde_json::json!({"name": user_val}).to_string(),
+            );
+            fields.insert("username".into(), user_val.to_string());
         }
         if !tweet.author_name.is_empty() {
             fields.insert("author".into(), tweet.author_name.clone());
@@ -354,7 +358,7 @@ impl Extractor for NitterExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "nitter/{user[name]}"
     }
 
     fn filename_format(&self) -> &'static str {

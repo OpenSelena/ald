@@ -433,7 +433,11 @@ impl Extractor for MangadexExtractor {
                         let mut fields = BTreeMap::new();
                         fields.insert("category".into(), "mangadex".into());
                         fields.insert("id".into(), cover_id.to_string());
-                        fields.insert("cover_id".into(), cover_id.to_string());
+                        let cover_stem = file_name
+                            .rsplit_once('.')
+                            .map(|(stem, _)| stem.to_string())
+                            .unwrap_or_else(|| file_name.to_string());
+                        fields.insert("cover_id".into(), cover_stem.clone());
                         fields.insert("manga".into(), title.clone());
                         fields.insert("manga_id".into(), uuid.clone());
                         fields.insert(
@@ -461,14 +465,22 @@ impl Extractor for MangadexExtractor {
                                 .to_string(),
                         );
                         fields.insert("num".into(), (offset + index + 1).to_string());
-                        let stem = file_name
-                            .rsplit_once('.')
-                            .map(|(stem, _)| stem.to_string())
-                            .unwrap_or_else(|| file_name.to_string());
-                        fields.insert("filename".into(), stem);
+                        fields.insert("filename".into(), cover_stem);
                         fields.insert(
                             "extension".into(),
                             extension_from_url(file_name).unwrap_or_else(|| "jpg".into()),
+                        );
+                        fields.insert(
+                            "_directory_format".into(),
+                            "{category}/{manga}/Covers".into(),
+                        );
+                        fields.insert(
+                            "_filename_format".into(),
+                            "{volume:>02}_{lang}.{extension}".into(),
+                        );
+                        fields.insert(
+                            "_archive_format".into(),
+                            "c_{cover_id}".into(),
                         );
                         items.push(MediaItem {
                             url: format!("https://uploads.mangadex.org/covers/{uuid}/{file_name}"),
@@ -489,15 +501,15 @@ impl Extractor for MangadexExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{chapter_id}_{page}"
     }
 }
 
@@ -595,8 +607,23 @@ async fn chapter_items(
         fields.insert("category".into(), "mangadex".into());
         fields.insert("id".into(), uuid.to_string());
         fields.insert("chapter_id".into(), uuid.to_string());
-        fields.insert("chapter".into(), chapter_no.clone());
-        fields.insert("volume".into(), volume.clone());
+        let (chapter_main, chapter_minor) = match chapter_no.split_once('.') {
+            Some((main, minor)) => (main.to_string(), format!(".{minor}")),
+            None => (chapter_no.clone(), String::new()),
+        };
+        let chapter_main = if chapter_main.is_empty() {
+            "0".to_string()
+        } else {
+            chapter_main
+        };
+        let volume_value = if volume.is_empty() {
+            "0".to_string()
+        } else {
+            volume.clone()
+        };
+        fields.insert("chapter".into(), chapter_main);
+        fields.insert("chapter_minor".into(), chapter_minor);
+        fields.insert("volume".into(), volume_value);
         fields.insert("title".into(), title.clone());
         fields.insert("manga".into(), manga_name.clone());
         fields.insert("manga_id".into(), manga_id.clone());

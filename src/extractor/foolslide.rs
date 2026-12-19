@@ -340,7 +340,7 @@ impl Extractor for FoolslideExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{manga}_c{chapter:>03}{chapter_minor}_{page:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

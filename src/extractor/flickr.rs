@@ -245,11 +245,32 @@ async fn photo_to_item(ctx: &Ctx<'_>, api_key: &str, photo: &Value, folder_hint:
     }
 
     let url = chosen_url?;
+    let owner_nsid = photo
+        .get("owner")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let description = photo
+        .pointer("/description/_content")
+        .or_else(|| photo.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let date = photo
+        .get("dateupload")
+        .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+        .unwrap_or_default();
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "flickr".into());
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
-    fields.insert("user".into(), owner);
+    fields.insert(
+        "user".into(),
+        serde_json::json!({"username": owner.clone(), "nsid": owner_nsid}).to_string(),
+    );
+    fields.insert("username".into(), owner);
+    fields.insert("date".into(), date);
+    fields.insert("description".into(), description);
     fields.insert("filename".into(), format!("flickr_{id}"));
     fields.insert(
         "extension".into(),
@@ -455,15 +476,15 @@ impl Extractor for FlickrExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user[username]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

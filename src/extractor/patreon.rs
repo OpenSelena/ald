@@ -280,7 +280,11 @@ fn extract_post_items(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "patreon".into());
         fields.insert("id".into(), post_id.clone());
-        fields.insert("creator".into(), creator.clone());
+        fields.insert(
+            "creator".into(),
+            serde_json::json!({"full_name": creator.clone()}).to_string(),
+        );
+        fields.insert("creator_name".into(), creator.clone());
         fields.insert("user".into(), creator.clone());
         fields.insert("title".into(), title.clone());
         fields.insert("num".into(), num.to_string());
@@ -459,7 +463,11 @@ async fn extract_patreon_impl(
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "patreon".into());
             fields.insert("id".into(), slug.clone());
-            fields.insert("creator".into(), creator.clone());
+            fields.insert(
+                "creator".into(),
+                serde_json::json!({"full_name": creator.clone()}).to_string(),
+            );
+            fields.insert("creator_name".into(), creator.clone());
             fields.insert("user".into(), creator);
             fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
             fields.insert("filename".into(), stem);
@@ -516,7 +524,7 @@ impl Extractor for PatreonExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{creator}"
+        "{category}/{creator[full_name]}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -524,7 +532,7 @@ impl Extractor for PatreonExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 }
 
@@ -583,7 +591,8 @@ mod tests {
         extract_post_items(&payload["data"][0], &inc, "", &mut items);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://c10.patreonusercontent.com/a/b/img.png");
-        assert_eq!(items[0].fields.get("creator").map(String::as_str), Some("Alice"));
+        assert_eq!(items[0].fields.get("creator_name").map(String::as_str), Some("Alice"));
+        assert!(items[0].fields.get("creator").is_some_and(|v| v.contains("Alice")));
         assert_eq!(items[1].url, "ytdl:https://stream.mux.com/abc.m3u8");
     }
 

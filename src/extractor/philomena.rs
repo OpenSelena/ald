@@ -317,6 +317,14 @@ impl Extractor for PhilomenaExtractor {
             queue: Vec::new(),
         })
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
 }
 
 #[cfg(test)]

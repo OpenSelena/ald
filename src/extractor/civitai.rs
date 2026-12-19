@@ -531,14 +531,34 @@ fn push_image_item(
         if is_video { "webm".into() } else { "png".into() }
     });
     let num = out.len() + 1;
+    let file_id = if id.is_empty() { uuid.clone() } else { id.clone() };
+    let file_uuid = uuid.clone();
+    let mut user_map = serde_json::Map::new();
+    user_map.insert("username".into(), Value::String(user.clone()));
+    if let Some(obj) = img.get("user").and_then(Value::as_object) {
+        for (key, value) in obj {
+            user_map.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+    }
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "civitai".into());
-    fields.insert("id".into(), if id.is_empty() { uuid.clone() } else { id.clone() });
+    fields.insert("id".into(), file_id.clone());
     fields.insert("uuid".into(), uuid);
-    fields.insert("user".into(), user.clone());
+    fields.insert("user".into(), Value::Object(user_map).to_string());
     fields.insert("username".into(), user);
     fields.insert("num".into(), num.to_string());
-    fields.insert("filename".into(), if id.is_empty() { format!("civitai_{num}") } else { id });
+    fields.insert(
+        "file".into(),
+        serde_json::json!({
+            "id": file_id.clone(),
+            "uuid": file_uuid,
+            "url": url,
+            "type": img.get("type").cloned().unwrap_or(Value::Null),
+            "name": img.get("name").cloned().unwrap_or(Value::Null),
+        })
+        .to_string(),
+    );
+    fields.insert("filename".into(), file_id);
     fields.insert("extension".into(), ext);
     if let Some(created) = img.get("createdAt") {
         let rendered = match created {
@@ -1089,15 +1109,15 @@ impl Extractor for CivitaiExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
+        "{category}/{user[username]}/images"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{file[id]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{uuid}"
+        "{file[uuid]}"
     }
 }
 

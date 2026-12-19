@@ -272,6 +272,13 @@ fn profile_asset_item(kind: &str, url: String, user_id: &str, user_name: &str) -
     fields.insert("id".into(), kind.to_string());
     fields.insert("user_id".into(), user_id.to_string());
     fields.insert("user_name".into(), user_name.to_string());
+    fields.insert("user_account".into(), user_name.to_string());
+    fields.insert(
+        "user".into(),
+        serde_json::json!({"id": user_id, "account": user_name, "name": user_name}).to_string(),
+    );
+    fields.insert("suffix".into(), String::new());
+    fields.insert("num".into(), "0".into());
     fields.insert("filename".into(), kind.to_string());
     fields.insert(
         "extension".into(),
@@ -344,16 +351,29 @@ fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
                     .unwrap_or("")
                     .to_string(),
             );
+            let user_id_value = value_to_id(art.get("userId"));
+            let user_name_value = art
+                .get("userName")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let user_account_value = art
+                .get("userAccount")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(&user_name_value)
+                .to_string();
+            fields.insert("user_id".into(), user_id_value.clone());
+            fields.insert("user_name".into(), user_name_value.clone());
+            fields.insert("user_account".into(), user_account_value.clone());
             fields.insert(
-                "user_id".into(),
-                value_to_id(art.get("userId")),
-            );
-            fields.insert(
-                "user_name".into(),
-                art.get("userName")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
+                "user".into(),
+                serde_json::json!({
+                    "id": user_id_value,
+                    "account": user_account_value,
+                    "name": user_name_value,
+                })
+                .to_string(),
             );
             let created = art
                 .get("createDate")
@@ -365,6 +385,14 @@ fn artwork_items(data: &Value, fallback_id: &str) -> Vec<MediaItem> {
             fields.insert("tags".into(), tags.join(" "));
             fields.insert("page".into(), page.to_string());
             fields.insert("num".into(), page.to_string());
+            fields.insert(
+                "suffix".into(),
+                if page_count > 1 {
+                    format!("_p{page:02}")
+                } else {
+                    String::new()
+                },
+            );
             fields.insert(
                 "width".into(),
                 value_to_id(art.get("width")),
@@ -472,6 +500,13 @@ fn app_illust_items(illust: &Value) -> Vec<MediaItem> {
     let width = value_to_id(illust.get("width"));
     let height = value_to_id(illust.get("height"));
 
+    let page_count = urls.len();
+    let user_json = serde_json::json!({
+        "id": user_id.clone(),
+        "account": user_name.clone(),
+        "name": user_name.clone(),
+    })
+    .to_string();
     let mut items = Vec::new();
     for (page, url) in urls.into_iter().enumerate() {
         let mut fields = BTreeMap::new();
@@ -481,11 +516,17 @@ fn app_illust_items(illust: &Value) -> Vec<MediaItem> {
         fields.insert("title".into(), title.clone());
         fields.insert("user_id".into(), user_id.clone());
         fields.insert("user_name".into(), user_name.clone());
+        fields.insert("user_account".into(), user_name.clone());
+        fields.insert("user".into(), user_json.clone());
         fields.insert("created_at".into(), created.clone());
         fields.insert("date".into(), created.clone());
         fields.insert("tags".into(), tags.join(" "));
         fields.insert("page".into(), page.to_string());
         fields.insert("num".into(), page.to_string());
+        fields.insert(
+            "suffix".into(),
+            if page_count > 1 { format!("_p{page:02}") } else { String::new() },
+        );
         fields.insert("width".into(), width.clone());
         fields.insert("height".into(), height.clone());
         let stem = url
@@ -1294,15 +1335,15 @@ impl Extractor for PixivExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_id} {user_name}"
+        "{category}/{user[id]} {user[account]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_p{page}.{extension}"
+        "{id}_p{num}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{page}"
+        "{id}{suffix}.{extension}"
     }
 }
 
@@ -1357,7 +1398,24 @@ async fn fetch_sketch_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaIt
                 fields.insert("id".into(), if photo_id.is_empty() { post_id.clone() } else { photo_id });
                 fields.insert("user_id".into(), user_id.clone());
                 fields.insert("user_name".into(), user_acc.clone());
+                fields.insert("user_account".into(), user_acc.clone());
+                fields.insert(
+                    "user".into(),
+                    serde_json::json!({"id": user_id.clone(), "unique_name": user_acc.clone(), "account": user_acc.clone()}).to_string(),
+                );
                 fields.insert("date".into(), created.clone());
+                fields.insert(
+                    "_directory_format".into(),
+                    "{category}/sketch/{user[unique_name]}".into(),
+                );
+                fields.insert(
+                    "_filename_format".into(),
+                    "{post_id} {id}.{extension}".into(),
+                );
+                fields.insert(
+                    "_archive_format".into(),
+                    "S{user[id]}_{id}".into(),
+                );
                 fields.insert("width".into(), width);
                 fields.insert("height".into(), height);
                 fields.insert("num".into(), (idx + 1).to_string());
@@ -1482,12 +1540,21 @@ fn novel_media_item(novel: &Value, content: &str) -> MediaItem {
     fields.insert("category".into(), "pixiv-novel".into());
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
+    let user = serde_json::json!({
+        "id": user_id.clone(),
+        "account": user_name.clone(),
+        "name": user_name.clone(),
+    })
+    .to_string();
     fields.insert("user_id".into(), user_id);
-    fields.insert("user_name".into(), user_name);
+    fields.insert("user_name".into(), user_name.clone());
+    fields.insert("user_account".into(), user_name);
+    fields.insert("user".into(), user);
     fields.insert("date".into(), created.clone());
     fields.insert("created_at".into(), created);
     fields.insert("tags".into(), tags);
     fields.insert("num".into(), "0".into());
+    fields.insert("suffix".into(), String::new());
     fields.insert("filename".into(), id.clone());
     fields.insert("extension".into(), "txt".into());
     MediaItem {
@@ -1672,15 +1739,15 @@ impl Extractor for PixivNovelExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_id} {user_name}"
+        "{category}/{user[id]} {user[account]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id} {title}.{extension}"
+        "{id}_p{num}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}{suffix}.{extension}"
     }
 }
 

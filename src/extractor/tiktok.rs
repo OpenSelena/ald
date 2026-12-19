@@ -312,7 +312,8 @@ fn parse_item_list_with_options(
             .unwrap_or("")
             .to_string();
         let is_image_post = item.get("imagePost").is_some();
-        let mut urls: Vec<(String, &'static str)> = Vec::new();
+        let music_id = json_id_string(item.pointer("/music/id"));
+        let mut urls: Vec<(String, &'static str, String, Option<&Value>)> = Vec::new();
         if is_image_post {
             if options.photos {
                 if let Some(images) = item.pointer("/imagePost/images").and_then(Value::as_array) {
@@ -322,7 +323,7 @@ fn parse_item_list_with_options(
                             .and_then(Value::as_str)
                             .filter(|s| !s.is_empty())
                         {
-                            urls.push((url.to_string(), "image"));
+                            urls.push((url.to_string(), "image", String::new(), Some(image)));
                         }
                     }
                 }
@@ -333,7 +334,7 @@ fn parse_item_list_with_options(
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
                 {
-                    urls.push((audio_url.to_string(), "audio"));
+                    urls.push((audio_url.to_string(), "audio", music_id.clone(), None));
                 }
             }
         } else if !is_image_post {
@@ -341,18 +342,20 @@ fn parse_item_list_with_options(
                 urls.push((
                     format!("ytdl:https://www.tiktok.com/@{author}/video/{id}"),
                     "video",
+                    String::new(),
+                    None,
                 ));
             } else if options.videos != "false" && !options.videos.is_empty() {
                 if let Some(video) = item.get("video") {
                     for url in best_video_urls(video) {
-                        urls.push((url, "video"));
+                        urls.push((url, "video", String::new(), None));
                     }
                 }
                 if options.covers != "false" && !options.covers.is_empty() {
                     if let Some(video) = item.get("video") {
                         for cover_key in ["thumbnail", "cover", "originCover", "dynamicCover"] {
                             if let Some(cover) = video.get(cover_key).and_then(Value::as_str) {
-                                urls.push((cover.to_string(), "cover"));
+                                urls.push((cover.to_string(), "cover", cover_key.to_string(), None));
                                 if options.covers != "all" {
                                     break;
                                 }
@@ -370,7 +373,15 @@ fn parse_item_list_with_options(
                                 continue;
                             }
                             if let Some(url) = subtitle.get("Url").and_then(Value::as_str) {
-                                urls.push((url.to_string(), "subtitle"));
+                                let file_id = format!(
+                                    "{}_{}_{}_{}_{}",
+                                    subtitle.get("LanguageID").and_then(Value::as_str).unwrap_or(""),
+                                    subtitle.get("LanguageCodeName").and_then(Value::as_str).unwrap_or(""),
+                                    subtitle.get("Source").and_then(Value::as_str).unwrap_or(""),
+                                    subtitle.get("Version").and_then(Value::as_str).unwrap_or(""),
+                                    subtitle.get("Format").and_then(Value::as_str).unwrap_or(""),
+                                );
+                                urls.push((url.to_string(), "subtitle", file_id, Some(subtitle)));
                             }
                         }
                     }
@@ -383,46 +394,108 @@ fn parse_item_list_with_options(
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
             {
-                urls.push((audio_url.to_string(), "audio"));
+                urls.push((audio_url.to_string(), "audio", music_id.clone(), None));
             }
         }
-        for (index, (media_url, media_type)) in urls.iter().enumerate() {
+        let mut image_index = 0usize;
+        for (media_url, media_type, file_id_hint, extra) in urls.iter() {
             let clean_url = media_url.strip_prefix("ytdl:").unwrap_or(media_url);
-            let stem = clean_url
+            let url_stem = clean_url
                 .split('?')
                 .next()
                 .unwrap_or(clean_url)
                 .rsplit('/')
                 .next()
                 .and_then(|name| name.rsplit_once('.'))
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| id.clone());
+                .map(|(stem, _)| stem.to_string());
+            let stem = url_stem.clone().unwrap_or_else(|| id.clone());
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "tiktok".into());
             fields.insert("id".into(), id.clone());
             fields.insert("user".into(), author.clone());
             fields.insert("username".into(), author.clone());
             fields.insert("date".into(), created.clone());
-            if !title.is_empty() {
-                fields.insert("title".into(), title.clone());
-            }
-            fields.insert("type".into(), media_type.to_string());
-            fields.insert("num".into(), (index + 1).to_string());
-            fields.insert("filename".into(), stem);
+            let fallback_title = match *media_type {
+                "image" => format!("TikTok photo #{id}"),
+                "audio" => format!("TikTok audio #{id}"),
+                "cover" => format!("TikTok video cover #{id}"),
+                "subtitle" => format!("TikTok video subtitle #{id}"),
+                _ => format!("TikTok video #{id}"),
+            };
             fields.insert(
-                "extension".into(),
+                "title".into(),
+                if title.is_empty() {
+                    fallback_title
+                } else {
+                    title.clone()
+                },
+            );
+            fields.insert("type".into(), media_type.to_string());
+            let num = if *media_type == "image" && is_image_post {
+                image_index += 1;
+                image_index
+            } else {
+                0
+            };
+            fields.insert("num".into(), num.to_string());
+            let file_id = if *media_type == "image" {
+                stem.split('~').next().unwrap_or("").to_string()
+            } else {
+                file_id_hint.clone()
+            };
+            fields.insert("file_id".into(), file_id);
+            fields.insert("filename".into(), stem);
+            let extension = if *media_type == "cover" {
+                "jpg".to_string()
+            } else if let Some(subtitle) = extra {
+                let fmt = subtitle
+                    .get("Format")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                match fmt.as_str() {
+                    "webvtt" => "vtt".to_string(),
+                    "creator_caption" => "json".to_string(),
+                    "" => extension_from_url(clean_url).unwrap_or_else(|| "vtt".into()),
+                    other => other.to_string(),
+                }
+            } else {
                 extension_from_url(clean_url).unwrap_or_else(|| {
-                    if media_type == &"audio" {
+                    if *media_type == "audio" {
                         "mp3".into()
-                    } else if media_type == &"subtitle" {
+                    } else if *media_type == "subtitle" {
                         "vtt".into()
-                    } else if media_type == &"cover" {
-                        "jpg".into()
                     } else {
                         "mp4".into()
                     }
-                }),
-            );
+                })
+            };
+            fields.insert("extension".into(), extension);
+            if let Some(subtitle) = extra {
+                if let Some(v) = subtitle.get("LanguageID") {
+                    fields.insert("subtitle_lang_id".into(), json_id_string(Some(v)));
+                }
+                if let Some(v) = subtitle.get("LanguageCodeName").and_then(Value::as_str) {
+                    fields.insert("subtitle_lang_codename".into(), v.to_string());
+                }
+                if let Some(v) = subtitle.get("Format").and_then(Value::as_str) {
+                    fields.insert("subtitle_format".into(), v.to_string());
+                }
+                if let Some(v) = subtitle.get("Version") {
+                    fields.insert("subtitle_version".into(), json_id_string(Some(v)));
+                }
+                if let Some(v) = subtitle.get("Source").and_then(Value::as_str) {
+                    fields.insert("subtitle_source".into(), v.to_string());
+                }
+            }
+            if let Some(meta) = extra {
+                if let Some(w) = meta.get("imageWidth").and_then(Value::as_u64) {
+                    fields.insert("width".into(), w.to_string());
+                }
+                if let Some(h) = meta.get("imageHeight").and_then(Value::as_u64) {
+                    fields.insert("height".into(), h.to_string());
+                }
+            }
             items.push(MediaItem {
                 url: media_url.clone(),
                 fields,
@@ -597,6 +670,10 @@ fn parse_avatar_from_html(html: &str, fallback_user: &str) -> Option<MediaItem> 
         if uid.is_empty() { stem.clone() } else { uid },
     );
     fields.insert("num".into(), "0".into());
+    fields.insert(
+        "file_id".into(),
+        stem.split('~').next().unwrap_or("").to_string(),
+    );
     fields.insert("filename".into(), stem);
     fields.insert(
         "extension".into(),
@@ -1265,7 +1342,12 @@ impl Extractor for TiktokExtractor {
             );
             fields.insert("user".into(), user.clone());
             fields.insert("username".into(), user.clone());
-            fields.insert("num".into(), (index + 1).to_string());
+            fields.insert("title".into(), format!("TikTok video #{}", if id.is_empty() { stem.as_str() } else { id.as_str() }));
+            fields.insert("num".into(), "0".into());
+            fields.insert(
+                "file_id".into(),
+                stem.split('~').next().unwrap_or("").to_string(),
+            );
             fields.insert("filename".into(), stem);
             fields.insert(
                 "extension".into(),
@@ -1301,11 +1383,11 @@ impl Extractor for TiktokExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{num}.{extension}"
+        "{id}{num:?_//>02} {title[b:150]}{file_id:? [/]/}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{num}"
+        "{id}_{num}_{file_id}"
     }
 }
 

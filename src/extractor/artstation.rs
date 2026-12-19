@@ -227,6 +227,19 @@ fn extract_project_assets(project: &Value, user_hint: &str) -> Vec<MediaItem> {
         fields.insert("id".into(), hash_id.clone());
         fields.insert("asset_id".into(), asset_id.clone());
         fields.insert("title".into(), title.clone());
+        fields.insert(
+            "userinfo".into(),
+            serde_json::json!({"username": username.clone(), "id": project.pointer("/user/id").cloned().unwrap_or(Value::Null)}).to_string(),
+        );
+        fields.insert(
+            "asset".into(),
+            serde_json::json!({
+                "id": asset_id.clone(),
+                "has_image": has_image,
+                "image_url": raw_url,
+            })
+            .to_string(),
+        );
         fields.insert("user".into(), username.clone());
         fields.insert("username".into(), username.clone());
         fields.insert("num".into(), num.to_string());
@@ -619,15 +632,15 @@ impl Extractor for ArtstationExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
+        "{category}/{userinfo[username]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}_{asset[id]}_{title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{asset_id}"
+        "{asset[id]}"
     }
 }
 

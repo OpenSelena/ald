@@ -330,7 +330,7 @@ impl Extractor for WebtoonsExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{episode_no}-{num:>02}.{extension}"
+        "{episode_no}-{num:>02}{type:?-//}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

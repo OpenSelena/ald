@@ -89,11 +89,26 @@ fn status_items(status: &Value, inst: &Instance) -> Vec<MediaItem> {
     if id.is_empty() {
         return Vec::new();
     }
-    let username = status
+    let acct = status
         .pointer("/account/acct")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let username = status
+        .pointer("/account/username")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| acct.split('@').next().unwrap_or("").to_string());
+    let account_id = status
+        .pointer("/account/id")
+        .and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        })
+        .unwrap_or_default();
+    let instance = inst.root.trim_start_matches("https://").to_string();
     let created = status
         .get("created_at")
         .and_then(Value::as_str)
@@ -123,11 +138,38 @@ fn status_items(status: &Value, inst: &Instance) -> Vec<MediaItem> {
             .map(|(stem, _)| stem.to_string())
             .unwrap_or_else(|| id.clone());
         let mut fields = BTreeMap::new();
+        let media_id = media
+            .get("id")
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .or_else(|| v.as_u64().map(|n| n.to_string()))
+            })
+            .unwrap_or_else(|| (index + 1).to_string());
         fields.insert("category".into(), inst.category.to_string());
         fields.insert("id".into(), id.clone());
         fields.insert("status_id".into(), id.clone());
+        fields.insert("instance".into(), instance.clone());
         fields.insert("username".into(), username.clone());
+        fields.insert(
+            "account".into(),
+            serde_json::json!({
+                "id": account_id,
+                "username": username.clone(),
+                "acct": acct,
+            })
+            .to_string(),
+        );
         fields.insert("user".into(), username.clone());
+        fields.insert(
+            "media".into(),
+            serde_json::json!({
+                "id": media_id,
+                "type": media.get("type").cloned().unwrap_or(Value::Null),
+                "url": url,
+            })
+            .to_string(),
+        );
         fields.insert("created_at".into(), created.clone());
         fields.insert("date".into(), created.clone());
         fields.insert("num".into(), (index + 1).to_string());
@@ -380,15 +422,15 @@ impl Extractor for MastodonExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "mastodon/{instance}/{account[username]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{created_at}_{id}_{num}.{extension}"
+        "{category}_{id}_{media[id]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{num}"
+        "{media[id]}"
     }
 }
 

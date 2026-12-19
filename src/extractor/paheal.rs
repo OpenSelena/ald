@@ -238,6 +238,18 @@ impl Extractor for PahealExtractor {
             queue: Vec::new(),
         })
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
 }
 
 #[cfg(test)]

@@ -761,6 +761,18 @@ impl Extractor for VscoExtractor {
             }
         }
     }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
 }
 #[cfg(test)]
 mod tests {

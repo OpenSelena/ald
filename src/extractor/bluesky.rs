@@ -387,8 +387,16 @@ impl BlueskyExtractor {
             fields.insert("post_id".into(), post_id.clone());
             fields.insert("author_handle".into(), author_handle.clone());
             fields.insert("author_did".into(), author_did.clone());
-            fields.insert("author".into(), author_handle.clone());
+            fields.insert(
+                "author".into(),
+                serde_json::json!({
+                    "handle": author_handle.clone(),
+                    "did": author_did.clone(),
+                })
+                .to_string(),
+            );
             fields.insert("created".into(), created.clone());
+            fields.insert("createdAt".into(), created_full.to_string());
             fields.insert("created_at".into(), created_full.to_string());
             fields.insert("num".into(), num.to_string());
             fields.insert("filename".into(), filename);
@@ -655,15 +663,28 @@ impl Extractor for BlueskyExtractor {
                 if let Some(img_url) = prof_json.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
                     let stem = img_url.rsplit('/').next().unwrap_or(key).split('@').next().unwrap_or(key).to_string();
                     let ext = img_url.rsplit('@').next().filter(|e| !e.contains('/')).unwrap_or("jpg").to_string();
+                    let did = prof_json.get("did").and_then(Value::as_str).unwrap_or("");
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "bluesky".into());
                     fields.insert("author_handle".into(), handle.clone());
-                    fields.insert("author".into(), handle);
+                    fields.insert(
+                        "author".into(),
+                        serde_json::json!({"handle": handle.clone(), "did": did}).to_string(),
+                    );
                     fields.insert("id".into(), stem.clone());
                     fields.insert("post_id".into(), stem.clone());
+                    fields.insert("createdAt".into(), String::new());
                     fields.insert("num".into(), "1".into());
-                    fields.insert("filename".into(), format!("{key}_{stem}"));
-                    fields.insert("extension".into(), ext);
+                    fields.insert("filename".into(), stem.clone());
+                    fields.insert("extension".into(), ext.clone());
+                    fields.insert(
+                        "_filename_format".into(),
+                        if is_avatar {
+                            "avatar_{post_id}.{extension}".into()
+                        } else {
+                            "background_{post_id}.{extension}".into()
+                        },
+                    );
                     items.push(MediaItem {
                         url: img_url.to_string(),
                         fields,
@@ -769,15 +790,15 @@ impl Extractor for BlueskyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{author_handle}"
+        "{category}/{author[handle]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{created}_{post_id}_{num}.{extension}"
+        "{createdAt[:19]}_{post_id}_{num}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{post_id}_{num}"
+        "{filename}"
     }
 }
 

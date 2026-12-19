@@ -102,7 +102,9 @@ fn bool_opt(ctx: &Ctx<'_>, key: &str, default: bool) -> bool {
 fn asset_to_items(
     asset: &Value,
     asset_type: &str,
+    subcategory: &str,
     game_name: Option<&str>,
+    game_id: Option<&str>,
     include_fake_png: bool,
 ) -> Vec<MediaItem> {
     let Some(media_url) = asset
@@ -118,15 +120,29 @@ fn asset_to_items(
         .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
         .unwrap_or_default();
 
+    let game_id = game_id
+        .map(str::to_string)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            asset
+                .pointer("/game/id")
+                .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+        })
+        .unwrap_or_default();
+    let game_name_value = game_name.unwrap_or("").to_string();
     let mut base_fields = BTreeMap::new();
     base_fields.insert("category".into(), "steamgriddb".into());
+    base_fields.insert("subcategory".into(), subcategory.to_string());
     base_fields.insert("asset_type".into(), asset_type.to_string());
     if !id.is_empty() {
         base_fields.insert("id".into(), id.clone());
     }
-    if let Some(name) = game_name.filter(|s| !s.is_empty()) {
-        base_fields.insert("game".into(), name.to_string());
-    }
+    base_fields.insert("game_id".into(), game_id.clone());
+    base_fields.insert("game_name".into(), game_name_value.clone());
+    base_fields.insert(
+        "game".into(),
+        serde_json::json!({"id": game_id, "name": game_name_value}).to_string(),
+    );
     if let Some(author) = asset
         .pointer("/author/name")
         .and_then(Value::as_str)
@@ -144,15 +160,26 @@ fn asset_to_items(
         Some(format!("{ROOT}/{asset_type}/{id}"))
     };
 
+    let media_stem = media_url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(media_url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| format!("steamgriddb_{asset_type}_{id}"));
+    let fake_png = include_fake_png
+        .then(|| asset.get("fake_png").and_then(Value::as_str))
+        .flatten()
+        .filter(|s| !s.is_empty() && *s != media_url);
     let mut out = Vec::new();
     let mut fields = base_fields.clone();
+    fields.insert("filename".into(), media_stem);
+    fields.insert("num".into(), "1".into());
     fields.insert(
-        "filename".into(),
-        if id.is_empty() {
-            format!("steamgriddb_{asset_type}")
-        } else {
-            format!("steamgriddb_{asset_type}_{id}")
-        },
+        "count".into(),
+        if fake_png.is_some() { "2" } else { "1" }.into(),
     );
     if let Some(ext) = extension_from_url(media_url) {
         fields.insert("extension".into(), ext);
@@ -163,14 +190,20 @@ fn asset_to_items(
         referer: referer.clone(),
     });
 
-    if include_fake_png {
-        if let Some(fake_png) = asset
-            .get("fake_png")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty() && *s != media_url)
-        {
+    if let Some(fake_png) = fake_png {
+            let fake_stem = fake_png
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(fake_png)
+                .rsplit('/')
+                .next()
+                .and_then(|name| name.rsplit_once('.'))
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| format!("steamgriddb_{asset_type}_{id}_fake"));
             let mut fake_fields = base_fields;
-            fake_fields.insert("filename".into(), format!("steamgriddb_{asset_type}_{id}_fake"));
+            fake_fields.insert("filename".into(), fake_stem);
+            fake_fields.insert("num".into(), "2".into());
+            fake_fields.insert("count".into(), "2".into());
             fake_fields.insert(
                 "extension".into(),
                 extension_from_url(fake_png).unwrap_or_else(|| "png".to_string()),
@@ -180,7 +213,6 @@ fn asset_to_items(
                 fields: fake_fields,
                 referer,
             });
-        }
     }
 
     out
@@ -230,8 +262,19 @@ impl Extractor for SteamgriddbExtractor {
                     .pointer("/game/name")
                     .and_then(Value::as_str)
                     .or_else(|| data.pointer("/asset/game/name").and_then(Value::as_str));
+                let game_id = data
+                    .pointer("/game/id")
+                    .or_else(|| data.pointer("/asset/game/id"))
+                    .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)));
                 let asset = data.get("asset").unwrap_or(data);
-                items.extend(asset_to_items(asset, &asset_type, game_name, include_fake_png));
+                items.extend(asset_to_items(
+                    asset,
+                    &asset_type,
+                    "asset",
+                    game_name,
+                    game_id.as_deref(),
+                    include_fake_png,
+                ));
             }
             Mode::Search {
                 scope,
@@ -303,8 +346,29 @@ impl Extractor for SteamgriddbExtractor {
                         break;
                     };
                     let game_name = resp.pointer("/data/game/name").and_then(Value::as_str);
+                    let game_id_default = if scope == "game" { Some(id.as_str()) } else { None };
+                    let subcategory = match asset_type.as_str() {
+                        "hero" => "heroes".to_string(),
+                        "grid" => "grids".to_string(),
+                        "logo" => "logos".to_string(),
+                        "icon" => "icons".to_string(),
+                        other => format!("{other}s"),
+                    };
                     for asset in arr {
-                        items.extend(asset_to_items(asset, &asset_type, game_name, include_fake_png));
+                        let game_id = asset
+                            .pointer("/game/id")
+                            .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)));
+                        items.extend(asset_to_items(
+                            asset,
+                            &asset_type,
+                            &subcategory,
+                            asset
+                                .pointer("/game/name")
+                                .and_then(Value::as_str)
+                                .or(game_name),
+                            game_id.as_deref().or(game_id_default),
+                            include_fake_png,
+                        ));
                     }
                     if arr.len() < 48 || page.is_some() {
                         break;
@@ -317,6 +381,18 @@ impl Extractor for SteamgriddbExtractor {
             items,
             queue: Vec::new(),
         })
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{subcategory}/{game[id]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{game[id]}_{id}_{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{filename}"
     }
 }
 
@@ -350,10 +426,11 @@ mod tests {
             "style": "alternate",
             "author": { "name": "alice" }
         });
-        let items = asset_to_items(&asset, "grid", Some("Half-Life 2"), true);
+        let items = asset_to_items(&asset, "grid", "asset", Some("Half-Life 2"), Some("123"), true);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://cdn2.steamgriddb.com/grid/abc.png");
-        assert_eq!(items[0].fields.get("game").map(String::as_str), Some("Half-Life 2"));
+        assert_eq!(items[0].fields.get("game_name").map(String::as_str), Some("Half-Life 2"));
+        assert!(items[0].fields.get("game").is_some_and(|v| v.contains("Half-Life 2")));
         assert_eq!(items[1].fields.get("extension").map(String::as_str), Some("png"));
     }
 }

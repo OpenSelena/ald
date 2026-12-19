@@ -230,6 +230,13 @@ impl Extractor for TenorExtractor {
             queue: Vec::new(),
         })
     }
+    fn filename_format(&self) -> &'static str {
+        "{id}{title:? //}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
 }
 
 #[cfg(test)]

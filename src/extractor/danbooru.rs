@@ -154,7 +154,15 @@ fn parse_post(
     let extension = extension_from_url(file_url)
         .or_else(|| post.get("extension").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_else(|| "bin".into());
-    let filename = if md5.is_empty() { id.clone() } else { md5.clone() };
+    let filename = file_url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(file_url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| if md5.is_empty() { id.clone() } else { md5.clone() });
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), category.to_string());
@@ -265,6 +273,7 @@ impl Extractor for DanbooruExtractor {
         let (category, root) =
             resolve_instance(&url).ok_or_else(|| anyhow::anyhow!("unsupported danbooru host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported danbooru URL"))?;
+        let mode_key = mode.clone();
         let mut items = Vec::new();
         let mut queue = Vec::new();
         let headers = [
@@ -496,6 +505,7 @@ impl Extractor for DanbooruExtractor {
             }
         }
 
+        apply_danbooru_mode_formats(&mode_key, &mut items);
         Ok(Extraction { items, queue })
     }
 
@@ -504,7 +514,11 @@ impl Extractor for DanbooruExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
+        "{category}_{id}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 
@@ -604,6 +618,92 @@ async fn collect_tag_posts(
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Ok(())
+}
+
+fn apply_danbooru_mode_formats(mode: &Mode, items: &mut [MediaItem]) {
+    for item in items.iter_mut() {
+        match mode {
+            Mode::TagSearch { .. } | Mode::Random(_) => {
+                item.fields.insert(
+                    "_directory_format".into(),
+                    "{category}/{search_tags}".into(),
+                );
+                item.fields.insert(
+                    "_archive_format".into(),
+                    "t_{search_tags}_{id}".into(),
+                );
+            }
+            Mode::Post(_) => {
+                item.fields.insert("_directory_format".into(), "{category}".into());
+                item.fields.insert("_archive_format".into(), "{id}".into());
+            }
+            Mode::Pool(pool_id) => {
+                let name = item.fields.get("pool_name").cloned().unwrap_or_default();
+                item.fields.insert(
+                    "pool".into(),
+                    serde_json::json!({"id": pool_id, "name": name}).to_string(),
+                );
+                item.fields.insert(
+                    "_directory_format".into(),
+                    "{category}/pool/{pool[id]} {pool[name]}".into(),
+                );
+                item.fields.insert(
+                    "_filename_format".into(),
+                    "{num:>04}_{id}_{filename}.{extension}".into(),
+                );
+                item.fields.insert("_archive_format".into(), "p_{pool[id]}_{id}".into());
+            }
+            Mode::Favgroup(fav_id) => {
+                let name = item.fields.get("favgroup_name").cloned().unwrap_or_default();
+                item.fields.insert(
+                    "favgroup".into(),
+                    serde_json::json!({"id": fav_id, "name": name}).to_string(),
+                );
+                item.fields.insert(
+                    "_directory_format".into(),
+                    "{category}/Favorite Groups/{favgroup[id]} {favgroup[name]}".into(),
+                );
+                item.fields.insert(
+                    "_filename_format".into(),
+                    "{num:>04}_{id}_{filename}.{extension}".into(),
+                );
+                item.fields.insert(
+                    "_archive_format".into(),
+                    "fg_{favgroup[id]}_{id}".into(),
+                );
+            }
+            Mode::MediaAsset(_) => {
+                item.fields.insert(
+                    "_filename_format".into(),
+                    "{category}_ma{id}_{filename}.{extension}".into(),
+                );
+                item.fields.insert("_archive_format".into(), "m{id}".into());
+            }
+            Mode::Popular { params } => {
+                let scale = params
+                    .iter()
+                    .find(|(k, _)| k == "scale")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| "day".into());
+                let date = params
+                    .iter()
+                    .find(|(k, _)| k == "date")
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default();
+                item.fields.insert("scale".into(), scale.clone());
+                item.fields.insert("date".into(), date.clone());
+                item.fields.insert(
+                    "_directory_format".into(),
+                    "{category}/popular/{scale}/{date}".into(),
+                );
+                item.fields.insert(
+                    "_archive_format".into(),
+                    "P_{scale[0]}_{date}_{id}".into(),
+                );
+            }
+            Mode::Artist(_) | Mode::ArtistSearch { .. } => {}
+        }
+    }
 }
 
 #[cfg(test)]

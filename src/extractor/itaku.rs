@@ -157,6 +157,7 @@ fn image_json_to_item(image: &Value, allow_videos: bool) -> Option<MediaItem> {
     fields.insert("category".into(), "itaku".into());
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
+    fields.insert("owner_username".into(), user.clone());
     fields.insert("user".into(), user);
     fields.insert("tags".into(), tags);
     fields.insert("date".into(), date);
@@ -211,6 +212,7 @@ fn post_json_to_items(post: &Value) -> Vec<MediaItem> {
         fields.insert("id".into(), format!("{post_id}_{fid}"));
         fields.insert("post_id".into(), post_id.clone());
         fields.insert("title".into(), post_title.clone());
+        fields.insert("owner_username".into(), user.clone());
         fields.insert("user".into(), user.clone());
         fields.insert("num".into(), (idx + 1).to_string());
         fields.insert("count".into(), count.to_string());
@@ -472,6 +474,19 @@ impl Extractor for ItakuExtractor {
                 })
             }
         }
+    }
+
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{owner_username}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}{title:? //}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

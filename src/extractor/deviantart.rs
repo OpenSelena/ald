@@ -922,22 +922,8 @@ fn collect_status_items(
     }
 }
 
-#[async_trait]
-impl Extractor for DeviantartExtractor {
-    fn name(&self) -> &'static str {
-        "DeviantArt (galleries via RSS/OAuth, single deviations)"
-    }
-
-    fn category(&self) -> &'static str {
-        "deviantart"
-    }
-
-    fn matches(&self, url: &Url) -> bool {
-        parse_mode(url).is_some()
-    }
-
-    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported deviantart URL"))?;
+async fn extract_deviantart_mode(ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported deviantart URL"))?;
         match mode {
             Mode::Gallery { user } => {
                 if let Some(bearer) = api_bearer_header(ctx, false).await? {
@@ -1544,18 +1530,141 @@ impl Extractor for DeviantartExtractor {
                 Ok(Extraction { items, queue })
             }
         }
+}
+
+fn deviantart_index_from_fields(fields: &BTreeMap<String, String>) -> String {
+    if let Some(url) = fields.get("url") {
+        let clean = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/');
+        let candidate = clean.rsplit('-').next().unwrap_or("");
+        if !candidate.is_empty() && candidate.chars().all(|c| c.is_ascii_digit()) {
+            return candidate.to_string();
+        }
+    }
+    if let Some(id) = fields.get("id") {
+        let digits: String = id.chars().filter(|c| c.is_ascii_digit()).collect();
+        if !digits.is_empty() {
+            return digits;
+        }
+    }
+    "0".to_string()
+}
+
+fn apply_deviantart_mode_formats(mode: &Mode, extraction: &mut Extraction) {
+    let (dir, file, archive) = match mode {
+        Mode::Folder { .. } => (
+            Some("{category}/{username}/{folder[title]}"),
+            None,
+            Some("F_{folder[uuid]}_{index}.{extension}"),
+        ),
+        Mode::Favorite { .. } => (
+            Some("{category}/{username}/Favourites"),
+            None,
+            Some("f_{_username}_{index}.{extension}"),
+        ),
+        Mode::Collection { .. } => (
+            Some("{category}/{username}/Favourites/{collection[title]}"),
+            None,
+            Some("C_{collection[uuid]}_{index}.{extension}"),
+        ),
+        Mode::Journal { .. } => (
+            Some("{category}/{username}/Journal"),
+            None,
+            Some("j_{_username}_{index}.{extension}"),
+        ),
+        Mode::Status { .. } => (
+            Some("{category}/{username}/Status"),
+            Some("{category}_{index}_{title}_{date}.{extension}"),
+            Some("S_{_username}_{index}.{extension}"),
+        ),
+        Mode::Scraps { .. } => (
+            Some("{category}/{username}/Scraps"),
+            None,
+            Some("s_{_username}_{index}.{extension}"),
+        ),
+        Mode::Tag { .. } => (
+            Some("{category}/Tags/{search_tags}"),
+            None,
+            Some("T_{search_tags}_{index}.{extension}"),
+        ),
+        Mode::Search { .. } => (
+            Some("{category}/Search/{search_tags}"),
+            None,
+            Some("Q_{search_tags}_{index}.{extension}"),
+        ),
+        Mode::Avatar { .. } => (None, None, Some("a_{_username}_{index}")),
+        Mode::Background { .. } => (None, None, Some("b_{index}")),
+        Mode::Stash { .. } => (None, None, Some("{index}.{extension}")),
+        Mode::Gallery { .. }
+        | Mode::GallerySearch { .. }
+        | Mode::Deviation { .. }
+        | Mode::Watch
+        | Mode::WatchPosts => (
+            None,
+            None,
+            Some("g_{_username}_{index}.{extension}"),
+        ),
+        _ => (None, None, None),
+    };
+    for item in &mut extraction.items {
+        let username = item
+            .fields
+            .get("username")
+            .or_else(|| item.fields.get("user"))
+            .cloned()
+            .unwrap_or_default();
+        if !username.is_empty() {
+            item.fields.entry("username".into()).or_insert_with(|| username.clone());
+            item.fields.entry("user".into()).or_insert_with(|| username.clone());
+        }
+        item.fields
+            .entry("_username".into())
+            .or_insert_with(|| username.to_ascii_lowercase());
+        if !item.fields.contains_key("index") {
+            let index = deviantart_index_from_fields(&item.fields);
+            item.fields.insert("index".into(), index);
+        }
+        if let Some(dir) = dir {
+            item.fields.insert("_directory_format".into(), dir.to_string());
+        }
+        if let Some(file) = file {
+            item.fields.insert("_filename_format".into(), file.to_string());
+        }
+        if let Some(archive) = archive {
+            item.fields.insert("_archive_format".into(), archive.to_string());
+        }
+    }
+}
+
+#[async_trait]
+impl Extractor for DeviantartExtractor {
+    fn name(&self) -> &'static str {
+        "DeviantArt (galleries via RSS/OAuth, single deviations)"
     }
 
+    fn category(&self) -> &'static str {
+        "deviantart"
+    }
+
+    fn matches(&self, url: &Url) -> bool {
+        parse_mode(url).is_some()
+    }
+
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported deviantart URL"))?;
+        let mut extraction = extract_deviantart_mode(ctx, url).await?;
+        apply_deviantart_mode_formats(&mode, &mut extraction);
+        Ok(extraction)
+    }
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{username}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{index}_{title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "g_{_username}_{index}.{extension}"
     }
 }
 
