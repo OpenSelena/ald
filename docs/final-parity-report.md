@@ -65,8 +65,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50519457518` on commit
-`866d832` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50521983688` on commit
+`50e2804` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
