@@ -805,7 +805,7 @@ impl Extractor for CivitaiExtractor {
                         "user.username",
                         "version.baseModel",
                     ],
-                    browsing as u8,
+                    browsing,
                     search_token,
                 )
                 .await?;
@@ -838,7 +838,7 @@ impl Extractor for CivitaiExtractor {
                         "type",
                         "user.username",
                     ],
-                    browsing as u8,
+                    browsing,
                     search_token,
                 )
                 .await?;
