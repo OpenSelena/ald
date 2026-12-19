@@ -82,6 +82,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     runs 50533561388, 50533912297) flipped Soundgasm and Whyp to `working`;
     Audiochan/Mixdrop/Uploadir/Webmshare observed empty/missing-script/DNS/403
     failures and stay `upstream-blocked` with run-specific rationales.
+  - Continuation batch C8 (blog/social platforms): BBC, Blogger, HatenaBlog,
+    Livedoor, Lofter, Pixnet, and Weibo adopt their pinned formats (including
+    nested blog/post, user/status, post JSON fields, Pixnet photo/set
+    overrides, and Weibo album overrides) with golden tests. Live smoke
+    (GitHub runs 50534739862, 50536360182) flipped BBC, Blogger, HatenaBlog,
+    Livedoor, and Lofter to `working`; Pixnet's new /albums layout and Weibo's
+    403 ajax response stay `upstream-blocked` with run-specific rationales.
+    Plurk remains excluded as a queue-only extractor without item formats.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -97,8 +105,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50533554956` on commit
-`79c8e0f` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50536061506` on commit
+`d0b5f65` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

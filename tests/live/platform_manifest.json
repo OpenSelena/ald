@@ -112,9 +112,9 @@
       "status": "upstream-blocked"
     },
     "bbc": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: programme galleries URL queued 687 URLs in GitHub smoke runs 50534739862 and 50536360182.",
       "smoke_url": "https://www.bbc.co.uk/programmes/b006q2x0/galleries",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "behance": {
       "rationale": "Offline contract tests cover complete profile/moodboard GraphQL queries, project metadata, and module filtering; live smoke verification pending.",
@@ -132,9 +132,9 @@
       "status": "upstream-blocked"
     },
     "blogger": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: label search smoke URL extracted 201 items in GitHub smoke runs 50534739862 and 50536360182.",
       "smoke_url": "https://dmmagazine.blogspot.com/search/label/D%26D",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "bluesky": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50472767468 observed 403 from public.api.bsky.app for the hashtag search URL from the runner IP.",
@@ -377,9 +377,9 @@
       "status": "upstream-blocked"
     },
     "hatenablog": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: category archive smoke URL queued 109 URLs in GitHub smoke runs 50534739862 and 50536360182.",
       "smoke_url": "https://8saki.hatenablog.com/archive/category/%E3%82%BB%E3%83%AB%E3%83%95%E3%82%B8%E3%82%A7%E3%83%AB%E3%83%8D%E3%82%A4%E3%83%AB",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "hentai2read": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -567,14 +567,14 @@
       "status": "upstream-blocked"
     },
     "livedoor": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: post smoke URL extracted 3 items in GitHub smoke runs 50534739862 and 50536360182.",
       "smoke_url": "http://blog.livedoor.jp/amaumauma/archives/7835811.html",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "lofter": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: blog home smoke URL extracted 351 items in GitHub smoke runs 50534739862 and 50536360182.",
       "smoke_url": "https://gengar563.lofter.com/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "lolisafe": {
       "rationale": "Requires explicit lolisafe:<url> category prefix and user-configured upstream domain.",
@@ -832,7 +832,7 @@
       "status": "upstream-blocked"
     },
     "pixnet": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50534739862/50536360182 observed 404 for /album/list after the site moved to a new /albums layout.",
       "smoke_url": "https://albertayu773.pixnet.net/",
       "status": "upstream-blocked"
     },
@@ -1192,7 +1192,7 @@
       "status": "upstream-blocked"
     },
     "weibo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50534739862/50536360182 observed 403 Forbidden from weibo.com ajax status endpoint for the runner IP.",
       "smoke_url": "https://m.weibo.cn/5746766133/4339748116375525",
       "status": "upstream-blocked"
     },
