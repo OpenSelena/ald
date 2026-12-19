@@ -287,7 +287,7 @@ impl Extractor for SankakuExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -295,7 +295,7 @@ impl Extractor for SankakuExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 
@@ -338,7 +338,8 @@ async fn extract_sankaku_impl(
                     .unwrap_or_default(),
                 _ => Vec::new(),
             };
-            let extra = BTreeMap::new();
+            let mut extra = BTreeMap::new();
+            extra.insert("_archive_format".into(), "{id}".into());
             for post in &posts {
                 if let Some(item) = parse_post(post, &inst, &extra) {
                     items.push(item);
@@ -352,15 +353,19 @@ async fn extract_sankaku_impl(
                 .await?;
             let pool = data.get("pool").unwrap_or(&data);
             let mut extra = BTreeMap::new();
-            extra.insert("pool".into(), id.clone());
+            let pool_name = pool
+                .get("name_en")
+                .or_else(|| pool.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             extra.insert(
-                "pool_name".into(),
-                pool.get("name_en")
-                    .or_else(|| pool.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
+                "pool".into(),
+                serde_json::json!({"id": id, "name_en": pool_name.clone()}).to_string(),
             );
+            extra.insert("pool_name".into(), pool_name);
+            extra.insert("_directory_format".into(), "{category}/pool/{pool[id]} {pool[name_en]}".into());
+            extra.insert("_archive_format".into(), "p_{pool[id]}_{id}".into());
             if let Some(posts) = pool.get("posts").and_then(Value::as_array) {
                 for (index, post) in posts.iter().enumerate() {
                     let mut item_extra = extra.clone();
@@ -378,7 +383,10 @@ async fn extract_sankaku_impl(
             }
         }
         Mode::Search { tags } => {
-            let extra = BTreeMap::new();
+            let mut extra = BTreeMap::new();
+            extra.insert("search_tags".into(), tags.clone());
+            extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+            extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
             let mut page = 1u64;
             loop {
                 let query = Serializer::new(String::new())
@@ -619,6 +627,18 @@ impl Extractor for SankakucomplexExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{date:%Y-%m-%d} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{date:%Y%m%d}_{filename}"
+    }
+
 }
 
 #[cfg(test)]

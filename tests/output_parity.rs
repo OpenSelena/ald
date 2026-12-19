@@ -119,6 +119,16 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("skeb", "{category}/{creator[screen_name]}", "{post_num}_{file_id}.{extension}", "{post_num}_{_file_id}_{content_category}"),
         ("booth", "{category}/{shop[name]}/{id} {name}", "{num:>02} {filename}.{extension}", "{id}_{filename}"),
         ("xfolio", "{category}/{creator_slug}/{work_id}", "{work_id}_{image_id}.{extension}", "{work_id}_{image_id}"),
+        // Continuation batch C1 (booru family; gelbooru_v02 covered via safebooru)
+        ("gelbooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("gelbooru_v01", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("safebooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("moebooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("sankaku", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("realbooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("scatbooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("twibooru", "{category}", "{id}_{filename}.{extension}", "{id}"),
+        ("sankakucomplex", "{category}/{date:%Y-%m-%d} {title}", "{filename}.{extension}", "{date:%Y%m%d}_{filename}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -176,10 +186,24 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("skeb", vec![("category", "skeb"), ("creator", r#"{"screen_name":"alice"}"#), ("post_num", "42"), ("file_id", "f1"), ("_file_id", "f2"), ("content_category", "preview"), ("extension", "png")], "skeb/alice", "42_f1.png", "42_f2_preview"),
         ("booth", vec![("category", "booth"), ("shop", r#"{"name":"AliceShop"}"#), ("id", "123"), ("name", "Item"), ("num", "1"), ("filename", "img"), ("extension", "jpg")], "booth/AliceShop/123 Item", "01 img.jpg", "123_img"),
         ("xfolio", vec![("category", "xfolio"), ("creator_slug", "alice"), ("work_id", "87495"), ("image_id", "555"), ("extension", "jpg")], "xfolio/alice/87495", "87495_555.jpg", "87495_555"),
+        ("gelbooru", vec![("category", "gelbooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "gelbooru/wolf", "gelbooru_7_abc.jpg", "t_wolf_7"),
+        ("gelbooru_v01", vec![("category", "gelbooru_v01"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "gelbooru_v01/wolf", "gelbooru_v01_7_abc.jpg", "t_wolf_7"),
+        ("safebooru", vec![("category", "safebooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "safebooru/wolf", "safebooru_7_abc.jpg", "t_wolf_7"),
+        ("moebooru", vec![("category", "moebooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "moebooru/wolf", "moebooru_7_abc.jpg", "t_wolf_7"),
+        ("moebooru", vec![("category", "moebooru"), ("pool", "95"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/pool/{pool}"), ("_archive_format", "p_{pool}_{id}")], "moebooru/pool/95", "moebooru_7_abc.jpg", "p_95_7"),
+        ("sankaku", vec![("category", "sankaku"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "sankaku/wolf", "sankaku_7_abc.jpg", "t_wolf_7"),
+        ("sankaku", vec![("category", "sankaku"), ("pool", r#"{"id":"123","name_en":"Pool Name"}"#), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/pool/{pool[id]} {pool[name_en]}"), ("_archive_format", "p_{pool[id]}_{id}")], "sankaku/pool/123 Pool Name", "sankaku_7_abc.jpg", "p_123_7"),
+        ("realbooru", vec![("category", "realbooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "realbooru/wolf", "realbooru_7_abc.jpg", "t_wolf_7"),
+        ("scatbooru", vec![("category", "scatbooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "scatbooru/wolf", "scatbooru_7_abc.jpg", "t_wolf_7"),
+        ("twibooru", vec![("category", "twibooru"), ("search_tags", "wolf"), ("id", "7"), ("filename", "art"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}")], "twibooru/wolf", "7_art.jpg", "7"),
+        ("sankakucomplex", vec![("category", "sankakucomplex"), ("date", "2019-05-11T00:00:00Z"), ("title", "News"), ("filename", "img"), ("extension", "jpg")], "sankakucomplex/2019-05-11 News", "img.jpg", "20190511_img"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);
         let values = fields(&pairs);
+        let dir_fmt = values.get("_directory_format").cloned().unwrap_or(dir_fmt);
+        let file_fmt = values.get("_filename_format").cloned().unwrap_or(file_fmt);
+        let archive_fmt = values.get("_archive_format").cloned().unwrap_or(archive_fmt);
         assert_eq!(template::render(&dir_fmt, &values), want_dir, "directory golden {category}");
         assert_eq!(template::render(&file_fmt, &values), want_file, "filename golden {category}");
         assert_eq!(template::render(&archive_fmt, &values), want_archive, "archive golden {category}");

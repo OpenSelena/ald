@@ -194,7 +194,8 @@ impl Extractor for ScatbooruExtractor {
 
         match mode {
             Mode::Post { id } => {
-                let extra = BTreeMap::new();
+                let mut extra = BTreeMap::new();
+                extra.insert("_archive_format".into(), "{id}".into());
                 if let Some(item) = fetch_post(ctx, &id, &extra).await {
                     items.push(item);
                 }
@@ -205,6 +206,8 @@ impl Extractor for ScatbooruExtractor {
                     .into_owned();
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), tags_decoded.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+                extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
                 let mut pid = 0usize;
                 loop {
                     let query = Serializer::new(String::new())
@@ -233,7 +236,8 @@ impl Extractor for ScatbooruExtractor {
             Mode::Favorite { id } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("favorite_id".into(), id.clone());
-                extra.insert("search_tags".into(), format!("favorites/{id}"));
+                extra.insert("_directory_format".into(), "{category}/favorites/{favorite_id}".into());
+                extra.insert("_archive_format".into(), "f_{favorite_id}_{id}".into());
                 let mut pid = 0usize;
                 loop {
                     let query = Serializer::new(String::new())
@@ -264,11 +268,15 @@ impl Extractor for ScatbooruExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

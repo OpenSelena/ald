@@ -145,7 +145,8 @@ impl Extractor for GelbooruExtractor {
         match target {
             Target::View { id } => {
                 let tags = format!("id:{id}");
-                let extra = BTreeMap::new();
+                let mut extra = BTreeMap::new();
+                extra.insert("_archive_format".into(), "{id}".into());
                 fetch_v02_paginated(ctx, &inst, &tags, true, &extra, &mut items).await?;
             }
             Target::List { tags } => {
@@ -153,11 +154,15 @@ impl Extractor for GelbooruExtractor {
                 let effective = if raw.trim() == "all" { String::new() } else { raw };
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), effective.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+                extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
                 fetch_v02_paginated(ctx, &inst, &effective, false, &extra, &mut items).await?;
             }
             Target::Pool { id } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("pool".into(), id.clone());
+                extra.insert("_directory_format".into(), "{category}/pool/{pool}".into());
+                extra.insert("_archive_format".into(), "p_{pool}_{id}".into());
                 let mut seen = HashSet::new();
                 if inst.category == "rule34" {
                     let mut offset = 0usize;
@@ -200,6 +205,8 @@ impl Extractor for GelbooruExtractor {
             Target::Favorites { id } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("favorite_id".into(), id.clone());
+                extra.insert("_directory_format".into(), "{category}/favorites/{favorite_id}".into());
+                extra.insert("_archive_format".into(), "f_{favorite_id}_{id}".into());
                 let mut seen = HashSet::new();
                 let mut offset = 0usize;
                 for _ in 0..200 {
@@ -227,8 +234,16 @@ impl Extractor for GelbooruExtractor {
         Ok(Extraction { items, queue: Vec::new() })
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 
@@ -678,8 +693,16 @@ impl Extractor for GelbooruComExtractor {
         Ok(out.queue)
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 
@@ -705,7 +728,8 @@ async fn extract_com_impl(
             })
         }
         ComTarget::Post { id } => {
-            let extra = BTreeMap::new();
+            let mut extra = BTreeMap::new();
+            extra.insert("_archive_format".into(), "{id}".into());
             if let Ok(data) = fetch_com_dapi(ctx, &[("s", "post"), ("id", &id)]).await {
                 let items = parse_com_json_posts(&data, &extra);
                 if !items.is_empty() {
@@ -728,6 +752,8 @@ async fn extract_com_impl(
             };
             let mut extra = BTreeMap::new();
             extra.insert("search_tags".into(), effective.clone());
+            extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+            extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
             let mut items = Vec::new();
             let mut pid = 0usize;
             let mut api_failed = false;
@@ -801,6 +827,8 @@ async fn extract_com_impl(
         ComTarget::Pool { id } => {
             let mut extra = BTreeMap::new();
             extra.insert("pool".into(), id.clone());
+            extra.insert("_directory_format".into(), "{category}/pool/{pool}".into());
+            extra.insert("_archive_format".into(), "p_{pool}_{id}".into());
             let mut items = Vec::new();
             let mut queue = Vec::new();
             let mut offset = 0usize;
@@ -849,7 +877,10 @@ async fn extract_com_impl(
             Ok(Extraction { items, queue })
         }
         ComTarget::Favorites { id } => {
-            let extra = BTreeMap::new();
+            let mut extra = BTreeMap::new();
+            extra.insert("favorite_id".into(), id.clone());
+            extra.insert("_directory_format".into(), "{category}/favorites/{favorite_id}".into());
+            extra.insert("_archive_format".into(), "f_{favorite_id}_{id}".into());
             let mut items = Vec::new();
             let mut pid = 0usize;
             for _ in 0..100 {

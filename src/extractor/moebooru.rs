@@ -110,6 +110,51 @@ fn epoch_to_iso(secs: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y_adj = if m <= 2 { y - 1 } else { y };
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn popular_date(query: &str, scale: &str) -> String {
+    let params: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+    let (y, mo, d) = if let Some(year) = params.get("year") {
+        (
+            year.parse::<i64>().unwrap_or(1970),
+            params.get("month").and_then(|v| v.parse().ok()).unwrap_or(1),
+            params.get("day").and_then(|v| v.parse().ok()).unwrap_or(1),
+        )
+    } else {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|t| t.as_secs() as i64)
+            .unwrap_or(0);
+        let iso = epoch_to_iso(secs);
+        (
+            iso.get(0..4).and_then(|v| v.parse().ok()).unwrap_or(1970),
+            iso.get(5..7).and_then(|v| v.parse().ok()).unwrap_or(1),
+            iso.get(8..10).and_then(|v| v.parse().ok()).unwrap_or(1),
+        )
+    };
+    if scale == "week" {
+        let days = days_from_civil(y, mo, d);
+        // 1970-01-01 (day 0) was a Thursday; weekday with Monday=0:
+        let weekday = (days + 3).rem_euclid(7);
+        let monday_secs = (days - weekday) * 86400;
+        return epoch_to_iso(monday_secs)[..10].to_string();
+    }
+    let full = format!("{y:04}-{mo:02}-{d:02}");
+    if scale == "month" {
+        full[..7].to_string()
+    } else {
+        full
+    }
+}
+
 fn parse_post(
     post: &Value,
     inst: &Instance,
@@ -232,7 +277,10 @@ impl Extractor for MoebooruExtractor {
                 .to_string();
             let mut extra = BTreeMap::new();
             extra.insert("scale".into(), short_scale.clone());
+            extra.insert("date".into(), popular_date(&query, &short_scale));
             extra.insert("search_tags".into(), format!("popular/{short_scale}"));
+            extra.insert("_directory_format".into(), "{category}/popular/{scale}/{date}".into());
+            extra.insert("_archive_format".into(), "P_{scale[0]}_{date}_{id}".into());
             let data = ctx
                 .client
                 .get_json(&popular_endpoint_url(inst.root, &scale, &query), &headers)
@@ -251,16 +299,22 @@ impl Extractor for MoebooruExtractor {
             Mode::Post(id) => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), String::new());
+                extra.insert("_archive_format".into(), "{id}".into());
                 (format!("id:{id}"), String::new(), true, extra)
             }
             Mode::TagSearch { tags } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), tags.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+                extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
                 (tags.clone(), tags, false, extra)
             }
             Mode::Pool(pool_id) => {
                 let mut extra = BTreeMap::new();
                 extra.insert("pool_id".into(), pool_id.clone());
+                extra.insert("pool".into(), pool_id.clone());
+                extra.insert("_directory_format".into(), "{category}/pool/{pool}".into());
+                extra.insert("_archive_format".into(), "p_{pool}_{id}".into());
                 extra.insert("search_tags".into(), format!("pool/{pool_id}"));
                 // best-effort pool metadata
                 if let Ok(data) = ctx
@@ -311,11 +365,15 @@ impl Extractor for MoebooruExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

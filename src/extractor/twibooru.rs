@@ -101,10 +101,16 @@ fn parse_post(
     fields.insert("category".into(), "twibooru".into());
     fields.insert("id".into(), id.clone());
     fields.insert("md5".into(), md5.clone());
-    fields.insert(
-        "filename".into(),
-        if md5.is_empty() { id.clone() } else { md5 },
-    );
+    let url_stem = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(&url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| id.clone());
+    fields.insert("filename".into(), url_stem);
     fields.insert(
         "extension".into(),
         extension_from_url(&url).unwrap_or_else(|| "bin".into()),
@@ -175,11 +181,17 @@ impl Extractor for TwibooruExtractor {
             }
             Mode::Gallery { id } => {
                 extra.insert("gallery_id".into(), id.clone());
+                extra.insert(
+                    "gallery".into(),
+                    serde_json::json!({"id": id.clone(), "title": ""}).to_string(),
+                );
+                extra.insert("_directory_format".into(), "{category}/galleries/{gallery[id]} {gallery[title]}".into());
                 extra.insert("search_tags".into(), format!("gallery_id:{id}"));
                 search_posts(ctx, &format!("gallery_id:{id}"), &headers).await?
             }
             Mode::Search { query } => {
                 extra.insert("search_tags".into(), query.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
                 search_posts(ctx, &query, &headers).await?
             }
         };
@@ -192,11 +204,15 @@ impl Extractor for TwibooruExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
+        "{id}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 
