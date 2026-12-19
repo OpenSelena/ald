@@ -12,7 +12,7 @@ use crate::extractor::{
 const IBB_ROOT: &str = "https://ibb.co";
 
 enum Mode {
-    Album { id: String, pathname: String },
+    Album { id: String },
     Image { id: String },
     User { user: String },
 }
@@ -30,7 +30,6 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         match segments.as_slice() {
             ["album", id] if !id.is_empty() => Some(Mode::Album {
                 id: (*id).to_string(),
-                pathname: format!("/album/{id}"),
             }),
             [id] if !id.is_empty() && !matches!(*id, "album" | "login" | "json") => {
                 Some(Mode::Image {
@@ -339,7 +338,7 @@ async fn extract_impl(
             let item = parse_single_image(&id, &html)?;
             emit_item_batch(vec![item], tx, &mut items);
         }
-        Mode::Album { id, pathname: _ } => {
+        Mode::Album { id } => {
             let html = ctx
                 .client
                 .get_text(&format!("{IBB_ROOT}/album/{id}"), &[])
