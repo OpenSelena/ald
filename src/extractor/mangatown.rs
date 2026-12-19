@@ -226,6 +226,8 @@ async fn extract_mangatown_impl(
             })
         }
     }
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
