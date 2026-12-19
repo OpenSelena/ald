@@ -53,7 +53,7 @@ Supported sites so far:
 - `mangapark`: manga pages queue chapters; chapters via GraphQL (`/apo/`)
 - `weebcentral`: series full-chapter list and long-strip chapter images
 - `webtoons`: comic episode pagination, creator artist feeds (`/p/community/.../u/...`), and episode image lists
-- `lolisafe`: generic Lolisafe albums (`/a/<id>`) via `/api/album/get`
+- `lolisafe`: explicit `lolisafe:` Lolisafe/chibisafe albums (`/a/<id>`) via `/api/album/get`
 - `patreon`: API v2 paginated creator/collection/home posts + single-post bootstrap (with OpenGraph fallback)
 - `fansly`: posts, creator timelines/media, home feeds, lists via `apiv3.fansly.com` (`extractor.fansly.token`)
 - `kemono` / `coomer`: posts (incl. revisions / `order-revisions`), creator archives, favorites, artists directory, search, Discord channels/servers via `/api/v1`

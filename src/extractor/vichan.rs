@@ -56,10 +56,12 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             board: (*board).to_string(),
         }),
         [board, tail]
-            if !board.is_empty()
-                && (*tail == "index"
-                    || *tail == "catalog"
-                    || tail.strip_suffix(".html").unwrap_or(tail).chars().all(|c| c.is_ascii_digit())) =>
+            if !board.is_empty() && {
+                let stem = tail.strip_suffix(".html").unwrap_or(tail);
+                stem == "index"
+                    || stem == "catalog"
+                    || stem.chars().all(|c| c.is_ascii_digit())
+            } =>
         {
             Some(Mode::Board {
                 root,

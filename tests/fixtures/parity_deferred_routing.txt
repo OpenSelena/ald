@@ -1,11 +1,9 @@
 # Suites whose strict routing assertions are temporarily deferred.
 # Format: <suite> <GitHub issue number>...
 # Remove a suite once its routing-parity ticket lands.
-8kun 3
 artstation 10
 atfforum 9
 bluesky 8
-bunkr 3 10
 e621 10
 e6ai 10
 e926 10
@@ -18,9 +16,7 @@ imgbox 9
 imgur 9
 instagram 8
 itaku 10
-jpgfish 3 9
 kemono 8
-lensdump 3 9
 lolibooru 9
 luscious 10
 mangadex 10
@@ -30,7 +26,7 @@ myhentaigallery 10
 myportfolio 9
 newgrounds 10
 patreon 8
-pixiv 3 8
+pixiv 8
 postimg 9
 reddit 8
 sankaku 9

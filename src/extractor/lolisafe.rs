@@ -56,8 +56,11 @@ impl Extractor for LolisafeExtractor {
         "lolisafe"
     }
 
-    fn matches(&self, url: &Url) -> bool {
-        parse_mode(url).is_some()
+    fn matches(&self, _url: &Url) -> bool {
+        // Lolisafe domains are user-configured upstream. Never let this
+        // host-agnostic extractor auto-claim another platform's /a|f|v|i/ paths;
+        // select it explicitly with the `lolisafe:` category prefix.
+        false
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -175,15 +178,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matches_album_paths() {
-        assert!(matches!(
-            parse_mode(&Url::parse("https://files.example.com/a/AbC123").unwrap()),
-            Some(Mode::Album { .. })
-        ));
-        assert!(matches!(
-            parse_mode(&Url::parse("https://files.example.com/f/photo.jpg").unwrap()),
-            Some(Mode::File { .. })
-        ));
-        assert!(parse_mode(&Url::parse("https://files.example.com/page").unwrap()).is_none());
+    fn parses_album_paths_only_when_explicitly_selected() {
+        let album = Url::parse("https://files.example.com/a/AbC123").unwrap();
+        assert!(matches!(parse_mode(&album), Some(Mode::Album { .. })));
+        assert!(!LolisafeExtractor.matches(&album));
+
+        let file = Url::parse("https://files.example.com/f/photo.jpg").unwrap();
+        assert!(matches!(parse_mode(&file), Some(Mode::File { .. })));
+        assert!(!LolisafeExtractor.matches(&file));
+
+        let page = Url::parse("https://files.example.com/page").unwrap();
+        assert!(parse_mode(&page).is_none());
+        assert!(!LolisafeExtractor.matches(&page));
     }
 }

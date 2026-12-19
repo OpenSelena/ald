@@ -588,8 +588,29 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
     })
 }
 
+const FALLBACK_EXTRACTORS: &[&str] = &["directlink", "ytdl", "generic"];
+
+/// Resolve a parsed URL using the shared precedence:
+/// platform-specific extractors first, then directlink, ytdl, and generic fallback.
 pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
-    registry().iter().map(|e| e.as_ref()).find(|e| e.matches(url))
+    for extractor in registry().iter().map(|extractor| extractor.as_ref()) {
+        if FALLBACK_EXTRACTORS.contains(&extractor.category()) {
+            continue;
+        }
+        if extractor.matches(url) {
+            return Some(extractor);
+        }
+    }
+    for category in FALLBACK_EXTRACTORS {
+        if let Some(extractor) = registry()
+            .iter()
+            .map(|extractor| extractor.as_ref())
+            .find(|extractor| extractor.category() == *category && extractor.matches(url))
+        {
+            return Some(extractor);
+        }
+    }
+    None
 }
 
 #[derive(Clone)]

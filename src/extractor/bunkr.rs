@@ -7,8 +7,6 @@ use url::Url;
 
 use crate::extractor::{extension_from_url, join_url, Ctx, Extractor, Extraction, MediaItem};
 
-const HOST_MARKERS: &[&str] = &["bunkr.si", "bunkr.cr", "bunkr.su", "bunkr.ru", "bunkrr.su", "get.bunkrr.su"];
-
 enum Mode {
     Album { id: String },
     File { path: String },
@@ -18,7 +16,41 @@ pub struct BunkrExtractor;
 
 fn is_bunkr_host(url: &Url) -> bool {
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-    HOST_MARKERS.iter().any(|marker| host == *marker || host.ends_with(&format!(".{marker}")))
+    if host == "get.bunkrr.su" {
+        return true;
+    }
+    let stripped = host.strip_prefix("app.").unwrap_or(&host);
+    let Some((name, tld)) = stripped.split_once('.') else {
+        return false;
+    };
+    let name_ok = name
+        .strip_prefix("bunkr")
+        .is_some_and(|rest| rest.chars().all(|ch| ch == 'r'));
+    let tld_ok = matches!(
+        tld,
+        "ac" | "ax"
+            | "black"
+            | "cat"
+            | "ci"
+            | "cr"
+            | "fi"
+            | "is"
+            | "la"
+            | "media"
+            | "org"
+            | "ph"
+            | "pk"
+            | "ps"
+            | "red"
+            | "ru"
+            | "si"
+            | "site"
+            | "sk"
+            | "su"
+            | "to"
+            | "ws"
+    );
+    name_ok && tld_ok
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {

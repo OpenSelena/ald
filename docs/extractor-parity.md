@@ -38,3 +38,14 @@ When a routing-parity ticket lands, remove its suite from
 `tests/fixtures/parity_deferred_routing.txt`. Strict assertions for that suite
 then run automatically in `tests/extractor_parity.rs`. Category-prefixed test
 cases are always enforced regardless of deferral.
+
+## Routing precedence
+
+URL resolution follows one shared order:
+
+1. Explicit `<category>:<url>` prefix, forcing the registered extractor category.
+2. Platform-specific extractors, in registry order.
+3. Fallback order: `directlink`, then `ytdl`, then `generic`.
+
+Host-agnostic `lolisafe` is never auto-selected because its upstream domains are
+user-configured; use the explicit `lolisafe:<url>` prefix when needed.

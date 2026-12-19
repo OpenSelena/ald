@@ -46,19 +46,24 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             ["i", key] if is_word(key) => Some(Mode::Image {
                 key: (*key).to_string(),
             }),
-            [user] if *user != "a" && *user != "i" && !user.contains('.') => Some(Mode::UserAlbums {
-                user: (*user).to_string(),
-                query,
-            }),
+            [user] | [user, "albums"]
+                if *user != "a" && *user != "i" && !user.contains('.') =>
+            {
+                Some(Mode::UserAlbums {
+                    user: (*user).to_string(),
+                    query,
+                })
+            }
             _ => None,
         }
     } else {
-        match segments.as_slice() {
-            ["i", key] | [key] if is_word(key) => Some(Mode::Image {
-                key: (*key).to_string(),
-            }),
-            _ => None,
-        }
+        let key = match segments.as_slice() {
+            ["i", key] | [key] => key.split('.').next().unwrap_or(key),
+            _ => return None,
+        };
+        is_word(key).then(|| Mode::Image {
+            key: key.to_string(),
+        })
     }
 }
 
@@ -262,10 +267,10 @@ mod tests {
             "https://lensdump.com/i/xyz99",
             "https://a.l3n.co/xyz99",
             "https://lensdump.com/alice",
+            "https://i.lensdump.com/i/xyz99.png",
         ] {
             assert!(LensdumpExtractor.matches(&Url::parse(raw).unwrap()), "failed {raw}");
         }
-        assert!(!LensdumpExtractor.matches(&Url::parse("https://i.lensdump.com/i/xyz99.png").unwrap()));
     }
 
     #[test]

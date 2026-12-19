@@ -133,6 +133,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             id: (*id).to_string(),
         }),
         ["artworks", id] => Some(Mode::Artwork { id: (*id).to_string() }),
+        ["i", id] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Artwork {
+            id: (*id).to_string(),
+        }),
         ["users", id] | ["users", id, "artworks"] | ["users", id, "illustrations"] => {
             Some(Mode::User { id: (*id).to_string() })
         }

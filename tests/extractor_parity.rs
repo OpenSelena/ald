@@ -340,6 +340,80 @@ fn cli_extractor_info_uses_shared_raw_input_dispatcher() {
 }
 
 #[test]
+fn routing_precedence_prefers_platform_extractor_then_fallback_chain() {
+    let platform = extractor::resolve_input("https://e621.net/posts/3181052")
+        .unwrap()
+        .expect("platform extractor resolves");
+    assert_eq!(platform.category, "e621");
+
+    let ytdl = extractor::resolve_input("https://www.youtube.com/watch?v=abcdefghijk")
+        .unwrap()
+        .expect("ytdl fallback resolves");
+    assert_eq!(ytdl.category, "ytdl");
+
+    let direct = extractor::resolve_input("https://static.example.com/image.jpg")
+        .unwrap()
+        .expect("directlink fallback resolves");
+    assert_eq!(direct.category, "directlink");
+
+    let generic = extractor::resolve_input("https://static.example.com/gallery/page")
+        .unwrap()
+        .expect("generic fallback resolves");
+    assert_eq!(generic.category, "generic");
+
+    let prefix_over_platform = extractor::resolve_input("generic:https://e621.net/posts/3181052")
+        .unwrap()
+        .expect("explicit generic prefix resolves");
+    assert_eq!(prefix_over_platform.category, "generic");
+
+    assert!(extractor::resolve_input("ftp://example.com/image.jpg").unwrap().is_none());
+}
+
+#[test]
+fn host_agnostic_lolisafe_no_longer_claims_unrelated_platforms() {
+    for (url, expected) in [
+        ("https://8kun.top/v/index.html", "vichan"),
+        ("https://bunkr.cat/a/j1G29CnD", "bunkr"),
+        ("https://jpg.fishing/a/gunggingnsk.N9OOI", "chevereto"),
+        ("https://c.l3n.co/i/tyoAyM.webp", "lensdump"),
+        ("https://www.pixiv.net/i/966412", "pixiv"),
+        ("https://files.example.com/a/AbC123", "generic"),
+    ] {
+        let resolved = extractor::resolve_input(url)
+            .unwrap()
+            .unwrap_or_else(|| panic!("no extractor for {url}"));
+        assert_eq!(resolved.category, expected, "url {url}");
+    }
+
+    let existing = extractor::resolve_input("https://8kun.top/test/res/65248.html")
+        .unwrap()
+        .expect("existing vichan thread route resolves");
+    assert_eq!(existing.category, "vichan");
+
+    let forced = extractor::resolve_input("lolisafe:https://files.example.com/a/AbC123")
+        .unwrap()
+        .expect("explicit lolisafe prefix resolves");
+    assert_eq!(forced.category, "lolisafe");
+}
+
+#[test]
+fn fixture_cases_never_auto_route_to_host_agnostic_lolisafe() {
+    let fixture = fixture();
+    for case in &fixture.routing_cases {
+        if case.url.starts_with("lolisafe:") {
+            continue;
+        }
+        if let Some(resolved) = extractor::resolve_input(&case.url).unwrap() {
+            assert_ne!(
+                resolved.category, "lolisafe",
+                "{}:{} url {}",
+                case.source, case.line, case.url
+            );
+        }
+    }
+}
+
+#[test]
 fn invalid_urlish_input_returns_error() {
     assert!(extractor::resolve_input("not a url").is_err());
 }

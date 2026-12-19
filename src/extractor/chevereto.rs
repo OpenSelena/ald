@@ -20,23 +20,34 @@ const INSTANCES: &[Instance] = &[
 
 pub struct CheveretoExtractor;
 
+fn is_jpgfish_host(host: &str) -> bool {
+    let Some((name, tld)) = host.split_once('.') else {
+        return false;
+    };
+    let name_ok = name
+        .strip_prefix("jpeg")
+        .or_else(|| name.strip_prefix("jpg"))
+        .is_some_and(|rest| rest.is_empty() || (rest.len() == 1 && rest.chars().all(|c| c.is_ascii_digit())));
+    let tld_ok = matches!(tld, "cr" | "su" | "pet" | "fish" | "fishing" | "church");
+    name_ok && tld_ok
+}
+
 fn resolve(url: &Url) -> Option<Instance> {
     let host = url.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
-    let category = match host.as_str() {
-        "jpg7.cr" | "jpeg7.cr" | "jpg.cr" | "jpg.su" | "jpg.pet" | "jpg.fish"
-        | "jpgfishing.com" | "jpg.church" => Some("jpgfish"),
-        "imglike.com" => Some("imglike"),
-        "putmega.com" | "putme.ga" => Some("putmega"),
-        _ => None,
+    let category = if is_jpgfish_host(&host) {
+        Some("jpgfish")
+    } else if host == "imglike.com" {
+        Some("imglike")
+    } else if matches!(host.as_str(), "putmega.com" | "putme.ga") {
+        Some("putmega")
+    } else {
+        None
     }?;
     INSTANCES.iter().find(|i| i.category == category).copied()
 }
 
 fn host_matches(url: &Url) -> bool {
-    // jpgfish covers several historical domains; accept the jpg* family.
-    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-    host.starts_with("jpg") && resolve(url).is_some()
-        || resolve(url).is_some()
+    resolve(url).is_some()
 }
 
 #[derive(Clone)]
