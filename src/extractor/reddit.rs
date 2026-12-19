@@ -564,7 +564,7 @@ mod tests {
             parse_mode(&Url::parse("https://www.reddit.com/top").unwrap()),
             Some(Mode::Subreddit { subreddit, sort }) if subreddit.is_empty() && sort == "top"
         ));
-        assert!(parse_mode(&Url::parse("https://i.redd.it/xyz.jpg").unwrap()).is_none());
+        assert!(matches!(parse_mode(&Url::parse("https://i.redd.it/xyz.jpg").unwrap()), Some(Mode::Image { .. })));
     }
 
     #[test]
