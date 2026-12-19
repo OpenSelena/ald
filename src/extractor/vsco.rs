@@ -184,7 +184,7 @@ fn media_date(media: &Value) -> String {
         Some(Value::Object(obj)) => obj
             .get("sec")
             .and_then(Value::as_i64)
-            .map(|sec| crate::extractor::epoch_to_iso(sec))
+            .map(crate::extractor::epoch_to_iso)
             .unwrap_or_default(),
         Some(other) => crate::extractor::timestamp_to_iso(other),
         None => String::new(),
