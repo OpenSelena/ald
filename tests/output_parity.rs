@@ -159,6 +159,14 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("cien", "{category}/{author[name]}/{post_id} {name}", "{num:>02} {filename}.{extension}", "{post_id}_{num}"),
         ("fantia", "{category}/{fanclub_id}", "{post_id}_{file_id}.{extension}", "{post_id}_{file_id}"),
         ("subscribestar", "{category}/{author_name}", "{post_id}_{id}.{extension}", "{id}"),
+        // Continuation batch C6 (image hosts part 2)
+        ("catbox", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{filename}"),
+        ("imagebam", "{category}/{title} {gallery_key}", "{num:>03} {filename}.{extension}", "{gallery_key}_{image_key}"),
+        ("imagefap", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:?/_/>04}{filename}.{extension}", "{gallery_id}_{image_id}"),
+        ("imgbb", "{category}/{user[name]:?//}{user[id]:? (/)/}/{album[title]} ({album[id]})", "{title} ({id}).{extension}", "{user[id]} {id}"),
+        ("imgbox", "{category}/{title} - {gallery_key}", "{num:>03}-{filename}.{extension}", "{gallery_key}_{image_key}"),
+        ("lensdump", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("telegraph", "{category}/{slug}", "{num_formatted}_{filename}.{extension}", "{slug}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -259,6 +267,20 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("cien", vec![("category", "cien"), ("author", r#"{"name":"Alice","id":"123"}"#), ("post_id", "4567"), ("name", "My Article"), ("num", "2"), ("filename", "img1"), ("extension", "jpg")], "cien/Alice/4567 My Article", "02 img1.jpg", "4567_2"),
         ("fantia", vec![("category", "fantia"), ("fanclub_id", "6939"), ("post_id", "111"), ("file_id", "222"), ("extension", "jpg")], "fantia/6939", "111_222.jpg", "111_222"),
         ("subscribestar", vec![("category", "subscribestar"), ("author_name", "Alice"), ("post_id", "p1"), ("id", "f1"), ("extension", "jpg")], "subscribestar/Alice", "p1_f1.jpg", "f1"),
+        ("catbox", vec![("category", "catbox"), ("album_name", "Album"), ("album_id", "alb1"), ("filename", "file"), ("extension", "jpg")], "catbox/Album (alb1)", "file.jpg", "alb1_file"),
+        ("catbox", vec![("category", "catbox"), ("filename", "doc"), ("extension", "txt"), ("_directory_format", "{category}"), ("_archive_format", "{filename}")], "catbox", "doc.txt", "doc"),
+        ("imagebam", vec![("category", "imagebam"), ("title", "Gallery"), ("gallery_key", "G1"), ("num", "2"), ("filename", "photo"), ("image_key", "M1"), ("extension", "jpg")], "imagebam/Gallery G1", "002 photo.jpg", "G1_M1"),
+        ("imagebam", vec![("category", "imagebam"), ("filename", "photo"), ("image_key", "M2"), ("extension", "jpg"), ("_directory_format", "{category}"), ("_filename_format", "{filename}.{extension}"), ("_archive_format", "{image_key}")], "imagebam", "photo.jpg", "M2"),
+        ("imagefap", vec![("category", "imagefap"), ("gallery_id", "123"), ("title", "Sunset"), ("num", "5"), ("filename", "999"), ("image_id", "999"), ("extension", "jpg")], "imagefap/123 Sunset", "imagefap_123_0005_999.jpg", "123_999"),
+        ("imagefap", vec![("category", "imagefap"), ("gallery_id", "123"), ("title", "Sunset"), ("filename", "abc"), ("image_id", "999"), ("extension", "jpg")], "imagefap/123 Sunset", "imagefap_123_abc.jpg", "123_999"),
+        ("imgbb", vec![("category", "imgbb"), ("user", r#"{"id":"u1","name":"Alice"}"#), ("album", r#"{"id":"a1","title":"Album"}"#), ("title", "Photo"), ("id", "img1"), ("extension", "jpg")], "imgbb/Alice (u1)/Album (a1)", "Photo (img1).jpg", "u1 img1"),
+        ("imgbb", vec![("category", "imgbb"), ("user", r#"{"id":"u1","name":"Alice"}"#), ("title", "Photo"), ("id", "img1"), ("extension", "jpg"), ("_directory_format", "{category}/{user[name]} ({user[id]})")], "imgbb/Alice (u1)", "Photo (img1).jpg", "u1 img1"),
+        ("imgbb", vec![("category", "imgbb"), ("title", "Photo"), ("id", "img1"), ("extension", "jpg"), ("_directory_format", "{category}/{user[name]:?//}{user[id]:? (/)/}")], "imgbb", "Photo (img1).jpg", " img1"),
+        ("imgbox", vec![("category", "imgbox"), ("title", "Trip"), ("gallery_key", "g12345abcde"), ("image_key", "1234abcd"), ("num", "1"), ("filename", "photo_one"), ("extension", "png")], "imgbox/Trip - g12345abcde", "001-photo_one.png", "g12345abcde_1234abcd"),
+        ("imgbox", vec![("category", "imgbox"), ("image_key", "1234abcd"), ("filename", "photo_one"), ("extension", "png"), ("_directory_format", "{category}"), ("_filename_format", "{filename}.{extension}"), ("_archive_format", "{image_key}")], "imgbox", "photo_one.png", "1234abcd"),
+        ("lensdump", vec![("category", "lensdump"), ("gallery_id", "alb1"), ("title", "Album"), ("num", "3"), ("extension", "png")], "lensdump/alb1 Album", "lensdump_alb1_003.png", "alb1_3"),
+        ("lensdump", vec![("category", "lensdump"), ("id", "key1"), ("title", "My Pic"), ("extension", "webp"), ("_directory_format", "{category}"), ("_filename_format", "{category}_{id}{title:?_//}.{extension}"), ("_archive_format", "{id}")], "lensdump", "lensdump_key1_My Pic.webp", "key1"),
+        ("telegraph", vec![("category", "telegraph"), ("slug", "Post-01-01"), ("num_formatted", "01"), ("filename", "abc"), ("extension", "png"), ("num", "1")], "telegraph/Post-01-01", "01_abc.png", "Post-01-01_1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

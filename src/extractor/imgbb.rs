@@ -52,7 +52,29 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn parse_data_objects(html: &str, album_title: &str, user_hint: &str) -> Vec<MediaItem> {
+fn parse_user_json(html: &str) -> Option<String> {
+    let raw = between(html, "CHV.obj.resource=", "};");
+    if raw.is_empty() {
+        return None;
+    }
+    let parsed = serde_json::from_str::<Value>(&format!("{raw}}}"))
+        .or_else(|_| serde_json::from_str::<Value>(raw))
+        .ok()?;
+    let user = parsed.get("user")?;
+    if user.is_null() || user.as_object().is_some_and(|o| o.is_empty()) {
+        return None;
+    }
+    Some(user.to_string())
+}
+
+fn parse_data_objects(
+    html: &str,
+    album_title: &str,
+    album_json: Option<&str>,
+    user_json: Option<&str>,
+    user_hint: &str,
+    directory_override: Option<&str>,
+) -> Vec<MediaItem> {
     let mut items = Vec::new();
     for chunk in html.split("data-object='").skip(1) {
         let Some(raw) = chunk.split('\'').next() else {
@@ -96,13 +118,42 @@ fn parse_data_objects(html: &str, album_title: &str, user_hint: &str) -> Vec<Med
         fields.insert("category".into(), "imgbb".into());
         fields.insert("id".into(), id.clone());
         fields.insert("title".into(), title);
-        if !album_title.is_empty() {
-            fields.insert("album".into(), album_title.to_string());
-        }
-        if !user_hint.is_empty() {
-            fields.insert("user".into(), user_hint.to_string());
-        }
         fields.insert("filename".into(), name);
+        if let Some(full_name) = image
+            .get("filename")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            fields.insert("name".into(), full_name.to_string());
+        }
+        if let Some(width) = post.get("width").and_then(Value::as_u64) {
+            fields.insert("width".into(), width.to_string());
+        }
+        if let Some(height) = post.get("height").and_then(Value::as_u64) {
+            fields.insert("height".into(), height.to_string());
+        }
+        if let Some(size) = image.get("size").and_then(Value::as_u64) {
+            fields.insert("size".into(), size.to_string());
+        }
+        if let Some(album) = album_json {
+            fields.insert("album".into(), album.to_string());
+        } else if !album_title.is_empty() {
+            fields.insert(
+                "album".into(),
+                serde_json::json!({"title": album_title}).to_string(),
+            );
+        }
+        if let Some(user) = user_json {
+            fields.insert("user".into(), user.to_string());
+        } else if !user_hint.is_empty() {
+            fields.insert(
+                "user".into(),
+                serde_json::json!({"name": user_hint, "username": user_hint}).to_string(),
+            );
+        }
+        if let Some(fmt) = directory_override {
+            fields.insert("_directory_format".into(), fmt.to_string());
+        }
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url: media_url.to_string(),
@@ -123,13 +174,48 @@ fn parse_single_image(id_hint: &str, html: &str) -> Result<MediaItem> {
     let title = unescape_html(
         between(html, "\"og:title\" content=\"", " hosted at ImgBB\"").trim(),
     );
+    let stem = Url::parse(&media_url)
+        .ok()
+        .and_then(|u| {
+            u.path_segments()
+                .and_then(|mut segs| segs.next_back().map(str::to_string))
+        })
+        .and_then(|leaf| leaf.rsplit_once('.').map(|(s, _)| s.to_string()))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| id.to_string());
     let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imgbb".into());
     fields.insert("id".into(), id.to_string());
     fields.insert("title".into(), title);
-    fields.insert("filename".into(), format!("imgbb_{id}"));
+    fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
+    let album_raw = between(html, "Added to <a", "</a>");
+    if !album_raw.is_empty() {
+        let album_id = between(&album_raw, "/album/", "\"");
+        let album_title = unescape_html(
+            album_raw
+                .rsplit_once('>')
+                .map(|(_, t)| t)
+                .unwrap_or("")
+                .trim(),
+        );
+        if !album_id.is_empty() || !album_title.is_empty() {
+            fields.insert(
+                "album".into(),
+                serde_json::json!({"id": album_id, "title": album_title}).to_string(),
+            );
+        }
+    }
+    if let Some(user) = parse_user_json(html) {
+        fields.insert("user".into(), user);
+    }
+    if !fields.contains_key("album") {
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{user[name]:?//}{user[id]:? (/)/}".into(),
+        );
+    }
     Ok(MediaItem {
         url: media_url,
         fields,
@@ -160,12 +246,22 @@ async fn paginate_chevereto_listing(
     initial_html: &str,
     pathname: &str,
     album_title: &str,
+    album_json: Option<&str>,
+    user_json: Option<&str>,
     user_hint: &str,
+    directory_override: Option<&str>,
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     if emit_item_batch(
-        parse_data_objects(initial_html, album_title, user_hint),
+        parse_data_objects(
+            initial_html,
+            album_title,
+            album_json,
+            user_json,
+            user_hint,
+            directory_override,
+        ),
         tx,
         &mut items,
     ) {
@@ -201,7 +297,14 @@ async fn paginate_chevereto_listing(
         let resp: Value = serde_json::from_slice(&raw)?;
         let html_chunk = resp.get("html").and_then(Value::as_str).unwrap_or("");
         if emit_item_batch(
-            parse_data_objects(html_chunk, album_title, user_hint),
+            parse_data_objects(
+                html_chunk,
+                album_title,
+                album_json,
+                user_json,
+                user_hint,
+                directory_override,
+            ),
             tx,
             &mut items,
         ) {
@@ -239,18 +342,39 @@ async fn extract_impl(
                 .await?;
             let title = unescape_html(between(&html, "property=\"og:title\" content=\"", "\""));
             let real_id = between(&html, "data-text=\"album-name\" href=\"https://ibb.co/album/", "\"");
-            let actual_path = if real_id.is_empty() {
-                pathname
+            let actual_id = if real_id.is_empty() {
+                id.clone()
             } else {
-                format!("/album/{real_id}")
+                real_id.to_string()
             };
+            let actual_path = format!("/album/{actual_id}");
+            let album_url = between(&html, "property=\"og:url\" content=\"", "\"");
+            let album_desc = unescape_html(between(
+                &html,
+                "property=\"og:description\" content=\"",
+                "\"",
+            ));
+            let album_count_raw = between(&html, "data-text=\"image-count\">", "<").trim();
+            let mut album_obj = serde_json::Map::new();
+            album_obj.insert("url".into(), Value::String(album_url.to_string()));
+            album_obj.insert("title".into(), Value::String(title.clone()));
+            album_obj.insert("description".into(), Value::String(album_desc));
+            album_obj.insert("id".into(), Value::String(actual_id));
+            if let Ok(count) = album_count_raw.parse::<u64>() {
+                album_obj.insert("count".into(), Value::from(count));
+            }
+            let album_json = Value::Object(album_obj).to_string();
+            let user_json = parse_user_json(&html);
             items = paginate_chevereto_listing(
                 ctx,
                 IBB_ROOT,
                 &html,
                 &actual_path,
                 &title,
+                Some(&album_json),
+                user_json.as_deref(),
                 "",
+                None,
                 tx,
             )
             .await?;
@@ -258,7 +382,22 @@ async fn extract_impl(
         Mode::User { user } => {
             let root = format!("https://{user}.imgbb.com");
             let html = ctx.client.get_text(&format!("{root}/"), &[]).await?;
-            items = paginate_chevereto_listing(ctx, &root, &html, "/", "", &user, tx).await?;
+            let user_json = parse_user_json(&html).unwrap_or_else(|| {
+                serde_json::json!({"name": user, "username": user}).to_string()
+            });
+            items = paginate_chevereto_listing(
+                ctx,
+                &root,
+                &html,
+                "/",
+                "",
+                None,
+                Some(&user_json),
+                &user,
+                Some("{category}/{user[name]} ({user[id]})"),
+                tx,
+            )
+            .await?;
         }
     }
     Ok(Extraction {
@@ -275,6 +414,18 @@ impl Extractor for ImgbbExtractor {
 
     fn category(&self) -> &'static str {
         "imgbb"
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]:?//}{user[id]:? (/)/}/{album[title]} ({album[id]})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{title} ({id}).{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{user[id]} {id}"
     }
 
     fn matches(&self, url: &Url) -> bool {
@@ -321,7 +472,7 @@ mod tests {
         let obj_json = r#"{"id_encoded":"img1","title":"One","image":{"name":"one","extension":"png","url":"https://i.ibb.co/img1/one.png"}}"#;
         let enc = percent_encoding::utf8_percent_encode(obj_json, percent_encoding::NON_ALPHANUMERIC);
         let list_html = format!("<div data-object='{enc}'></div>");
-        let items = parse_data_objects(&list_html, "Alb", "");
+        let items = parse_data_objects(&list_html, "Alb", None, None, "", None);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://i.ibb.co/img1/one.png");
         assert_eq!(items[0].fields["extension"], "png");

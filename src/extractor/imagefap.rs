@@ -113,6 +113,26 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
+fn nameext_from_url(raw_url: &str) -> (String, String) {
+    let leaf = Url::parse(raw_url)
+        .ok()
+        .and_then(|u| u.path_segments().and_then(|mut s| s.next_back().map(str::to_string)))
+        .unwrap_or_default();
+    match leaf.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => (stem.to_string(), ext.to_ascii_lowercase()),
+        _ => (leaf, String::new()),
+    }
+}
+
+fn parse_int_str(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || !trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let stripped = trimmed.trim_start_matches('0');
+    Some(if stripped.is_empty() { "0".to_string() } else { stripped.to_string() })
+}
+
 fn check_human_verification(final_url: &Url) -> Result<()> {
     if final_url.path().ends_with("/human-verification") {
         return Err(anyhow!(
@@ -130,14 +150,26 @@ fn parse_single_image(id: &str, html: &str) -> Result<MediaItem> {
     let media_url = join_url(ROOT, raw_url);
     let gallery_id = between(html, "id=\"galleryid_input\" value=\"", "\"").to_string();
     let title = unescape_html(between(html, "<title>", "<").trim());
-    let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+    let (stem, url_ext) = nameext_from_url(&media_url);
+    let ext = if url_ext.is_empty() {
+        extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string())
+    } else {
+        url_ext
+    };
+    let raw_image_id = between(html, "id=\"imageid_input\" value=\"", "\"");
+    let image_id = if raw_image_id.is_empty() {
+        parse_int_str(&stem).unwrap_or_else(|| stem.clone())
+    } else {
+        raw_image_id.to_string()
+    };
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imagefap".into());
     fields.insert("id".into(), id.to_string());
+    fields.insert("image_id".into(), image_id);
     fields.insert("gallery_id".into(), gallery_id);
     fields.insert("title".into(), title);
-    fields.insert("filename".into(), format!("imagefap_{id}"));
+    fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
     Ok(MediaItem {
         url: media_url,
@@ -259,17 +291,26 @@ async fn extract_imagefap_impl(
                 for media_url in batch {
                     idx += 1;
                     let num = idx;
-                    let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+                    let (stem, url_ext) = nameext_from_url(&media_url);
+                    let ext = if url_ext.is_empty() {
+                        extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string())
+                    } else {
+                        url_ext
+                    };
+                    let image_id = parse_int_str(&stem).unwrap_or_else(|| num.to_string());
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "imagefap".into());
                     fields.insert("id".into(), id.clone());
+                    fields.insert("gallery_id".into(), id.clone());
+                    fields.insert("image_id".into(), image_id);
                     fields.insert("title".into(), title.clone());
                     fields.insert("user".into(), uploader.clone());
+                    fields.insert("uploader".into(), uploader.clone());
                     fields.insert("num".into(), num.to_string());
                     if total > 0 {
                         fields.insert("count".into(), total.to_string());
                     }
-                    fields.insert("filename".into(), format!("imagefap_{id}_{num:04}"));
+                    fields.insert("filename".into(), stem);
                     fields.insert("extension".into(), ext);
                     let item = MediaItem {
                         url: media_url,
@@ -369,6 +410,18 @@ async fn extract_imagefap_impl(
             })
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:?/_/>04}{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{image_id}"
+    }
+
 }
 
 #[cfg(test)]

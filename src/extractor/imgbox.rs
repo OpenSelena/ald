@@ -92,6 +92,7 @@ fn parse_image_page(key: &str, html: &str, gallery_key: &str, gallery_title: &st
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imgbox".into());
     fields.insert("id".into(), key.to_string());
+    fields.insert("image_key".into(), key.to_string());
     if !gallery_key.is_empty() {
         fields.insert("gallery_key".into(), gallery_key.to_string());
         fields.insert("title".into(), gallery_title.to_string());
@@ -140,8 +141,14 @@ impl Extractor for ImgboxExtractor {
         match mode {
             Mode::Image { key } => {
                 let html = ctx.client.get_text(&format!("{ROOT}/{key}"), &[]).await?;
+                let mut item = parse_image_page(&key, &html, "", "")?;
+                item.fields.insert("_directory_format".into(), "{category}".into());
+                item.fields
+                    .insert("_filename_format".into(), "{filename}.{extension}".into());
+                item.fields
+                    .insert("_archive_format".into(), "{image_key}".into());
                 Ok(Extraction {
-                    items: vec![parse_image_page(&key, &html, "", "")?],
+                    items: vec![item],
                     queue: Vec::new(),
                 })
             }
@@ -169,6 +176,18 @@ impl Extractor for ImgboxExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{title} - {gallery_key}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}-{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_key}_{image_key}"
+    }
+
 }
 
 #[cfg(test)]

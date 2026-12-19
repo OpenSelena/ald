@@ -92,6 +92,8 @@ impl Extractor for CatboxExtractor {
                 fields.insert("id".into(), stem.clone());
                 fields.insert("filename".into(), stem);
                 fields.insert("extension".into(), ext);
+                fields.insert("_directory_format".into(), "{category}".into());
+                fields.insert("_archive_format".into(), "{filename}".into());
                 return Ok(Extraction {
                     items: vec![MediaItem {
                         url,

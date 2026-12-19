@@ -123,7 +123,10 @@ fn parse_album_page(html: &str, album_id: &str) -> Vec<MediaItem> {
             fields.insert("id".into(), image_id.to_string());
         }
         if !img_title.is_empty() {
-            fields.insert("title".into(), img_title);
+            fields.insert("image_title".into(), img_title);
+        }
+        if !album_title.is_empty() {
+            fields.insert("title".into(), album_title.clone());
         }
         fields.insert(
             "filename".into(),
@@ -158,14 +161,7 @@ fn parse_single_image_html(html: &str, key: &str) -> Option<MediaItem> {
     if !title.is_empty() {
         fields.insert("title".into(), title.clone());
     }
-    fields.insert(
-        "filename".into(),
-        if title.is_empty() {
-            format!("lensdump_{key}")
-        } else {
-            format!("lensdump_{key}_{title}")
-        },
-    );
+    fields.insert("filename".into(), key.to_string());
     if let Some(ext) = extension_from_url(&img_url) {
         fields.insert("extension".into(), ext);
     }
@@ -196,8 +192,16 @@ impl Extractor for LensdumpExtractor {
             Mode::Image { key } => {
                 let page_url = format!("{ROOT}/i/{key}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
+                let mut item = parse_single_image_html(&html, &key)
+                    .ok_or_else(|| anyhow!("lensdump {key}: image not found"))?;
+                item.fields.insert("_directory_format".into(), "{category}".into());
+                item.fields.insert(
+                    "_filename_format".into(),
+                    "{category}_{id}{title:?_//}.{extension}".into(),
+                );
+                item.fields.insert("_archive_format".into(), "{id}".into());
                 Ok(Extraction {
-                    items: parse_single_image_html(&html, &key).into_iter().collect(),
+                    items: vec![item],
                     queue: Vec::new(),
                 })
             }
@@ -216,6 +220,11 @@ impl Extractor for LensdumpExtractor {
                     let html = ctx.client.get_text(&page_url, &[]).await?;
                     items.extend(parse_album_page(&html, &id));
                     curr = next_pagination_url(&html);
+                }
+                let count = items.len();
+                for (idx, item) in items.iter_mut().enumerate() {
+                    item.fields.insert("num".into(), (idx + 1).to_string());
+                    item.fields.insert("count".into(), count.to_string());
                 }
                 Ok(Extraction {
                     items,
@@ -254,6 +263,18 @@ impl Extractor for LensdumpExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
+    }
+
 }
 
 #[cfg(test)]

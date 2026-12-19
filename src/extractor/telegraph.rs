@@ -23,6 +23,8 @@ fn parse_slug(url: &Url) -> Option<String> {
 
 fn parse_gallery_html(html: &str, url_slug: &str) -> Vec<MediaItem> {
     let title = unescape_html(between(html, r#"property="og:title" content=""#, "\""));
+    let description = unescape_html(between(html, r#"property="og:description" content=""#, "\""));
+    let date = unescape_html(between(html, r#"property="article:published_time" content=""#, "\""));
     let author = unescape_html(between(html, r#"property="article:author" content=""#, "\""));
     let canonical = unescape_html(between(html, r#"rel="canonical" href=""#, "\""));
     let slug = canonical
@@ -62,6 +64,7 @@ fn parse_gallery_html(html: &str, url_slug: &str) -> Vec<MediaItem> {
     }
 
     let pad = raw_entries.len().to_string().len().max(1);
+    let count = raw_entries.len();
     let mut items = Vec::new();
     for (idx, (media_url, caption)) in raw_entries.into_iter().enumerate() {
         let num = idx + 1;
@@ -78,14 +81,23 @@ fn parse_gallery_html(html: &str, url_slug: &str) -> Vec<MediaItem> {
         if !title.is_empty() {
             fields.insert("title".into(), title.clone());
         }
+        if !description.is_empty() {
+            fields.insert("description".into(), description.clone());
+        }
+        if !date.is_empty() {
+            fields.insert("date".into(), date.clone());
+        }
         if !author.is_empty() {
             fields.insert("author".into(), author.clone());
         }
         if !caption.is_empty() {
             fields.insert("caption".into(), caption);
         }
+        fields.insert("post_url".into(), format!("{ROOT}/{slug}"));
+        fields.insert("count".into(), count.to_string());
         fields.insert("num".into(), num.to_string());
-        fields.insert("filename".into(), format!("{num_fmt}_{orig_stem}"));
+        fields.insert("num_formatted".into(), num_fmt);
+        fields.insert("filename".into(), orig_stem.to_string());
         if let Some(ext) = extension_from_url(&media_url) {
             fields.insert("extension".into(), ext);
         }
@@ -120,6 +132,18 @@ impl Extractor for TelegraphExtractor {
             queue: Vec::new(),
         })
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{slug}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num_formatted}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{slug}_{num}"
+    }
+
 }
 
 #[cfg(test)]

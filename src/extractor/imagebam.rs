@@ -103,18 +103,26 @@ fn parse_image_html(path: &str, html: &str) -> Result<MediaItem> {
     let media_url = format!("https://images{rest_url}");
     let key = path.rsplit('/').next().unwrap_or("").to_string();
     let alt_name = unescape_html(between(html, "alt=\"", "\"").trim());
-    let ext = alt_name
+    let (alt_stem, alt_ext) = alt_name
         .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .filter(|e| !e.is_empty() && e.len() <= 8)
-        .or_else(|| extension_from_url(&media_url))
-        .unwrap_or_else(|| "jpg".to_string());
+        .map(|(s, e)| (s.to_string(), e.to_ascii_lowercase()))
+        .unwrap_or_else(|| (alt_name.clone(), String::new()));
+    let stem = if alt_stem.is_empty() {
+        key.clone()
+    } else {
+        alt_stem
+    };
+    let ext = if !alt_ext.is_empty() && alt_ext.len() <= 8 {
+        alt_ext
+    } else {
+        extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string())
+    };
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "imagebam".into());
     fields.insert("id".into(), key.clone());
-    fields.insert("title".into(), alt_name);
-    fields.insert("filename".into(), format!("imagebam_{key}"));
+    fields.insert("image_key".into(), key);
+    fields.insert("filename".into(), stem);
     fields.insert("extension".into(), ext);
     Ok(MediaItem {
         url: media_url,
@@ -155,8 +163,14 @@ impl Extractor for ImagebamExtractor {
                     .client
                     .get_text(&format!("{ROOT}{path}"), &[("Cookie", COOKIE_HDR)])
                     .await?;
+                let mut item = parse_image_html(&path, &html)?;
+                item.fields.insert("_directory_format".into(), "{category}".into());
+                item.fields
+                    .insert("_filename_format".into(), "{filename}.{extension}".into());
+                item.fields
+                    .insert("_archive_format".into(), "{image_key}".into());
                 Ok(Extraction {
-                    items: vec![parse_image_html(&path, &html)?],
+                    items: vec![item],
                     queue: Vec::new(),
                 })
             }
@@ -199,10 +213,9 @@ impl Extractor for ImagebamExtractor {
                     if let Ok(mut item) = parse_image_html(&img_path, &html) {
                         item.fields.insert("gallery_key".into(), key.clone());
                         item.fields.insert("gallery".into(), gallery_title.clone());
+                        item.fields.insert("title".into(), gallery_title.clone());
                         item.fields.insert("num".into(), num.to_string());
                         item.fields.insert("count".into(), count.to_string());
-                        item.fields
-                            .insert("filename".into(), format!("imagebam_{key}_{num:03}"));
                         items.push(item);
                     }
                 }
@@ -213,6 +226,18 @@ impl Extractor for ImagebamExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{title} {gallery_key}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_key}_{image_key}"
+    }
+
 }
 
 #[cfg(test)]

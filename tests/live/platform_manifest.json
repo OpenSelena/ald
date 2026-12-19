@@ -408,7 +408,7 @@
     },
     "imagebam": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "http://images3.imagebam.com/1d/8c/44/94d56c502511890.png",
+      "smoke_url": "https://www.imagebam.com/gallery/adz2y0f9574bjpmonaismyrhtjgvey4o",
       "status": "upstream-blocked"
     },
     "imagechest": {
@@ -418,7 +418,7 @@
     },
     "imagefap": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://beta.imagefap.com/gallery.php?gid=7102714",
+      "smoke_url": "https://www.imagefap.com/gallery/7102714",
       "status": "upstream-blocked"
     },
     "imagehost": {
@@ -438,12 +438,12 @@
     },
     "imgbb": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://folkie.imgbb.com",
+      "smoke_url": "https://ibb.co/album/jyYWqL",
       "status": "upstream-blocked"
     },
     "imgbox": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://i.imgbox.com/ivEi0Dgm.jpg",
+      "smoke_url": "https://imgbox.com/g/JaX5V5HX7g",
       "status": "upstream-blocked"
     },
     "imgpile": {
@@ -548,7 +548,7 @@
     },
     "lensdump": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://c.l3n.co/i/tyoAyM.webp",
+      "smoke_url": "https://lensdump.com/i/tyoAyM",
       "status": "upstream-blocked"
     },
     "lexica": {
