@@ -199,6 +199,16 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("tapas", "{category}/{series[title]}/{id} {title}", "{num:>02}.{extension}", "{id}_{num}"),
         ("vk", "{category}/{user[name]|user[id]}", "{id}.{extension}", "{user[id]}_{id}"),
         ("redgifs", "{category}", "{category}_{gallery:?//[:11]}{num:?_/_/>02}{id}.{extension}", "{id}"),
+        // Continuation batch C11 (gallery/photo sites)
+        ("wikifeet", "{category}/{celebrity}", "{category}_{celeb}_{pid}.{extension}", "{type}_{celeb}_{pid}"),
+        ("fapello", "{category}/{model}", "{model}_{id}.{extension}", "{type}_{model}_{id}"),
+        ("ahottie", "{category}/{date:%Y-%m-%d} {title} ({gallery_id})", "{num:>03}.{extension}", "{gallery_id}_{num}_{filename}"),
+        ("cfake", "{category}/{type}/{type_name} ({type_id})", "{category}_{type_name}_{id}.{extension}", "{id}"),
+        ("architizer", "{category}/{firm}/{title}", "{filename}.{extension}", "{gid}_{num}"),
+        ("listal", "{category}/{title}", "{id}_{filename}.{extension}", "{id}/{filename}"),
+        ("myportfolio", "{category}/{user}/{title}", "{num:>02}.{extension}", "{user}_{filename}"),
+        ("lightroom", "{category}/{user}/{title}", "{num:>04}_{id}.{extension}", "{id}"),
+        ("desktopography", "{category}", "{filename}.{extension}", "{filename}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -352,6 +362,15 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("redgifs", vec![("category", "redgifs"), ("id", "abc"), ("gallery", ""), ("num", "0"), ("extension", "mp4")], "redgifs", "redgifs_abc.mp4", "abc"),
         ("redgifs", vec![("category", "redgifs"), ("id", "def"), ("gallery", "gal1234567890"), ("num", "1"), ("extension", "mp4")], "redgifs", "redgifs_gal12345678_01_def.mp4", "def"),
         ("redgifs", vec![("category", "redgifs"), ("userName", "alice"), ("id", "abc"), ("gallery", ""), ("num", "0"), ("extension", "mp4"), ("_directory_format", "{category}/{userName}")], "redgifs/alice", "redgifs_abc.mp4", "abc"),
+        ("wikifeet", vec![("category", "wikifeet"), ("celebrity", "Chris Hemsworth"), ("celeb", "Chris_Hemsworth"), ("pid", "123"), ("type", "men"), ("extension", "jpg")], "wikifeet/Chris Hemsworth", "wikifeet_Chris_Hemsworth_123.jpg", "men_Chris_Hemsworth_123"),
+        ("fapello", vec![("category", "fapello"), ("model", "alice"), ("id", "123"), ("type", "photo"), ("filename", "file"), ("extension", "jpg")], "fapello/alice", "alice_123.jpg", "photo_alice_123"),
+        ("ahottie", vec![("category", "ahottie"), ("date", "2024-05-06T00:00:00Z"), ("title", "Album"), ("gallery_id", "g1"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "ahottie/2024-05-06 Album (g1)", "002.jpg", "g1_2_img"),
+        ("cfake", vec![("category", "cfake"), ("type", "celebrity"), ("type_name", "Jane Doe"), ("type_id", "42"), ("id", "999"), ("extension", "jpg")], "cfake/celebrity/Jane Doe (42)", "cfake_Jane Doe_999.jpg", "999"),
+        ("architizer", vec![("category", "architizer"), ("firm", "Firm"), ("title", "Project"), ("filename", "photo"), ("gid", "g1"), ("num", "3"), ("extension", "jpg")], "architizer/Firm/Project", "photo.jpg", "g1_3"),
+        ("listal", vec![("category", "listal"), ("title", "Gallery"), ("id", "123"), ("filename", "photo"), ("extension", "jpg")], "listal/Gallery", "123_photo.jpg", "123/photo"),
+        ("myportfolio", vec![("category", "myportfolio"), ("user", "andrew"), ("title", "Project"), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "myportfolio/andrew/Project", "02.jpg", "andrew_photo"),
+        ("lightroom", vec![("category", "lightroom"), ("user", "user1"), ("title", "Album"), ("num", "12"), ("id", "asset1"), ("extension", "jpg")], "lightroom/user1/Album", "0012_asset1.jpg", "asset1"),
+        ("desktopography", vec![("category", "desktopography"), ("filename", "wallpaper"), ("extension", "jpg")], "desktopography", "wallpaper.jpg", "wallpaper"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

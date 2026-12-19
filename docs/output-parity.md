@@ -20,11 +20,11 @@ reviewed exclusions recorded for final parity acceptance.
 | 8muses | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | adultempire | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | agnph | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| ahottie | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| ahottie | C11 | adopted | {category}/{date:%Y-%m-%d} {title} ({gallery_id}) | {num:>03}.{extension} | {gallery_id}_{num}_{filename} | golden tests in tests/output_parity.rs |
 | allporncomic | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | ao3 | B | adopted | {category}/{author} | {id} {title}.{extension} | {id}.{extension} | golden tests in tests/output_parity.rs |
 | arcalive | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| architizer | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| architizer | C11 | adopted | {category}/{firm}/{title} | {filename}.{extension} | {gid}_{num} | golden tests in tests/output_parity.rs |
 | arena | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | artstation | core | adopted | {category}/{userinfo[username]} | {category}_{id}_{asset[id]}_{title}.{extension} | {asset[id]} | golden tests in tests/output_parity.rs |
 | aryion | C2 | adopted | {category}/{user!l}/{path:I} | {id} {title}.{extension} | {id} | golden tests in tests/output_parity.rs |
@@ -40,7 +40,7 @@ reviewed exclusions recorded for final parity acceptance.
 | booth | B | adopted | {category}/{shop[name]}/{id} {name} | {num:>02} {filename}.{extension} | {id}_{filename} | golden tests in tests/output_parity.rs |
 | bunkr | C4 | adopted | {category} | {filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | catbox | C6 | adopted | {category}/{album_name} ({album_id}) | {filename}.{extension} | {album_id}_{filename} | golden tests in tests/output_parity.rs |
-| cfake | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| cfake | C11 | adopted | {category}/{type}/{type_name} ({type_id}) | {category}_{type_name}_{id}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | chevereto | C4 | adopted | {category}/{user}/{album} | {filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | cien | C5 | adopted | {category}/{author[name]}/{post_id} {name} | {num:>02} {filename}.{extension} | {post_id}_{num} | golden tests in tests/output_parity.rs |
 | civitai | core | adopted | {category}/{user[username]}/images | {file[id]}.{extension} | {file[uuid]} | golden tests in tests/output_parity.rs |
@@ -52,7 +52,7 @@ reviewed exclusions recorded for final parity acceptance.
 | danbooru | core | adopted | {category}/{search_tags} | {category}_{id}_{filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | dandadan | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | dankefuerslesen | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| desktopography | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| desktopography | C11 | adopted | {category} | {filename}.{extension} | {filename} | golden tests in tests/output_parity.rs |
 | deviantart | core | adopted | {category}/{username} | {category}_{index}_{title}.{extension} | g_{_username}_{index}.{extension} | golden tests in tests/output_parity.rs |
 | directlink | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | discord | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -66,7 +66,7 @@ reviewed exclusions recorded for final parity acceptance.
 | fansly | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | fantia | C5 | adopted | {category}/{fanclub_id} | {post_id}_{file_id}.{extension} | {post_id}_{file_id} | golden tests in tests/output_parity.rs |
 | fapachi | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| fapello | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| fapello | C11 | adopted | {category}/{model} | {model}_{id}.{extension} | {type}_{model}_{id} | golden tests in tests/output_parity.rs |
 | fikfap | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | filester | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | fitnakedgirls | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -120,8 +120,8 @@ reviewed exclusions recorded for final parity acceptance.
 | leakgallery | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | lensdump | C6 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | lexica | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| lightroom | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| listal | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| lightroom | C11 | adopted | {category}/{user}/{title} | {num:>04}_{id}.{extension} | {id} | golden tests in tests/output_parity.rs |
+| listal | C11 | adopted | {category}/{title} | {id}_{filename}.{extension} | {id}/{filename} | golden tests in tests/output_parity.rs |
 | livedoor | C8 | adopted | {category}/{post[user]} | {post[id]}_{post[title]}_{num:>02}.{extension} | {post[id]}_{hash} | golden tests in tests/output_parity.rs |
 | lofter | C8 | adopted | {category}/{blog_name} | {id}_{num}.{extension} | {id}_{num} | golden tests in tests/output_parity.rs |
 | lolisafe | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -146,7 +146,7 @@ reviewed exclusions recorded for final parity acceptance.
 | moebooru | C1 | adopted | {category} | {category}_{id}_{md5}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | motherless | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | myhentaigallery | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| myportfolio | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| myportfolio | C11 | adopted | {category}/{user}/{title} | {num:>02}.{extension} | {user}_{filename} | golden tests in tests/output_parity.rs |
 | naver-blog | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | naver-chzzk | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | naver-webtoon | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -253,7 +253,7 @@ reviewed exclusions recorded for final parity acceptance.
 | weibo | C8 | adopted | {category}/{user[screen_name]} | {status[id]}_{num:>02}.{extension} | {status[id]}_{num} | golden tests in tests/output_parity.rs |
 | whyp | C7 | adopted | {category}/{user[username]} ({user[id]}) | {id} {title}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | wikiart | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| wikifeet | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| wikifeet | C11 | adopted | {category}/{celebrity} | {category}_{celeb}_{pid}.{extension} | {type}_{celeb}_{pid} | golden tests in tests/output_parity.rs |
 | wikimedia | C10 | adopted | {category} | {filename} ({sha1[:8]}).{extension} | {sha1} | golden tests in tests/output_parity.rs |
 | xasiat | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | xenforo | core | adopted | {category}/{thread[section]}/{thread[title]} ({thread[id]}) | {post[id]}_{num:>02}{id:?_//}_{filename}.{extension} | {post[id]}/{type[0]}{id}_{filename} | golden tests in tests/output_parity.rs |
