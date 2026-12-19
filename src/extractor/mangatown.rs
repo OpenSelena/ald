@@ -124,6 +124,17 @@ impl Extractor for MangatownExtractor {
         }
         Ok(out.queue)
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
+    }
 }
 
 async fn extract_mangatown_impl(
@@ -226,20 +237,6 @@ async fn extract_mangatown_impl(
             })
         }
     }
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{manga}_{chapter}{chapter_minor}_{page}"
-    }
-
 }
 
 #[cfg(test)]
