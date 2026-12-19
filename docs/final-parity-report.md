@@ -41,6 +41,15 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     flipped Inkbunny and Iwara to `working`; FurAffinity/Newgrounds/Weasyl
     observed GitHub-IP 403 and Aryion empty success, so they stay
     `upstream-blocked` with run-specific rationales.
+  - Continuation batch C3 (manga readers): Manganelo, MangaFreak, MangaHere,
+    MangaPark, MangaRead, MangaTaro, MangaTown, Comick, and DynastyScans
+    adopt the shared ChapterExtractor directory/filename/archive formats
+    (with Comick covers and DynastyScans image overrides), and Mangoxo adopts
+    its album formats. Live smoke (GitHub runs 50520496335, 50521514172)
+    flipped DynastyScans, MangaHere, MangaRead, MangaTaro, and MangaTown to
+    `working`; Comick/MangaPark/Mangoxo observed GitHub-runner 403/405/network
+    failures and MangaFreak/Manganelo empty results, so they stay
+    `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden

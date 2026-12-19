@@ -187,7 +187,7 @@
       "status": "upstream-blocked"
     },
     "comick": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50520496335/50521514172 observed 403 from the runner IP.",
       "smoke_url": "https://comick.io/comic/00-boku-no-hero-academia/0nJzK-volume-1-en",
       "status": "upstream-blocked"
     },
@@ -242,9 +242,9 @@
       "status": "auth-required"
     },
     "dynastyscans": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: chapter smoke URL extracted 8 items in GitHub smoke runs 50520496335 and 50521514172.",
       "smoke_url": "http://dynasty-scans.com/chapters/hitoribocchi_no_oo_seikatsu_ch33",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "e621": {
       "rationale": "Verified via offline fixtures and/or recorded live responses. Smoke URL is a single bounded post; the previous unbounded rating:safe search URL timed out in smoke run 50472767468.",
@@ -612,29 +612,29 @@
       "status": "upstream-blocked"
     },
     "mangafreak": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50520496335/50521514172 observed empty success (no chapter rows scraped) from the runner.",
       "smoke_url": "https://ww2.mangafreak.me/Manga/Onepunch_Man",
       "status": "upstream-blocked"
     },
     "mangahere": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: chapter smoke URL extracted 5 items in GitHub smoke runs 50520496335 and 50521514172.",
       "smoke_url": "http://m.mangahere.co/manga/dongguo_xiaojie/c003.2/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "manganelo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50520496335/50521514172 observed empty success (no chapters queued) from the runner.",
       "smoke_url": "https://mangakakalot.gg/manga/aria",
       "status": "upstream-blocked"
     },
     "mangapark": {
-      "rationale": "Offline contract tests cover chapter/manga GraphQL operations, source selection queries, and metadata; live smoke verification pending.",
+      "rationale": "Offline contract tests cover chapter/manga GraphQL operations, source selection queries, and metadata; live smoke verification pending. GitHub smoke runs 50520496335/50521514172 observed 405 Method Not Allowed on POST /apo/ from the runner.",
       "smoke_url": "https://comicpark.org/title/114972-aria/6710214-en-ch.60.2",
       "status": "upstream-blocked"
     },
     "mangaread": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: chapter smoke URL extracted 6 items in GitHub smoke runs 50520496335 and 50521514172.",
       "smoke_url": "https://www.mangaread.org/manga/above-all-gods/chapter146-5/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "mangareader": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -642,17 +642,17 @@
       "status": "upstream-blocked"
     },
     "mangataro": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: manga smoke URL queued 47 chapter URLs in GitHub smoke runs 50520496335 and 50521514172.",
       "smoke_url": "https://mangataro.org/manga/hinmin-choujin-kanenashi-kun",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "mangatown": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: manga smoke URL queued 247 chapter URLs in GitHub smoke runs 50520496335 and 50521514172.",
       "smoke_url": "http://www.mangatown.com/manga/kimetsu_no_yaiba/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "mangoxo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50520496335/50521514172 observed network errors from the runner.",
       "smoke_url": "https://www.mangoxo.com/album/lzVOv1Q9",
       "status": "upstream-blocked"
     },
