@@ -452,6 +452,7 @@ fn extract_post_items_from_html_with_options(
     }
 }
 
+#[cfg(test)]
 fn extract_post_items_from_html(html: &str, user: &str) -> Option<Vec<MediaItem>> {
     let scope = extract_rehydration_scope(html)?;
     let post = scope.pointer("/webapp.video-detail/itemInfo/itemStruct")?;

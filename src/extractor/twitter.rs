@@ -604,16 +604,14 @@ impl TwitterOptions {
                 if self.videos == "false" || self.videos.is_empty() {
                     continue;
                 }
-                if self.videos == "ytdl" {
-                    if !item.url.starts_with("ytdl:") {
-                        let status_url = item
-                            .fields
-                            .get("id")
-                            .and_then(|id| item.fields.get("user").map(|user| (id, user)))
-                            .map(|(id, user)| format!("https://x.com/{user}/status/{id}"))
-                            .unwrap_or_else(|| item.url.clone());
-                        item.url = format!("ytdl:{status_url}");
-                    }
+                if self.videos == "ytdl" && !item.url.starts_with("ytdl:") {
+                    let status_url = item
+                        .fields
+                        .get("id")
+                        .and_then(|id| item.fields.get("user").map(|user| (id, user)))
+                        .map(|(id, user)| format!("https://x.com/{user}/status/{id}"))
+                        .unwrap_or_else(|| item.url.clone());
+                    item.url = format!("ytdl:{status_url}");
                 }
             } else if item.url.contains("pbs.twimg.com/media/") {
                 if let Ok(mut parsed) = Url::parse(&item.url) {
@@ -1447,6 +1445,7 @@ fn parse_timeline_with_options(
     (items, cursor, twitpic_batches)
 }
 
+#[cfg(test)]
 fn parse_timeline_with_twitpic(
     data: &Value,
     user_label: &str,
@@ -2734,12 +2733,16 @@ mod tests {
                 }
             }
         });
-        let mut options = TwitterOptions::default();
-        options.replies = "false".into();
+        let options = TwitterOptions {
+            replies: "false".into(),
+            ..Default::default()
+        };
         let (items, _, _) = parse_timeline_with_options(&data, "alice", &options);
         assert!(items.is_empty());
-        let mut options = TwitterOptions::default();
-        options.size = vec!["large".into(), "medium".into()];
+        let options = TwitterOptions {
+            size: vec!["large".into(), "medium".into()],
+            ..Default::default()
+        };
         let (mut items, _, _) = parse_timeline_with_options(&data, "alice", &options);
         options.adjust_items(&mut items);
         assert_eq!(items.len(), 1);
