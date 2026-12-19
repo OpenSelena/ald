@@ -263,6 +263,40 @@ fn video_url(post: &Value) -> Option<String> {
     None
 }
 
+fn tumblr_post_allowed(ctx: &Ctx<'_>, post: &Value) -> bool {
+    let Some(types) = ctx
+        .config
+        .extractor_value("tumblr", "posts")
+        .and_then(Value::as_str)
+    else {
+        return true;
+    };
+    if types == "all" {
+        return true;
+    }
+    if types.is_empty() {
+        return false;
+    }
+    let post_type = post.get("type").and_then(Value::as_str).unwrap_or("");
+    types.split(',').any(|item| item.trim() == post_type)
+}
+
+fn tumblr_reblog_allowed(ctx: &Ctx<'_>, post: &Value) -> bool {
+    match ctx.config.extractor_value("tumblr", "reblogs") {
+        Some(Value::Bool(false)) => {
+            post.get("reblogged_from_id").is_none()
+                && post.get("reblogged_root_id").is_none()
+                && post.pointer("/reblogged_from_id").is_none()
+                && post.get("reblog").is_none()
+        }
+        Some(Value::String(text)) if text == "false" => {
+            post.get("reblogged_from_id").is_none()
+                && post.get("reblogged_root_id").is_none()
+        }
+        _ => true,
+    }
+}
+
 fn post_items(post: &Value, blog_name: &str) -> Vec<MediaItem> {
     let get_str = |key: &str| post.get(key).and_then(Value::as_str).unwrap_or("").to_string();
     let id = match post.get("id") {
@@ -651,7 +685,9 @@ impl Extractor for TumblrExtractor {
                     break;
                 }
                 for post in &elements {
-                    items.extend(v2_post_items(post, &blog_name));
+                    if tumblr_post_allowed(ctx, post) && tumblr_reblog_allowed(ctx, post) {
+                        items.extend(v2_post_items(post, &blog_name));
+                    }
                 }
                 next_href = tl
                     .and_then(|t| t.pointer("/_links/next/href"))
@@ -670,7 +706,11 @@ impl Extractor for TumblrExtractor {
 
         if resolve_oauth1_tokens(ctx.config, "tumblr", api_key).is_some() {
             let mut items = Vec::new();
-            let mut offset = 0usize;
+            let mut offset = ctx
+                .config
+                .extractor_value("tumblr", "offset")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize;
             loop {
                 let endpoint = {
                     let mut serializer = Serializer::new(String::new());
@@ -729,7 +769,9 @@ impl Extractor for TumblrExtractor {
                             continue;
                         }
                     }
-                    items.extend(v2_post_items(post, &blog_name));
+                    if tumblr_post_allowed(ctx, post) && tumblr_reblog_allowed(ctx, post) {
+                        items.extend(v2_post_items(post, &blog_name));
+                    }
                 }
                 if past_day || matches!(mode, Mode::Post { .. }) || count < 20 {
                     break;
@@ -747,7 +789,11 @@ impl Extractor for TumblrExtractor {
         }
 
         let mut items = Vec::new();
-        let mut start = 0usize;
+        let mut start = ctx
+            .config
+            .extractor_value("tumblr", "offset")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
         loop {
             let endpoint = {
                 let mut serializer = Serializer::new(String::new());
@@ -794,7 +840,9 @@ impl Extractor for TumblrExtractor {
                         continue;
                     }
                 }
-                items.extend(post_items(post, &blog_name));
+                if tumblr_post_allowed(ctx, post) && tumblr_reblog_allowed(ctx, post) {
+                    items.extend(post_items(post, &blog_name));
+                }
             }
             if past_day || matches!(mode, Mode::Post { .. }) || count < PAGE_SIZE {
                 break;

@@ -65,8 +65,70 @@ fn resolve(url: &Url) -> Option<Mode> {
     }
 }
 
+fn api_base(ctx: &Ctx<'_>) -> String {
+    ctx.config
+        .extractor_value("mangadex", "api-server")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(API)
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn mangadex_extra_query(ctx: &Ctx<'_>) -> String {
+    let mut params: Vec<(String, String)> = Vec::new();
+    let ratings = match ctx.config.extractor_value("mangadex", "ratings") {
+        Some(Value::String(text)) => text
+            .split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        Some(Value::Bool(false)) => Vec::new(),
+        _ => ["safe", "suggestive", "erotica", "pornographic"]
+            .iter()
+            .map(|item| (*item).to_string())
+            .collect(),
+    };
+    for rating in ratings {
+        params.push(("contentRating[]".to_string(), rating));
+    }
+    if let Some(extra) = ctx
+        .config
+        .extractor_value("mangadex", "api-parameters")
+        .and_then(Value::as_object)
+    {
+        for (key, value) in extra {
+            let rendered = match value {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                Value::Bool(flag) => flag.to_string(),
+                _ => continue,
+            };
+            if let Some(existing) = params.iter_mut().find(|(k, _)| k == key) {
+                existing.1 = rendered;
+            } else {
+                params.push((key.clone(), rendered));
+            }
+        }
+    }
+    let mut serializer = Serializer::new(String::new());
+    for (key, value) in params {
+        serializer.append_pair(&key, &value);
+    }
+    serializer.finish()
+}
+
 fn language(ctx: &Ctx<'_>) -> String {
-    match ctx.config.extractor_value("mangadex", "language") {
+    match ctx
+        .config
+        .extractor_value("mangadex", "lang")
+        .or_else(|| ctx.config.extractor_value("mangadex", "language"))
+    {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         Some(Value::Array(list)) => list
             .first()
@@ -114,6 +176,7 @@ impl Extractor for MangadexExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported mangadex URL"))?;
+        let api = api_base(ctx);
         let ua = ctx
             .config
             .extractor_value("mangadex", "user-agent")
@@ -130,18 +193,29 @@ impl Extractor for MangadexExtractor {
             }
             Mode::Manga { uuid } => {
                 let lang = language(ctx);
+                if ctx.config.extractor_bool("mangadex", "covers", false) {
+                    queue.push(format!("{ROOT}/title/{uuid}?tab=art"));
+                }
+                let chapter_reverse = ctx.config.extractor_bool("mangadex", "chapter-reverse", false);
+                let order = if chapter_reverse { "desc" } else { "asc" };
                 let mut offset = 0usize;
                 loop {
-                    let query = Serializer::new(String::new())
+                    let mut serializer = Serializer::new(String::new());
+                    serializer
                         .append_pair("manga", &uuid)
                         .append_pair("translatedLanguage[]", &lang)
-                        .append_pair("order[chapter]", "asc")
+                        .append_pair("order[chapter]", order)
                         .append_pair("limit", "100")
-                        .append_pair("offset", &offset.to_string())
-                        .finish();
+                        .append_pair("offset", &offset.to_string());
+                    for (key, value) in
+                        url::form_urlencoded::parse(mangadex_extra_query(ctx).as_bytes())
+                    {
+                        serializer.append_pair(&key, &value);
+                    }
+                    let query = serializer.finish();
                     let data = ctx
                         .client
-                        .get_json(&format!("{API}/chapter?{query}"), &headers)
+                        .get_json(&format!("{api}/chapter?{query}"), &headers)
                         .await?;
                     let chapters: Vec<Value> = data
                         .get("data")
@@ -167,14 +241,20 @@ impl Extractor for MangadexExtractor {
             Mode::Author { uuid } => {
                 let mut offset = 0usize;
                 loop {
-                    let query = Serializer::new(String::new())
+                    let mut serializer = Serializer::new(String::new());
+                    serializer
                         .append_pair("author", &uuid)
                         .append_pair("limit", "100")
-                        .append_pair("offset", &offset.to_string())
-                        .finish();
+                        .append_pair("offset", &offset.to_string());
+                    for (key, value) in
+                        url::form_urlencoded::parse(mangadex_extra_query(ctx).as_bytes())
+                    {
+                        serializer.append_pair(&key, &value);
+                    }
+                    let query = serializer.finish();
                     let data = ctx
                         .client
-                        .get_json(&format!("{API}/manga?{query}"), &headers)
+                        .get_json(&format!("{api}/manga?{query}"), &headers)
                         .await?;
                     let mangas: Vec<Value> = data
                         .get("data")
@@ -210,7 +290,7 @@ impl Extractor for MangadexExtractor {
                 };
                 let data = ctx
                     .client
-                    .get_json(&format!("{API}/list/{uuid}"), &req_headers)
+                    .get_json(&format!("{api}/list/{uuid}"), &req_headers)
                     .await?;
                 if let Some(rels) = data.pointer("/data/relationships").and_then(Value::as_array) {
                     for rel in rels {
@@ -235,7 +315,7 @@ impl Extractor for MangadexExtractor {
                 let lang = language(ctx);
                 collect_chapter_feed(
                     ctx,
-                    &format!("{API}/list/{uuid}/feed"),
+                    &format!("{api}/list/{uuid}/feed"),
                     &lang,
                     "asc",
                     &req_headers,
@@ -255,7 +335,7 @@ impl Extractor for MangadexExtractor {
                 let lang = language(ctx);
                 collect_chapter_feed(
                     ctx,
-                    &format!("{API}/user/follows/manga/feed"),
+                    &format!("{api}/user/follows/manga/feed"),
                     &lang,
                     "desc",
                     &req_headers,
@@ -280,7 +360,7 @@ impl Extractor for MangadexExtractor {
                         .finish();
                     let data = ctx
                         .client
-                        .get_json(&format!("{API}/user/follows/manga?{query}"), &req_headers)
+                        .get_json(&format!("{api}/user/follows/manga?{query}"), &req_headers)
                         .await?;
                     let mangas = data
                         .get("data")
@@ -307,7 +387,7 @@ impl Extractor for MangadexExtractor {
             Mode::Covers { uuid } => {
                 let title = match ctx
                     .client
-                    .get_json(&format!("{API}/manga/{uuid}"), &headers)
+                    .get_json(&format!("{api}/manga/{uuid}"), &headers)
                     .await
                 {
                     Ok(data) => manga_title(data.get("data").unwrap_or(&data)),
@@ -322,7 +402,7 @@ impl Extractor for MangadexExtractor {
                         .finish();
                     let data = ctx
                         .client
-                        .get_json(&format!("{API}/cover?{query}"), &headers)
+                        .get_json(&format!("{api}/cover?{query}"), &headers)
                         .await?;
                     let covers: Vec<Value> = data
                         .get("data")
@@ -419,9 +499,10 @@ async fn chapter_items(
     uuid: &str,
     headers: &[(&str, &str)],
 ) -> Result<Vec<MediaItem>> {
+    let api = api_base(ctx);
     let data = ctx
         .client
-        .get_json(&format!("{API}/chapter/{uuid}"), headers)
+        .get_json(&format!("{api}/chapter/{uuid}"), headers)
         .await?;
     let chapter_obj = data.get("data").unwrap_or(&data);
     let attrs = chapter_obj.get("attributes");
@@ -455,7 +536,7 @@ async fn chapter_items(
     } else {
         match ctx
             .client
-            .get_json(&format!("{API}/manga/{manga_id}"), headers)
+            .get_json(&format!("{api}/manga/{manga_id}"), headers)
             .await
         {
             Ok(manga) => manga_title(manga.get("data").unwrap_or(&manga)),
@@ -465,7 +546,7 @@ async fn chapter_items(
 
     let server = ctx
         .client
-        .get_json(&format!("{API}/at-home/server/{uuid}"), headers)
+        .get_json(&format!("{api}/at-home/server/{uuid}"), headers)
         .await?;
     let base_url = server
         .get("baseUrl")
@@ -494,6 +575,13 @@ async fn chapter_items(
         })
         .unwrap_or_default();
 
+    let page_reverse = ctx
+        .config
+        .extractor_bool("mangadex", "page-reverse", false);
+    let mut files = files;
+    if page_reverse {
+        files.reverse();
+    }
     let mut items = Vec::new();
     for (index, file) in files.iter().enumerate() {
         let mut fields = BTreeMap::new();

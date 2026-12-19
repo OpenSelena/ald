@@ -699,6 +699,57 @@ async fn collect_app_illusts(
     Ok(())
 }
 
+fn apply_pixiv_options(ctx: &Ctx<'_>, items: &mut Vec<MediaItem>) {
+    let ugoira = ctx
+        .config
+        .extractor_value("pixiv", "ugoira")
+        .unwrap_or(&Value::Bool(true));
+    let allow_ugoira = !matches!(ugoira, Value::Bool(false))
+        && !matches!(ugoira, Value::String(text) if text == "false");
+    if !allow_ugoira {
+        items.retain(|item| {
+            item.fields.get("extension").map(String::as_str) != Some("zip")
+                && item.fields.get("ugoira").map(String::as_str) != Some("true")
+        });
+    }
+    if let Some(max_posts) = ctx
+        .config
+        .extractor_value("pixiv", "max-posts")
+        .and_then(Value::as_u64)
+    {
+        if max_posts > 0 {
+            let mut seen = std::collections::HashSet::new();
+            let mut count = 0u64;
+            let mut allowed_ids = std::collections::HashSet::new();
+            for item in items.iter() {
+                let id = item
+                    .fields
+                    .get("id")
+                    .or_else(|| item.fields.get("illust_id"))
+                    .cloned()
+                    .unwrap_or_default();
+                if seen.insert(id.clone()) {
+                    count += 1;
+                    if count <= max_posts {
+                        allowed_ids.insert(id);
+                    }
+                }
+            }
+            if count > max_posts {
+                items.retain(|item| {
+                    let id = item
+                        .fields
+                        .get("id")
+                        .or_else(|| item.fields.get("illust_id"))
+                        .cloned()
+                        .unwrap_or_default();
+                    allowed_ids.contains(&id)
+                });
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Extractor for PixivExtractor {
     fn name(&self) -> &'static str {
@@ -942,6 +993,7 @@ impl Extractor for PixivExtractor {
                 }
                 Mode::Unlisted { .. } | Mode::ShortLink { .. } | Mode::Pixivision { .. } | Mode::Sketch { .. } => {}
             }
+            apply_pixiv_options(ctx, &mut items);
             return Ok(Extraction { items, queue });
         }
 
@@ -1237,6 +1289,7 @@ impl Extractor for PixivExtractor {
                 }
             }
         }
+        apply_pixiv_options(ctx, &mut items);
         Ok(Extraction { items, queue })
     }
 

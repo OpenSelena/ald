@@ -295,6 +295,13 @@ async fn paginate_projects(ctx: &Ctx<'_>, base_url: &str, extra: &[(&str, &str)]
             break;
         }
     }
+    if let Some(max_posts) = ctx
+        .config
+        .extractor_value("artstation", "max-posts")
+        .and_then(Value::as_u64)
+    {
+        hash_ids.truncate(max_posts as usize);
+    }
     Ok(hash_ids)
 }
 
@@ -451,12 +458,17 @@ impl Extractor for ArtstationExtractor {
                 let mut queue = Vec::new();
                 let mut fetched = 0usize;
                 for page in 1..=50u32 {
+                    let pro_first = if ctx.config.extractor_bool("artstation", "pro-first", true) {
+                        "1"
+                    } else {
+                        "0"
+                    };
                     let body = json!({
                         "query": query,
                         "page": page,
                         "per_page": 50,
                         "sorting": sorting,
-                        "pro_first": "1",
+                        "pro_first": pro_first,
                         "filters": [],
                         "additional_fields": [],
                     });

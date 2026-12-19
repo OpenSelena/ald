@@ -2692,4 +2692,59 @@ mod tests {
         assert!(message.contains("--cookies"), "{message}");
     }
 
+    #[test]
+    fn tweet_options_filter_replies_retweets_and_size_videos() {
+        let data = json!({
+            "data": {
+                "user": {
+                    "result": {
+                        "timeline_v2": {
+                            "timeline": {
+                                "instructions": [{
+                                    "type": "TimelineAddEntries",
+                                    "entries": [{
+                                        "entryId": "tweet-1",
+                                        "content": {
+                                            "itemContent": {
+                                                "tweet_results": {
+                                                    "result": {
+                                                        "__typename": "Tweet",
+                                                        "legacy": {
+                                                            "id_str": "1",
+                                                            "created_at": "Wed Dec 16 00:00:00 +0000 2026",
+                                                            "full_text": "reply",
+                                                            "in_reply_to_status_id_str": "99",
+                                                            "in_reply_to_user_id_str": "77",
+                                                            "extended_entities": {
+                                                                "media": [{
+                                                                    "type": "photo",
+                                                                    "media_url_https": "https://pbs.twimg.com/media/A.jpg"
+                                                                }]
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }]
+                                }]
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let mut options = TwitterOptions::default();
+        options.replies = "false".into();
+        let (items, _, _) = parse_timeline_with_options(&data, "alice", &options);
+        assert!(items.is_empty());
+        let mut options = TwitterOptions::default();
+        options.size = vec!["large".into(), "medium".into()];
+        let (mut items, _, _) = parse_timeline_with_options(&data, "alice", &options);
+        options.adjust_items(&mut items);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].url.contains("name=large"));
+        assert!(items[0].fields.get("_fallback").is_some_and(|f| f.contains("name=medium")));
+    }
+
 }

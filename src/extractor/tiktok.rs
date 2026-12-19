@@ -1710,4 +1710,45 @@ mod tests {
         assert_eq!(requests[2].url(), url1);
     }
 
+    #[test]
+    fn parse_item_list_honors_content_options_and_range() {
+        let data = serde_json::json!({
+            "items": [
+                {
+                    "id": "1",
+                    "createTime": "1700000000",
+                    "author": {"uniqueId": "alice"},
+                    "imagePost": {"images": [{"imageURL": {"urlList": ["https://p16.example/1.jpeg"]}}]},
+                    "music": {"playUrl": "https://sf16.example/audio.mp3"}
+                },
+                {
+                    "id": "2",
+                    "createTime": "1700000001",
+                    "author": {"uniqueId": "alice"},
+                    "video": {
+                        "playAddr": "https://v16.example/video.mp4",
+                        "cover": "https://p16.example/cover.jpg",
+                        "subtitleInfos": [
+                            {"Url": "https://sf16.example/sub.vtt", "Source": "ASR", "LanguageCodeName": "en"}
+                        ]
+                    }
+                }
+            ]
+        });
+        let options = TikTokOptions {
+            photos: false,
+            audio: false,
+            videos: "true".into(),
+            covers: "all".into(),
+            subtitles: Some(vec!["ASR".into()]),
+            ranges: Some(vec![(2, Some(2))]),
+            ytdl: false,
+        };
+        let items = parse_item_list_with_options(&data, "alice", &options);
+        assert!(items.iter().all(|item| item.fields.get("id").map(String::as_str) == Some("2")));
+        assert!(items.iter().any(|item| item.fields.get("type").map(String::as_str) == Some("video")));
+        assert!(items.iter().any(|item| item.fields.get("type").map(String::as_str) == Some("cover")));
+        assert!(items.iter().any(|item| item.fields.get("type").map(String::as_str) == Some("subtitle")));
+    }
+
 }

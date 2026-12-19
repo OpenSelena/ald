@@ -203,7 +203,11 @@ impl Extractor for SteamgriddbExtractor {
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported SteamGridDB URL"))?;
         let nsfw = bool_opt(ctx, "nsfw", true);
-        let include_fake_png = bool_opt(ctx, "fake-png", false);
+        let include_fake_png = ctx
+            .config
+            .extractor_value("steamgriddb", "download-fake-png")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         let adult_cookie = if nsfw {
             "userprefs=%7B%22adult%22%3Atrue%7D"
         } else {
@@ -238,6 +242,12 @@ impl Extractor for SteamgriddbExtractor {
                 styles,
                 page,
             } => {
+                let sort = ctx
+                    .config
+                    .extractor_value("steamgriddb", "sort")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&sort)
+                    .to_string();
                 let id_num: u64 = id.parse()?;
                 let r#static = bool_opt(ctx, "static", true);
                 let animated = bool_opt(ctx, "animated", true);

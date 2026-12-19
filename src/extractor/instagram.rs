@@ -1695,16 +1695,23 @@ impl Extractor for InstagramExtractor {
                         Err(e) => last_err = Some(e),
                     }
                 }
-                if let Ok((uid, _)) = resolve_user(ctx, &username).await {
-                    match paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false).await {
-                        Ok(mut items) if !items.is_empty() => {
-                            qualify_carousel_ids(&mut items);
-                            apply_instagram_options(ctx, &mut items);
-                            return Ok(Extraction { items, queue: Vec::new() });
+                match resolve_user(ctx, &username).await {
+                    Ok((uid, _)) => {
+                        match paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false).await {
+                            Ok(mut items) if !items.is_empty() => {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                                return Ok(Extraction { items, queue: Vec::new() });
+                            }
+                            Ok(_) => {}
+                            Err(e) if last_err.is_none() => last_err = Some(e),
+                            Err(_) => {}
                         }
-                        Ok(_) => {}
-                        Err(e) if last_err.is_none() => last_err = Some(e),
-                        Err(_) => {}
+                    }
+                    Err(err) => {
+                        if last_err.is_none() {
+                            last_err = Some(err);
+                        }
                     }
                 }
                 match fetch_profile_api(ctx, &username).await {
@@ -2319,4 +2326,53 @@ mod tests {
         assert_eq!(id_from_shortcode("DguN0-7IA3X"), Some(4048233930634038743));
         assert_eq!(id_from_shortcode(""), None);
     }
+    #[test]
+    fn instagram_options_filter_and_order_items() {
+        use crate::config::RuntimeConfig;
+        use crate::extractor::Ctx;
+        use crate::http::Client;
+        use clap::Parser;
+        let mut config = RuntimeConfig::from_cli(&crate::cli::Cli::parse_from([
+            "ald", "--ignore-config",
+        ]))
+        .unwrap();
+        config.file = serde_json::json!({
+            "extractor": {"instagram": {
+                "max-posts": 1,
+                "order-files": "desc",
+                "videos": false
+            }}
+        });
+        let client = Client::new(None, None, 0, None).unwrap();
+        let ctx = Ctx { client: &client, config: &config };
+        let mut fields = BTreeMap::new();
+        fields.insert("post_id".into(), "p1".into());
+        fields.insert("extension".into(), "jpg".into());
+        fields.insert("num".into(), "1".into());
+        let mut items = vec![
+            MediaItem { url: "https://cdn/1.jpg".into(), fields: fields.clone(), referer: None },
+            MediaItem {
+                url: "https://cdn/2.mp4".into(),
+                fields: BTreeMap::from([
+                    ("post_id".into(), "p1".into()),
+                    ("extension".into(), "mp4".into()),
+                    ("num".into(), "2".into()),
+                ]),
+                referer: None,
+            },
+            MediaItem {
+                url: "https://cdn/3.jpg".into(),
+                fields: BTreeMap::from([
+                    ("post_id".into(), "p2".into()),
+                    ("extension".into(), "jpg".into()),
+                    ("num".into(), "1".into()),
+                ]),
+                referer: None,
+            },
+        ];
+        apply_instagram_options(&ctx, &mut items);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://cdn/1.jpg");
+    }
+
 }

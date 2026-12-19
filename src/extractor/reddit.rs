@@ -25,6 +25,14 @@ enum Mode {
 
 pub struct RedditExtractor;
 
+fn reddit_limit(ctx: &Ctx<'_>, default: u64) -> String {
+    ctx.config
+        .extractor_value("reddit", "limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(default)
+        .to_string()
+}
+
 fn user_agent() -> String {
     format!("ald/{} (by /u/igect)", env!("CARGO_PKG_VERSION"))
 }
@@ -341,7 +349,13 @@ impl Extractor for RedditExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported reddit URL"))?;
-        let ua = user_agent();
+        let ua = ctx
+            .config
+            .extractor_value("reddit", "user-agent")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(user_agent);
         let client_id = ctx
             .config
             .extractor_value("reddit", "client-id")
@@ -389,7 +403,10 @@ impl Extractor for RedditExtractor {
 
         match mode {
             Mode::Submission { id } => {
-                let endpoint = format!("{host_base}/comments/{id}.json?limit=500");
+                let endpoint = format!(
+                    "{host_base}/comments/{id}.json?limit={}",
+                    reddit_limit(ctx, 500)
+                );
                 let data = ctx.client.get_json(&endpoint, &headers).await?;
                 let posts = data
                     .as_array()
@@ -416,7 +433,7 @@ impl Extractor for RedditExtractor {
                 let query_string = Serializer::new(String::new())
                     .append_pair("q", &query)
                     .append_pair("restrict_sr", "1")
-                    .append_pair("limit", "100")
+                    .append_pair("limit", &reddit_limit(ctx, 100))
                     .finish();
                 let base = format!("{host_base}/r/{subreddit}/search.json?{query_string}");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
@@ -424,7 +441,7 @@ impl Extractor for RedditExtractor {
             Mode::Search { query } => {
                 let query_string = Serializer::new(String::new())
                     .append_pair("q", &query)
-                    .append_pair("limit", "100")
+                    .append_pair("limit", &reddit_limit(ctx, 100))
                     .finish();
                 let base = format!("{host_base}/search.json?{query_string}");
                 collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
@@ -497,8 +514,13 @@ async fn collect_listing(
 ) -> Result<()> {
     let separator = if base.contains('?') { "&" } else { "?" };
     let mut after: Option<String> = None;
+    let limit = reddit_limit(ctx, 100);
     loop {
         let mut endpoint = base.to_string();
+        if !endpoint.contains("limit=") {
+            endpoint.push_str(separator);
+            endpoint.push_str(&format!("limit={limit}"));
+        }
         if let Some(cursor) = &after {
             endpoint.push_str(separator);
             endpoint.push_str(&format!("after={cursor}"));
