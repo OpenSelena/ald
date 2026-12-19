@@ -1198,7 +1198,7 @@
     },
     "whyp": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://whyp.it/collections/1/example-collection",
+      "smoke_url": "https://whyp.it/tracks/13721/fallout-3-intro-remake",
       "status": "upstream-blocked"
     },
     "wikiart": {
