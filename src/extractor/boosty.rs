@@ -124,6 +124,19 @@ fn extract_post_items(post: &Value, user_hint: &str, include_videos: bool, out: 
         .filter(|s| !s.is_empty())
         .unwrap_or(user_hint)
         .to_string();
+    let user_id = str_val(post.pointer("/user/id"));
+    let user_json = serde_json::json!({"blogUrl": blog_url.clone(), "id": user_id.clone()}).to_string();
+    let post_date = post
+        .get("createdAt")
+        .map(crate::extractor::timestamp_to_iso)
+        .unwrap_or_default();
+    let int_id_raw = str_val(post.get("int_id"));
+    let int_id = if int_id_raw.is_empty() {
+        post_id.clone()
+    } else {
+        int_id_raw
+    };
+    let post_json = serde_json::json!({"date": post_date, "int_id": int_id}).to_string();
     let Some(blocks) = post.get("data").and_then(Value::as_array) else {
         return;
     };
@@ -169,7 +182,14 @@ fn extract_post_items(post: &Value, user_hint: &str, include_videos: bool, out: 
         fields.insert("category".into(), "boosty".into());
         fields.insert("id".into(), fid_str.clone());
         fields.insert("post_id".into(), post_id.clone());
-        fields.insert("user".into(), blog_url.clone());
+        fields.insert("user".into(), user_json.clone());
+        fields.insert("blog_url".into(), blog_url.clone());
+        fields.insert("user_id".into(), user_id.clone());
+        fields.insert("post".into(), post_json.clone());
+        fields.insert(
+            "file".into(),
+            serde_json::json!({"id": fid_str.clone()}).to_string(),
+        );
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("{num:02} {fid_str}"));
@@ -301,7 +321,18 @@ impl Extractor for BoostyExtractor {
                                         map.insert("data".into(), media);
                                     }
                                 }
+                                let start = items.len();
                                 extract_post_items(&post, &user, include_videos, &mut items);
+                                for item in &mut items[start..] {
+                                    item.fields.insert(
+                                        "_directory_format".into(),
+                                        "{category}/{user[blogUrl]} ({user[id]})/media".into(),
+                                    );
+                                    item.fields.insert(
+                                        "_filename_format".into(),
+                                        "{post[id]}_{num}.{extension}".into(),
+                                    );
+                                }
                             }
                         }
                     }
@@ -415,15 +446,15 @@ impl Extractor for BoostyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}/{post_id}"
+        "{category}/{user[blogUrl]} ({user[id]})/{post[date]:%Y-%m-%d} {post[int_id]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{num:>02} {file[id]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{file[id]}"
     }
 }
 

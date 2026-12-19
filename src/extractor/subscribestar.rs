@@ -246,11 +246,11 @@ impl Extractor for SubscribestarExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{post_id}_{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

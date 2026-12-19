@@ -360,7 +360,12 @@ impl Extractor for CienExtractor {
                     let num = idx + 1;
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "cien".into());
-                    fields.insert("author".into(), author.clone());
+                    fields.insert(
+                        "author".into(),
+                        serde_json::json!({"name": author, "id": author_id}).to_string(),
+                    );
+                    fields.insert("author_name".into(), author.clone());
+                    fields.insert("name".into(), title.clone());
                     fields.insert("author_id".into(), author_id.clone());
                     fields.insert("post_id".into(), post_id.clone());
                     if !title.is_empty() {
@@ -427,6 +432,18 @@ impl Extractor for CienExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{author[name]}/{post_id} {name}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>02} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{post_id}_{num}"
+    }
+
 }
 
 #[cfg(test)]

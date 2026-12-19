@@ -154,6 +154,11 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("bunkr", "{category}", "{filename}.{extension}", "{id}"),
         ("chevereto", "{category}/{user}/{album}", "{filename}.{extension}", "{id}"),
         ("imagechest", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        // Continuation batch C5 (creator platforms)
+        ("boosty", "{category}/{user[blogUrl]} ({user[id]})/{post[date]:%Y-%m-%d} {post[int_id]}", "{num:>02} {file[id]}.{extension}", "{file[id]}"),
+        ("cien", "{category}/{author[name]}/{post_id} {name}", "{num:>02} {filename}.{extension}", "{post_id}_{num}"),
+        ("fantia", "{category}/{fanclub_id}", "{post_id}_{file_id}.{extension}", "{post_id}_{file_id}"),
+        ("subscribestar", "{category}/{author_name}", "{post_id}_{id}.{extension}", "{id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -250,6 +255,10 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("bunkr", vec![("category", "bunkr"), ("filename", "file"), ("extension", "jpg"), ("id", "slug1")], "bunkr", "file.jpg", "slug1"),
         ("chevereto", vec![("category", "chevereto"), ("user", "alice"), ("album", "myalbum"), ("filename", "img"), ("extension", "jpg"), ("id", "i1")], "chevereto/alice/myalbum", "img.jpg", "i1"),
         ("imagechest", vec![("category", "imagechest"), ("gallery_id", "g1"), ("title", "My Gallery"), ("num", "2"), ("extension", "jpg")], "imagechest/g1 My Gallery", "imagechest_g1_002.jpg", "g1_2"),
+        ("boosty", vec![("category", "boosty"), ("user", r#"{"blogUrl":"alice","id":"42"}"#), ("post", r#"{"date":"2026-01-02T00:00:00Z","int_id":"777"}"#), ("file", r#"{"id":"f1"}"#), ("num", "1"), ("extension", "jpg")], "boosty/alice (42)/2026-01-02 777", "01 f1.jpg", "f1"),
+        ("cien", vec![("category", "cien"), ("author", r#"{"name":"Alice","id":"123"}"#), ("post_id", "4567"), ("name", "My Article"), ("num", "2"), ("filename", "img1"), ("extension", "jpg")], "cien/Alice/4567 My Article", "02 img1.jpg", "4567_2"),
+        ("fantia", vec![("category", "fantia"), ("fanclub_id", "6939"), ("post_id", "111"), ("file_id", "222"), ("extension", "jpg")], "fantia/6939", "111_222.jpg", "111_222"),
+        ("subscribestar", vec![("category", "subscribestar"), ("author_name", "Alice"), ("post_id", "p1"), ("id", "f1"), ("extension", "jpg")], "subscribestar/Alice", "p1_f1.jpg", "f1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

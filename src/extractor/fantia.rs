@@ -265,11 +265,11 @@ impl Extractor for FantiaExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{post_id}_{file_id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{post_id}_{file_id}"
     }
 }
 
