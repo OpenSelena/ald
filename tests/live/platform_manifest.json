@@ -1,0 +1,1273 @@
+{
+  "description": "Reviewed per-platform live smoke status manifest. Required pull-request CI stays offline; the scheduled smoke workflow compares observed results against these statuses without gating pull-request CI.",
+  "platforms": {
+    "2ch": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://2ch.hk/a/",
+      "status": "upstream-blocked"
+    },
+    "2chan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://dec.2chan.net/70/res/17222.htm",
+      "status": "upstream-blocked"
+    },
+    "2chen": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://2chen.club/tv",
+      "status": "upstream-blocked"
+    },
+    "35photo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://35photo.pro/genre_109/",
+      "status": "upstream-blocked"
+    },
+    "3dbooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://behoimi.org/pool/show/27",
+      "status": "upstream-blocked"
+    },
+    "4archive": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://4archive.org/board/jp/10",
+      "status": "upstream-blocked"
+    },
+    "4chan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://boards.4chan.org/tg/thread/15396072/",
+      "status": "upstream-blocked"
+    },
+    "4chanarchives": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://4chanarchives.com/board/c",
+      "status": "upstream-blocked"
+    },
+    "500px": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://500px.com/fashvamp",
+      "status": "upstream-blocked"
+    },
+    "8chan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://8chan.cc/vhs/",
+      "status": "upstream-blocked"
+    },
+    "8muses": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://comics.8muses.com/comics/album/Tufos-Comics/Gallery",
+      "status": "upstream-blocked"
+    },
+    "adultempire": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.adultdvdempire.com/5683/gallery.html",
+      "status": "upstream-blocked"
+    },
+    "agnph": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://agn.ph/gallery/post/?search=azuu",
+      "status": "upstream-blocked"
+    },
+    "ahottie": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://ahottie.top/albums/5d54b221c19ff9c9126ffd62859c6603",
+      "status": "upstream-blocked"
+    },
+    "allporncomic": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
+      "status": "upstream-blocked"
+    },
+    "ao3": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://ao3.org/users/Fyrelass",
+      "status": "upstream-blocked"
+    },
+    "arcalive": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://arca.live/b/arknights",
+      "status": "upstream-blocked"
+    },
+    "architizer": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://architizer.com/firms/olson-kundig/",
+      "status": "upstream-blocked"
+    },
+    "arena": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://are.na/evan-collins-1522646491/cassette-futurism",
+      "status": "upstream-blocked"
+    },
+    "artstation": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://artstn.co/p/LQVJr",
+      "status": "upstream-blocked"
+    },
+    "aryion": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://aryion.com/g4/favorites/CultOfTheShyCorpus",
+      "status": "upstream-blocked"
+    },
+    "audiochan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://audiochan.com/a/pBP1V1ODEV2od9CjLu",
+      "status": "upstream-blocked"
+    },
+    "bbc": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.bbc.co.uk/programmes/b006q2x0/galleries",
+      "status": "upstream-blocked"
+    },
+    "behance": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.behance.net/alexstrohl",
+      "status": "upstream-blocked"
+    },
+    "bellazon": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.bellazon.com/main/forum/3-actresses/",
+      "status": "upstream-blocked"
+    },
+    "bilibili": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://space.bilibili.com/405279279/article",
+      "status": "upstream-blocked"
+    },
+    "blogger": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://dmmagazine.blogspot.com/search/label/D%26D",
+      "status": "upstream-blocked"
+    },
+    "bluesky": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://bsky.app/hashtag/nature",
+      "status": "upstream-blocked"
+    },
+    "boosty": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://boosty.to/",
+      "status": "upstream-blocked"
+    },
+    "booth": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://booth.pm/en/browse/Audio%20Goods?adult=only&max_price=3000",
+      "status": "upstream-blocked"
+    },
+    "bunkr": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://bunkr.ac/a/Lktg9Keq",
+      "status": "upstream-blocked"
+    },
+    "catbox": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://catbox.moe/c/1igcbe",
+      "status": "upstream-blocked"
+    },
+    "cfake": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://cfake.com/images/categories/Big_Tits/35/",
+      "status": "upstream-blocked"
+    },
+    "chevereto": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imglike.com/albertthomas9",
+      "status": "upstream-blocked"
+    },
+    "cien": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://ci-en.dlsite.com/creator/25509/article/1172460",
+      "status": "upstream-blocked"
+    },
+    "civitai": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://civitai.com/collections/11035869",
+      "status": "upstream-blocked"
+    },
+    "comedywildlifephoto": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.comedywildlifephoto.com/gallery/finalists/2022_finalists.php",
+      "status": "upstream-blocked"
+    },
+    "comick": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://comick.io/comic/00-boku-no-hero-academia/0nJzK-volume-1-en",
+      "status": "upstream-blocked"
+    },
+    "comicvine": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://comicvine.gamespot.com/batman/4005-1699/images/?tag=Fan%20Art%20%26%20Cosplay",
+      "status": "upstream-blocked"
+    },
+    "cyberdrop": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://cyberdrop.cr/a/8uE0wQiK",
+      "status": "upstream-blocked"
+    },
+    "cyberfile": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://cyberfile.me/7d79",
+      "status": "upstream-blocked"
+    },
+    "danbooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://aibooru.download/posts/1",
+      "status": "upstream-blocked"
+    },
+    "dandadan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://dandadan.net/",
+      "status": "upstream-blocked"
+    },
+    "dankefuerslesen": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://danke.moe/read/manga/awana-chan-wa-kyou-mo-shiawase/",
+      "status": "upstream-blocked"
+    },
+    "desktopography": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://desktopography.net/",
+      "status": "upstream-blocked"
+    },
+    "deviantart": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://www.deviantart.com/view-full.php?id=100842",
+      "status": "upstream-blocked"
+    },
+    "directlink": {
+      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "smoke_url": "https://en.wikipedia.org/static/images/project-logos/enwiki.png",
+      "status": "working"
+    },
+    "discord": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://discord.com/channels/1067148002722062416/search?from=429235270664060948",
+      "status": "auth-required"
+    },
+    "dynastyscans": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://dynasty-scans.com/chapters/hitoribocchi_no_oo_seikatsu_ch33",
+      "status": "upstream-blocked"
+    },
+    "e621": {
+      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "smoke_url": "https://e621.anthro.fr/?q=rating:safe",
+      "status": "working"
+    },
+    "eporner": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://eporner.com/gallery/mHNhErACQFE",
+      "status": "upstream-blocked"
+    },
+    "erome": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.erome.com/a/ACGo2Pmy",
+      "status": "upstream-blocked"
+    },
+    "everia": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://everia.club/2019/03/26/moeka-yahagi-%e7%9f%a2%e4%bd%9c%e8%90%8c%e5%a4%8f-b-l-t-graph-2019%e5%b9%b403%e6%9c%88%e5%8f%b7-vol-41/",
+      "status": "upstream-blocked"
+    },
+    "facebook": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://www.facebook.com/100064860875397/photos",
+      "status": "auth-required"
+    },
+    "fanbox": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://etlabsotwe.fanbox.cc/posts/11070192",
+      "status": "upstream-blocked"
+    },
+    "fansly": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://fansly.com/Oliviaus/media",
+      "status": "auth-required"
+    },
+    "fantia": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fantia.jp/fanclubs/6939",
+      "status": "upstream-blocked"
+    },
+    "fapachi": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fapachi.com/ferxiita/media/0159",
+      "status": "upstream-blocked"
+    },
+    "fapello": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fapello.com/carrykey/000/",
+      "status": "upstream-blocked"
+    },
+    "fikfap": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fikfap.com/hash/foo-bar",
+      "status": "upstream-blocked"
+    },
+    "filester": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://filester.me/d/aPc9D5g",
+      "status": "upstream-blocked"
+    },
+    "fitnakedgirls": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fitnakedgirls.com/fitblog/haven-schulz-2/",
+      "status": "upstream-blocked"
+    },
+    "flickr": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://c2.staticflickr.com/2/1475/24531000464_9a7503ae68_b.jpg",
+      "status": "upstream-blocked"
+    },
+    "foolfuuka": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://arch.b4k.co/meta/thread/196/",
+      "status": "upstream-blocked"
+    },
+    "foolslide": {
+      "rationale": "Family extractor is configured per site; no public fixture URL exists in the pinned baseline.",
+      "smoke_url": null,
+      "status": "upstream-blocked"
+    },
+    "foriio": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.foriio.com/konoha-inc",
+      "status": "upstream-blocked"
+    },
+    "furaffinity": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://furaffinity.net/view/21835115/",
+      "status": "upstream-blocked"
+    },
+    "furry34": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://furry34.com/dariana_%2528quetzaly%2529%257Canimated?type=video",
+      "status": "upstream-blocked"
+    },
+    "fuskator": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fuskator.com/expanded/gXpKzjgIidA/index.html",
+      "status": "upstream-blocked"
+    },
+    "gelbooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://gelbooru.com/index.php?id=313638&page=post&s=view",
+      "status": "upstream-blocked"
+    },
+    "gelbooru_v01": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://allgirl.booru.org/index.php?page=favorites&s=view&id=380",
+      "status": "upstream-blocked"
+    },
+    "generic": {
+      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "smoke_url": "generic:https://en.wikipedia.org/Main_Page",
+      "status": "working"
+    },
+    "girlsreleased": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://girlsreleased.com/model/11545/Ariana%20Regent",
+      "status": "upstream-blocked"
+    },
+    "girlswithmuscle": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.girlswithmuscle.com/2526619/",
+      "status": "upstream-blocked"
+    },
+    "gofile": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://gofile.io/d/7fd4a36a-c1dd-49ff-9223-d93f7d24093f",
+      "status": "upstream-blocked"
+    },
+    "hatenablog": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://8saki.hatenablog.com/archive/category/%E3%82%BB%E3%83%AB%E3%83%95%E3%82%B8%E3%82%A7%E3%83%AB%E3%83%8D%E3%82%A4%E3%83%AB",
+      "status": "upstream-blocked"
+    },
+    "hentai2read": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://hentai2read.com/amazon_elixir/",
+      "status": "upstream-blocked"
+    },
+    "hentaicosplays": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://fr.porn-image.com/image/enako-enako-24/",
+      "status": "upstream-blocked"
+    },
+    "hentaihere": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://hentaihere.com/m/S13812",
+      "status": "upstream-blocked"
+    },
+    "hiperdex": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://1sthiperdex.com/manga-artist/beck-ho-an/",
+      "status": "upstream-blocked"
+    },
+    "hotleak": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://hotleak.vip/creators",
+      "status": "upstream-blocked"
+    },
+    "imagebam": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://images3.imagebam.com/1d/8c/44/94d56c502511890.png",
+      "status": "upstream-blocked"
+    },
+    "imagechest": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imgchest.com/p/3na7kr3by8d",
+      "status": "upstream-blocked"
+    },
+    "imagefap": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://beta.imagefap.com/gallery.php?gid=7102714",
+      "status": "upstream-blocked"
+    },
+    "imagehost": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://img159.imagevenue.com/img.php?image=73874_203_123_83lo.jpg",
+      "status": "upstream-blocked"
+    },
+    "imagepond": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imagepond.net/album/CDilP/?sort=date_desc&page=1",
+      "status": "upstream-blocked"
+    },
+    "imageshack": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imageshack.com/a/OGtz/1",
+      "status": "upstream-blocked"
+    },
+    "imgbb": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://folkie.imgbb.com",
+      "status": "upstream-blocked"
+    },
+    "imgbox": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://i.imgbox.com/ivEi0Dgm.jpg",
+      "status": "upstream-blocked"
+    },
+    "imgpile": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imgpile.com/p/bbjiXrl",
+      "status": "upstream-blocked"
+    },
+    "imgth": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://imgth.com/gallery/37/wallpaper-anime",
+      "status": "upstream-blocked"
+    },
+    "imgur": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://imgur.com/0gybAXR",
+      "status": "upstream-blocked"
+    },
+    "imhentai": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://hentaienvy.com/advanced-search/?key=%2Btag%3A%22Monster+Girl%22+%2Bcharacter%3A%22Gardevoir%22&lt=1&m=1&d=1&w=1&i=1&a=1&g=1&en=1",
+      "status": "upstream-blocked"
+    },
+    "inkbunny": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://inkbunny.net/gallery/soina",
+      "status": "upstream-blocked"
+    },
+    "instagram": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://instagram.com/stories/geekmig/2724343156064789461",
+      "status": "auth-required"
+    },
+    "issuu": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://issuu.com/foodhome1955/docs/fh_winter2025-issuu-011625",
+      "status": "upstream-blocked"
+    },
+    "itaku": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://itaku.ee/home/images?maturity_rating=SFW&date_range=&ordering=-date_added&text=hello&is_video=true",
+      "status": "upstream-blocked"
+    },
+    "itchio": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://sirtartarus.itch.io/a-craft-of-mine",
+      "status": "upstream-blocked"
+    },
+    "iwara": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.iwara.ai/image/CpU4ST8vhc93D3/hutao",
+      "status": "upstream-blocked"
+    },
+    "joyreactor": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://anime.reactor.cc/post/3576250",
+      "status": "upstream-blocked"
+    },
+    "jschan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://94chan.org/art/",
+      "status": "upstream-blocked"
+    },
+    "kabeuchi": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://kabe-uchiroom.com/mypage/?id=123456789",
+      "status": "upstream-blocked"
+    },
+    "kaliscan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://kaliscan.me/manga/2142-whats-wrong-with-secretary-kim",
+      "status": "upstream-blocked"
+    },
+    "keenspot": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://barkercomic.keenspot.com/",
+      "status": "upstream-blocked"
+    },
+    "kemono": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://beta.kemono.cr/subscribestar/user/alcorart/post/184330",
+      "status": "upstream-blocked"
+    },
+    "khinsider": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
+      "status": "upstream-blocked"
+    },
+    "komikcast": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/",
+      "status": "upstream-blocked"
+    },
+    "koofr": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://app.koofr.eu/links/923b4f56-3aaf-49ee-95e3-d85c52b687b0",
+      "status": "upstream-blocked"
+    },
+    "leakgallery": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://leakgallery.com/most-liked",
+      "status": "upstream-blocked"
+    },
+    "lensdump": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://c.l3n.co/i/tyoAyM.webp",
+      "status": "upstream-blocked"
+    },
+    "lexica": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://lexica.art/?q=tree",
+      "status": "upstream-blocked"
+    },
+    "lightroom": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://lightroom.adobe.com/shares/0c9cce2033f24d24975423fe616368bf",
+      "status": "upstream-blocked"
+    },
+    "listal": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.listal.com/jim-carrey/pictures",
+      "status": "upstream-blocked"
+    },
+    "livedoor": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://blog.livedoor.jp/amaumauma/archives/7835811.html",
+      "status": "upstream-blocked"
+    },
+    "lofter": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://gengar563.lofter.com/",
+      "status": "upstream-blocked"
+    },
+    "lolisafe": {
+      "rationale": "Requires explicit lolisafe:<url> category prefix and user-configured upstream domain.",
+      "smoke_url": null,
+      "status": "auth-required"
+    },
+    "luscious": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://luscious.net/albums/not-found_277035/",
+      "status": "upstream-blocked"
+    },
+    "lynxchan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://bbw-chan.link/bbwdraw/",
+      "status": "upstream-blocked"
+    },
+    "madokami": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://manga.madokami.al/Manga/K/K_/K___/K%20-%20Memory%20of%20Red",
+      "status": "upstream-blocked"
+    },
+    "mangadex": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mangadex.cc/manga/d0c88e3b-ea64-4e07-9841-c1d2ac982f4a/",
+      "status": "upstream-blocked"
+    },
+    "mangafire": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mangafire.to/manga/my-noble-family-is-headed-for-ruin-so-i-may-as-well-study-magic-in-my-free-timee.xjj0w",
+      "status": "upstream-blocked"
+    },
+    "mangafox": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://fanfox.net/manga/black_clover/vTBD/c295/1.html",
+      "status": "upstream-blocked"
+    },
+    "mangafreak": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://ww2.mangafreak.me/Manga/Onepunch_Man",
+      "status": "upstream-blocked"
+    },
+    "mangahere": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://m.mangahere.co/manga/dongguo_xiaojie/c003.2/",
+      "status": "upstream-blocked"
+    },
+    "manganelo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mangakakalot.gg/manga/aria",
+      "status": "upstream-blocked"
+    },
+    "mangapark": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://comicpark.org/title/114972-aria/6710214-en-ch.60.2",
+      "status": "upstream-blocked"
+    },
+    "mangaread": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.mangaread.org/manga/above-all-gods/chapter146-5/",
+      "status": "upstream-blocked"
+    },
+    "mangareader": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mangareader.to/mashle-magic-and-muscles-1616",
+      "status": "upstream-blocked"
+    },
+    "mangataro": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mangataro.org/manga/hinmin-choujin-kanenashi-kun",
+      "status": "upstream-blocked"
+    },
+    "mangatown": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://www.mangatown.com/manga/kimetsu_no_yaiba/",
+      "status": "upstream-blocked"
+    },
+    "mangoxo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.mangoxo.com/album/lzVOv1Q9",
+      "status": "upstream-blocked"
+    },
+    "mastodon": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://baraag.net/@pumpkinnsfw",
+      "status": "upstream-blocked"
+    },
+    "misskey": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://lesbian.energy/@nano@mk.yopo.work",
+      "status": "upstream-blocked"
+    },
+    "mixdrop": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://m1xdrop.com/e/k0mmklw8axe09e",
+      "status": "upstream-blocked"
+    },
+    "moebooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://konachan.com/pool/show/95",
+      "status": "upstream-blocked"
+    },
+    "motherless": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://motherless.com/8850983",
+      "status": "upstream-blocked"
+    },
+    "myhentaigallery": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://myhentaigallery.com/g/16247",
+      "status": "upstream-blocked"
+    },
+    "myportfolio": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://andrewling.myportfolio.com/",
+      "status": "upstream-blocked"
+    },
+    "naver-blog": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://blog.naver.com/PostList.naver?blogId=gukjung",
+      "status": "upstream-blocked"
+    },
+    "naver-chzzk": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://chzzk.naver.com/f30b95fc9af53a75b781d7d3dd933892/community",
+      "status": "upstream-blocked"
+    },
+    "naver-webtoon": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://comic.naver.com/bestChallenge/detail.nhn?titleId=771467&no=3",
+      "status": "upstream-blocked"
+    },
+    "nekohouse": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://nekohouse.su/fantia/user/19235",
+      "status": "upstream-blocked"
+    },
+    "newgrounds": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://art.ngfiles.com/images/0/94_tomfulp_ryu-is-hawt.gif",
+      "status": "upstream-blocked"
+    },
+    "nijie": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://horne.red/history_nuita.php?id=58000",
+      "status": "upstream-blocked"
+    },
+    "nitter": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://lightbrd.com/supernaturepics",
+      "status": "upstream-blocked"
+    },
+    "noop": {
+      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "smoke_url": null,
+      "status": "working"
+    },
+    "nozomi": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://nozomi.la/",
+      "status": "upstream-blocked"
+    },
+    "nsfwalbum": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://nsfwalbum.com/album/401611",
+      "status": "upstream-blocked"
+    },
+    "nudostar": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://nl.nudostar.tv/models/eva-joys/",
+      "status": "upstream-blocked"
+    },
+    "oauth": {
+      "rationale": "Interactive OAuth setup requires user credentials and browser/callback interaction.",
+      "smoke_url": null,
+      "status": "auth-required"
+    },
+    "okporn": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://ok.porn/albums/66141/",
+      "status": "upstream-blocked"
+    },
+    "paheal": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://rule34.paheal.net/post/list/Ayane_Suzuki/1",
+      "status": "upstream-blocked"
+    },
+    "patreon": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://www.patreon.com/c/koveliana",
+      "status": "auth-required"
+    },
+    "pexels": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.pexels.com/@109764575",
+      "status": "upstream-blocked"
+    },
+    "philomena": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://derpibooru.org/1",
+      "status": "upstream-blocked"
+    },
+    "pholder": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://pholder.com/r/lavaporn",
+      "status": "upstream-blocked"
+    },
+    "photovogue": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://vogue.com/photovogue/photographers/221252",
+      "status": "upstream-blocked"
+    },
+    "picarto": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://picarto.tv/fnook/gallery/default/",
+      "status": "upstream-blocked"
+    },
+    "picazor": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://picazor.com/en/kailey-mae",
+      "status": "upstream-blocked"
+    },
+    "pictoa": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://it.pictoa.com/albums/carl-virkus-149024.html",
+      "status": "upstream-blocked"
+    },
+    "piczel": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://piczel.tv/gallery/Bikupan",
+      "status": "upstream-blocked"
+    },
+    "pillowfort": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.pillowfort.social/Pome",
+      "status": "upstream-blocked"
+    },
+    "pinterest": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://jp.pinterest.com/pin/851532242064221228/",
+      "status": "upstream-blocked"
+    },
+    "pixeldrain": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://pixeldrain.com/api/filesystem/8xz8hcYJ",
+      "status": "upstream-blocked"
+    },
+    "pixiv": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://i1.pixiv.net/c/600x600/img-master/img/2008/06/13/00/29/13/966412_p0_master1200.jpg",
+      "status": "upstream-blocked"
+    },
+    "pixiv-novel": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.pixiv.net/en/users/11/bookmarks/novels/TAG?rest=hide",
+      "status": "upstream-blocked"
+    },
+    "pixnet": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://albertayu773.pixnet.net/",
+      "status": "upstream-blocked"
+    },
+    "plurk": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.plurk.com/p/i701j1",
+      "status": "upstream-blocked"
+    },
+    "poipiku": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://poipiku.com/11329926/11669296.html",
+      "status": "upstream-blocked"
+    },
+    "poringa": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://www.poringa.net/Expectro007",
+      "status": "upstream-blocked"
+    },
+    "pornhub": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.pornhub.com/album/19289801",
+      "status": "upstream-blocked"
+    },
+    "pornpics": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://pornpics.com/de/blonde",
+      "status": "upstream-blocked"
+    },
+    "pornstarstube": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://pornstars.tube/albums/40771-O",
+      "status": "upstream-blocked"
+    },
+    "postmill": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://raddle.me/",
+      "status": "upstream-blocked"
+    },
+    "rawkuma": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://rawkuma.net/manga/makutsu-no-ou-yomei-ikkagetsu-no-doutei-mahou-shoujo-harem-o-kizuite-ou-e-kunrinsu",
+      "status": "upstream-blocked"
+    },
+    "readcomiconline": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://readcomiconline.li/Artist/Simone-Buonfantino/LatestUpdate",
+      "status": "upstream-blocked"
+    },
+    "realbooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://realbooru.com/index.php?page=favorites&s=view&id=274",
+      "status": "upstream-blocked"
+    },
+    "recursive": {
+      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "smoke_url": "recursive:https://pastebin.com/raw/FLwrCYsT",
+      "status": "working"
+    },
+    "reddit": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://i.redd.it/upjtjcx2npzz.jpg",
+      "status": "upstream-blocked"
+    },
+    "redgifs": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://i.redgifs.com/i/FoolishForkedAbyssiniancat",
+      "status": "upstream-blocked"
+    },
+    "rule34us": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://rule34.us/index.php?r=posts/index&q=",
+      "status": "upstream-blocked"
+    },
+    "rule34vault": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://rule34vault.com/playlists/view/20164",
+      "status": "upstream-blocked"
+    },
+    "rule34xyz": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://rule34.world/playlists/view/259015",
+      "status": "upstream-blocked"
+    },
+    "s3ndpics": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://s3nd.pics/post/68dce8098ef7a9effbdbafa1",
+      "status": "upstream-blocked"
+    },
+    "safebooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://hypnohub.net/index.php?page=favorites&s=view&id=43546",
+      "status": "upstream-blocked"
+    },
+    "sankaku": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://beta.sankakucomplex.com/?tags=bonocho",
+      "status": "upstream-blocked"
+    },
+    "sankakucomplex": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://news.sankakucomplex.com/2019/05/11/twitter-cosplayers",
+      "status": "upstream-blocked"
+    },
+    "scatbooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://scatbooru.co.uk/?page=favorites&s=view&id=1",
+      "status": "upstream-blocked"
+    },
+    "scrolller": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://scrolller.com/cabin-in-northern-finland-7nagf1929p",
+      "status": "upstream-blocked"
+    },
+    "seiga": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://lohas.nicoseiga.jp/o/759a4ef1c639106ba4d665ee6333832e647d0e4e/1549727594/5977527",
+      "status": "upstream-blocked"
+    },
+    "senmanga": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://raw.senmanga.com/Love-Lab/2016-03/1",
+      "status": "upstream-blocked"
+    },
+    "sexcom": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.sex.com/en/gifs/209061",
+      "status": "upstream-blocked"
+    },
+    "shimmie2": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://booru.cavemanon.xyz/index.php?q=post/list/Amber/1",
+      "status": "upstream-blocked"
+    },
+    "shopify": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://chelseacrew.com/collections/flats",
+      "status": "upstream-blocked"
+    },
+    "simplyhentai": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.simply-hentai.com/2-mangas",
+      "status": "upstream-blocked"
+    },
+    "sizebooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://sizebooru.com/Details/2",
+      "status": "upstream-blocked"
+    },
+    "skeb": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://skeb.jp/@4ra_su4/sentrequests",
+      "status": "upstream-blocked"
+    },
+    "slickpic": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://mattcrandall.slickpic.com/",
+      "status": "upstream-blocked"
+    },
+    "slideshare": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.slideshare.net/Slideshare/get-started-with-slide-share",
+      "status": "upstream-blocked"
+    },
+    "smugmug": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tdm.smugmug.com/",
+      "status": "upstream-blocked"
+    },
+    "soundgasm": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://soundgasm.net/u/ClassWarAndPuppies2/687-Otto-von-Toontown-12822",
+      "status": "upstream-blocked"
+    },
+    "speakerdeck": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://speakerdeck.com/speakerdeck/introduction-to-speakerdeck",
+      "status": "upstream-blocked"
+    },
+    "steamgriddb": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.steamgriddb.com/collection/332/grids",
+      "status": "upstream-blocked"
+    },
+    "subscribestar": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://subscribestar.adult/kanashiipanda",
+      "status": "upstream-blocked"
+    },
+    "sxypix": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://sxypix.com/w/c42ec529474789f812dd8ba26103855f",
+      "status": "upstream-blocked"
+    },
+    "szurubooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://booru.bcbnsfw.space/post/1599",
+      "status": "upstream-blocked"
+    },
+    "tapas": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tapas.io/SANG123/series",
+      "status": "upstream-blocked"
+    },
+    "tcbscans": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://onepiecechapters.com/chapters/44/ace-novel-manga-adaptation-chapter-1",
+      "status": "upstream-blocked"
+    },
+    "telegraph": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://telegra.ph/Disharmonica---Saber-Nero-02-21",
+      "status": "upstream-blocked"
+    },
+    "tenor": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tenor.com/en-GB/search/trees-gifs",
+      "status": "upstream-blocked"
+    },
+    "thefap": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://thefap.net/analovesbananaas-979268/",
+      "status": "upstream-blocked"
+    },
+    "thehentaiworld": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
+      "status": "upstream-blocked"
+    },
+    "tiktok": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://vm.tiktok.com/ZGdh4WUhr/",
+      "status": "upstream-blocked"
+    },
+    "tmohentai": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tmohentai.com/contents/653c2aeaa693c",
+      "status": "upstream-blocked"
+    },
+    "toyhouse": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
+      "status": "upstream-blocked"
+    },
+    "tumblr": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "http://demo.tumblr.com/",
+      "status": "upstream-blocked"
+    },
+    "tumblrgallery": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tumblrgallery.xyz/post/405674.html",
+      "status": "upstream-blocked"
+    },
+    "tungsten": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
+      "status": "upstream-blocked"
+    },
+    "turbo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://saint.to/embed/6lC7mKrJst8",
+      "status": "upstream-blocked"
+    },
+    "twibooru": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://twibooru.org/1",
+      "status": "upstream-blocked"
+    },
+    "twitter": {
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "smoke_url": "https://fixupx.com/supernaturepics",
+      "status": "auth-required"
+    },
+    "unsplash": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://unsplash.com/@_______life_",
+      "status": "upstream-blocked"
+    },
+    "uploadir": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://uploadir.com/u/fllda6xl",
+      "status": "upstream-blocked"
+    },
+    "urlgalleries": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
+      "status": "upstream-blocked"
+    },
+    "urlshortener": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://bit.ly/3cWIUgq",
+      "status": "upstream-blocked"
+    },
+    "vanillarock": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://vanilla-rock.com/category/%e4%ba%8c%e6%ac%a1%e3%82%a8%e3%83%ad%e7%94%bb%e5%83%8f/%e8%90%8c%e3%81%88%e3%83%bb%e3%82%bd%e3%83%95%e3%83%88%e3%82%a8%e3%83%ad",
+      "status": "upstream-blocked"
+    },
+    "vichan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://8kun.top/test/res/65248.html",
+      "status": "upstream-blocked"
+    },
+    "vipergirls": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://vipergirls.to/threads/4328304",
+      "status": "upstream-blocked"
+    },
+    "vk": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://m.vk.com/albums398982326",
+      "status": "upstream-blocked"
+    },
+    "vsco": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
+      "status": "upstream-blocked"
+    },
+    "wallhaven": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://w.wallhaven.cc/full/01/wallhaven-01w334.jpg",
+      "status": "upstream-blocked"
+    },
+    "wallpapercave": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://wallpapercave.com/apple-wwdc-2024-wallpapers",
+      "status": "upstream-blocked"
+    },
+    "warosu": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://warosu.org/fa/thread/18460691",
+      "status": "upstream-blocked"
+    },
+    "weasyl": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.weasyl.com/favorites/furoferre",
+      "status": "upstream-blocked"
+    },
+    "webmshare": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://s1.webmshare.com/zBGAg.webm",
+      "status": "upstream-blocked"
+    },
+    "webtoons": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.webtoons.com/en/canvas/i-want-to-be-a-cute-anime-girl/174-not-194-it-was-a-typo-later/viewer?title_no=349416&episode_no=179",
+      "status": "upstream-blocked"
+    },
+    "weebcentral": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://weebcentral.com/chapters/01J76XZ4PBJFDFCQA6NQP4HDNJ",
+      "status": "upstream-blocked"
+    },
+    "weebdex": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://weebdex.org/chapter/0fignihbv8",
+      "status": "upstream-blocked"
+    },
+    "weibo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://m.weibo.cn/5746766133/4339748116375525",
+      "status": "upstream-blocked"
+    },
+    "whyp": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://whyp.it/collections/1/example-collection",
+      "status": "upstream-blocked"
+    },
+    "wikiart": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.wikiart.org/en/artists-by-century/12",
+      "status": "upstream-blocked"
+    },
+    "wikifeet": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://men.wikifeet.com/Chris_Hemsworth",
+      "status": "upstream-blocked"
+    },
+    "wikimedia": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://archives.bulbagarden.net/wiki/File:0460Abomasnow-Mega.png",
+      "status": "upstream-blocked"
+    },
+    "xasiat": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/",
+      "status": "upstream-blocked"
+    },
+    "xenforo": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/",
+      "status": "upstream-blocked"
+    },
+    "xfolio": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://xfolio.jp/en/portfolio/amakawatamawono/works/87495",
+      "status": "upstream-blocked"
+    },
+    "xhamster": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://en.xhamster.com/photos/gallery/11748968",
+      "status": "upstream-blocked"
+    },
+    "xvideos": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.xvideos.com/amateur-channels/pervertedcouple",
+      "status": "upstream-blocked"
+    },
+    "yiffverse": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://yiffverse.com/playlist/6842",
+      "status": "upstream-blocked"
+    },
+    "yourlesbians": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://yourlesbians.com/album/lana-rhoades-nude/",
+      "status": "upstream-blocked"
+    },
+    "ytdl": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "ytdl:http://media.w3.org/2010/05/sintel/trailer.mp4",
+      "status": "upstream-blocked"
+    },
+    "zerochan": {
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "smoke_url": "https://www.zerochan.net/1",
+      "status": "upstream-blocked"
+    }
+  },
+  "reviewed_at": "2026-12-19",
+  "schema_version": 1,
+  "states": [
+    "working",
+    "auth-required",
+    "upstream-blocked",
+    "dead"
+  ]
+}
