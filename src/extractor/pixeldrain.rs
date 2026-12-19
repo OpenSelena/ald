@@ -263,7 +263,7 @@ impl Extractor for PixeldrainExtractor {
                         let mut fields = BTreeMap::new();
                         fields.insert("category".into(), "pixeldrain".into());
                         fields.insert("id".into(), format!("{root_id}_{num}"));
-                        fields.insert("path".into(), cpath.clone());
+                        fields.insert("path".into(), cpath.to_string());
                         fields.insert("_filename_format".into(), "{filename[:230]}.{extension}".into());
                         fields.insert("_archive_format".into(), "{path}_{num}".into());
                         fields.insert("num".into(), num.to_string());
