@@ -76,6 +76,19 @@ fn parse_target(url: &Url) -> Option<(Target, &'static str, &'static str)> {
     }
     let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     match segments.as_slice() {
+        ["post" | "posts", "index", page, tags]
+            if page.chars().all(|c| c.is_ascii_digit()) && !tags.is_empty() =>
+        {
+            let start_page = page.parse::<u64>().unwrap_or(1).max(1);
+            Some((
+                Target::TagSearch {
+                    tags: (*tags).to_string(),
+                    start_page,
+                },
+                category,
+                root,
+            ))
+        }
         ["posts" | "post", id] | ["post" | "posts", "show", id] if id.chars().all(|c| c.is_ascii_digit()) => {
             Some((Target::Post { id: (*id).to_string() }, category, root))
         }

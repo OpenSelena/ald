@@ -31,13 +31,16 @@ enum Mode {
 pub struct SzurubooruExtractor;
 
 fn resolve(url: &Url) -> Option<Instance> {
-    let host = url.host_str()?.to_ascii_lowercase();
+    let host = url
+        .host_str()?
+        .trim_start_matches("www.")
+        .to_ascii_lowercase();
     INSTANCES
         .iter()
         .find(|inst| {
             Url::parse(inst.root)
                 .ok()
-                .and_then(|u| u.host_str().map(|h| h.to_string()))
+                .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
                 .map(|h| h == host)
                 .unwrap_or(false)
         })

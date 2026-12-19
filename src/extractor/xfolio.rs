@@ -25,7 +25,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
     let raw_segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     let segments = match raw_segments.first() {
-        Some(lang) if lang.len() == 2 && lang.chars().all(|c| c.is_ascii_alphabetic()) => {
+        Some(lang)
+            if (lang.len() == 2 && lang.chars().all(|c| c.is_ascii_alphabetic()))
+                || (lang.len() == 5
+                    && (lang.as_bytes()[2] == b'-' || lang.as_bytes()[2] == b'_')
+                    && lang[0..2].chars().all(|c| c.is_ascii_lowercase())
+                    && lang[3..5].chars().all(|c| c.is_ascii_uppercase())) =>
+        {
             &raw_segments[1..]
         }
         _ => raw_segments.as_slice(),

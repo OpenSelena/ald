@@ -120,7 +120,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         [user, "following"] => Some(Mode::Following {
             user: (*user).to_string(),
         }),
-        [kind, _slug, sub_kind, cid]
+        [kind, _slug, sub_kind, cid, ..]
             if matches!(*kind, "challenges" | "contests")
                 && matches!(*sub_kind, "categories" | "challenges")
                 && cid.chars().all(|c| c.is_ascii_digit()) =>

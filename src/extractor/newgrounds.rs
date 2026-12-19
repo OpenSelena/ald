@@ -71,7 +71,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 url: format!("{ROOT}/art/view/{user}/{slug}"),
                 user: (*user).to_string(),
             }),
-            ["portal", "view", id] | ["audio", "listen", id] => {
+            ["portal", "view", id, ..] | ["audio", "listen", id, ..] => {
                 let kind = segments[0];
                 let action = segments[1];
                 Some(Mode::Post {

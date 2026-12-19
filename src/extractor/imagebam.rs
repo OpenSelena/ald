@@ -78,7 +78,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             if is_hex2(a)
                 && is_hex2(b)
                 && is_hex2(c)
-                && key.chars().all(|ch| ch.is_ascii_alphanumeric()) =>
+                && key
+                    .split('.')
+                    .next()
+                    .is_some_and(|k| !k.is_empty() && k.chars().all(|ch| ch.is_ascii_alphanumeric())) =>
         {
             let clean_key = key.split('.').next().unwrap_or(key);
             let path = if clean_key.starts_with('M') {

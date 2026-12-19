@@ -47,7 +47,7 @@ fn is_digits(s: &str) -> bool {
 
 fn parse_mode(url: &Url) -> Option<Mode> {
     resolve(url)?;
-    let segments: Vec<&str> = url.path_segments()?.collect();
+    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     match segments.as_slice() {
         ["post"] => {
             let tags = url

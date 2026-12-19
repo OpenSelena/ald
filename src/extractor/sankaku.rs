@@ -42,6 +42,10 @@ fn resolve(url: &Url) -> Option<Instance> {
                 "https://chan.sankakucomplex.com"
             },
         }),
+        "idol.sankakucomplex.com" => Some(Instance {
+            category: "sankaku",
+            root: "https://idol.sankakucomplex.com",
+        }),
         "idolcomplex.com" => Some(Instance {
             category: "idolcomplex",
             root: "https://idolcomplex.com",
@@ -55,7 +59,7 @@ fn strip_lang_prefix(segments: Vec<&str>) -> Vec<&str> {
         Some(seg)
             if (seg.len() == 2 && seg.chars().all(|c| c.is_ascii_lowercase()))
                 || (seg.len() == 5
-                    && seg.as_bytes()[2] == b'_'
+                    && (seg.as_bytes()[2] == b'_' || seg.as_bytes()[2] == b'-')
                     && seg[0..2].chars().all(|c| c.is_ascii_lowercase())
                     && seg[3..5].chars().all(|c| c.is_ascii_uppercase())) =>
         {
@@ -82,7 +86,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["posts", id] | ["post", "show", id] | ["posts", "show", id] => {
             Some(Mode::Post { id: (*id).to_string() })
         }
-        ["pools", id] | ["pool", "show", id] | ["books", id] => {
+        ["pools", id] | ["pools", "show", id] | ["pool", "show", id] | ["books", id] => {
             Some(Mode::Pool { id: (*id).to_string() })
         }
         ["books"] => tags_param().map(|tags| Mode::Books { tags }),

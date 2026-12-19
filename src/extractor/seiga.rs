@@ -60,6 +60,19 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             _ => None,
         },
         "sp.seiga.nicovideo.jp" => {
+            if let ["user", "illust", id] = segments.as_slice() {
+                if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) {
+                    let sort = url
+                        .query_pairs()
+                        .find(|(k, _)| k == "sort")
+                        .map(|(_, v)| v.into_owned())
+                        .filter(|s| !s.is_empty());
+                    return Some(Mode::User {
+                        id: (*id).to_string(),
+                        sort,
+                    });
+                }
+            }
             let frag = url.fragment()?;
             let im = frag.trim_start_matches("#!").trim_start_matches('/').trim_start_matches("!/");
             let id = im.strip_prefix("im")?;

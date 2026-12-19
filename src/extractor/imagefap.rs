@@ -86,6 +86,18 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             base_url: format!("{ROOT}/profile/{user}/galleries"),
         }),
         ["usergallery.php"] => {
+            if let Some(user) = query_param(url, "user") {
+                if let Some(fid) = query_param(url, "folderid")
+                    .filter(|f| f != "0" && f != "-1")
+                {
+                    return Some(Mode::Folder {
+                        url: format!("{ROOT}/usergallery.php?user={user}&folderid={fid}"),
+                    });
+                }
+                return Some(Mode::User {
+                    base_url: format!("{ROOT}/usergallery.php?user={user}"),
+                });
+            }
             if let Some(fid) = query_param(url, "folderid").filter(|f| f != "0") {
                 if let Some(uid) = query_param(url, "userid") {
                     return Some(Mode::Folder {

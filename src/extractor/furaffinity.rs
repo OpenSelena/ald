@@ -30,7 +30,12 @@ fn is_host(url: &Url) -> bool {
         .trim_start_matches("sfw.");
     matches!(
         clean,
-        "furaffinity.net" | "fxraffinity.net" | "fxfuraffinity.net" | "vxraffinity.net" | "fuxaffinity.net"
+        "furaffinity.net"
+            | "xfuraffinity.net"
+            | "fxraffinity.net"
+            | "fxfuraffinity.net"
+            | "vxraffinity.net"
+            | "fuxaffinity.net"
     )
 }
 

@@ -73,16 +73,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     if host.starts_with("i.") {
-        // Let directlink handle direct CDN assets unless it is .gifv or has no extension.
         if let [seg] = segments.as_slice() {
-            if seg.ends_with(".gifv") || !seg.contains('.') {
-                return extract_id_suffix(seg).map(|key| Mode::Image { key });
-            }
+            return extract_id_suffix(seg).map(|key| Mode::Image { key });
         }
         return None;
     }
     match segments.as_slice() {
-        ["a", slug] => extract_id_suffix(slug).map(|key| Mode::Album { key }),
+        ["a", slug, ..] => extract_id_suffix(slug).map(|key| Mode::Album { key }),
         ["gallery", slug] | ["t", _, slug] => {
             extract_id_suffix(slug).map(|key| Mode::Gallery { key })
         }

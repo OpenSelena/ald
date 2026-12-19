@@ -43,9 +43,12 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             ["g", key] if is_alnum_len(key, 10) => Some(Mode::Gallery {
                 key: (*key).to_string(),
             }),
-            [key] if is_alnum_len(key, 8) => Some(Mode::Image {
-                key: (*key).to_string(),
-            }),
+            [raw] => {
+                let key = raw.split('.').next().unwrap_or(raw);
+                is_alnum_len(key, 8).then(|| Mode::Image {
+                    key: key.to_string(),
+                })
+            }
             _ => None,
         }
     } else if host.starts_with("images") && host.ends_with(".imgbox.com") {

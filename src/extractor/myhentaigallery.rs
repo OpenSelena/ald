@@ -41,10 +41,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
-        ["g", id] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Gallery {
+        ["g", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Gallery {
             id: (*id).to_string(),
         }),
-        ["gallery", "thumbnails" | "show", id] if id.chars().all(|c| c.is_ascii_digit()) => {
+        ["gallery", "thumbnails" | "show", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => {
             Some(Mode::Gallery {
                 id: (*id).to_string(),
             })

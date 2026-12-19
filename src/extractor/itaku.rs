@@ -92,7 +92,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["profile", user, "followers"] => Some(Mode::UserFollowers {
             user: (*user).to_string(),
         }),
-        ["profile", _user, "bookmarks", "image", fid]
+        ["profile", _user, "bookmarks", "image" | "user", fid]
             if fid.chars().all(|c| c.is_ascii_digit()) =>
         {
             Some(Mode::BookmarksImage {

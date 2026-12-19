@@ -106,7 +106,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 start_page,
             })
         }
-        ["albums", slug] | ["pictures", "c", _, "album", slug] => {
+        ["albums", slug, ..] | ["pictures", "c", _, "album", slug, ..] => {
             let (_, id) = slug.rsplit_once('_')?;
             (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then(|| Mode::Album {
                 id: id.to_string(),

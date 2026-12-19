@@ -94,8 +94,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             }
             None
         }
-        // /title/<manga_id>-... or /comic/<manga_id>-...
-        ["title" | "comic", slug] => {
+        // /title/<manga_id>-... or /comic/<manga_id>[/slug]
+        ["title" | "comic", slug, ..] => {
             let digits: String = slug.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty() {
                 Some(Mode::Manga {

@@ -86,7 +86,6 @@ fn parse_target(url: &Url) -> Option<Target> {
     let host = url.host_str()?.to_ascii_lowercase();
     let sub = host.strip_suffix(".myportfolio.com")?;
     if sub.is_empty()
-        || sub == "cdn"
         || !sub
             .chars()
             .all(|c| c.is_alphanumeric() || c == '_' || c == '-')

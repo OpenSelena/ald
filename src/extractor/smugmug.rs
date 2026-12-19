@@ -43,11 +43,24 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         return None;
     }
 
-    let user = smug_user(url)?;
+    let host = url.host_str()?.to_ascii_lowercase();
     let segments: Vec<&str> = url
         .path_segments()?
         .filter(|s| !s.is_empty())
         .collect();
+    if matches!(host.as_str(), "smugmug.com" | "www.smugmug.com") {
+        if let ["gallery", slug, ..] = segments.as_slice() {
+            if let Some(node_id) = slug.strip_prefix("n-") {
+                if !node_id.is_empty() {
+                    return Some(Mode::Node {
+                        node_id: node_id.to_string(),
+                    });
+                }
+            }
+        }
+        return None;
+    }
+    let user = smug_user(url)?;
     if let Some(image_id) = segments.iter().rev().find_map(|s| s.strip_prefix("i-")) {
         if !image_id.is_empty() {
             return Some(Mode::Image {

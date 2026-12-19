@@ -60,7 +60,7 @@ fn resolve(url: &Url) -> Option<Mode> {
                 Some(Mode::Manga { uuid: (*uuid).into() })
             }
         }
-        ["author", uuid] if is_uuid(uuid) => Some(Mode::Author { uuid: (*uuid).into() }),
+        ["author", uuid, ..] if is_uuid(uuid) => Some(Mode::Author { uuid: (*uuid).into() }),
         _ => None,
     }
 }

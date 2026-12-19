@@ -69,7 +69,20 @@ fn segments_after(url: &Url, inst: &Instance) -> Vec<String> {
 
 fn parse_mode(url: &Url) -> Option<Mode> {
     let inst = resolve(url)?;
-    let segments = segments_after(url, &inst);
+    let mut segments = segments_after(url, &inst);
+    if segments.as_slice() == ["index.php"] || segments.is_empty() {
+        if let Some(query) = url.query().filter(|q| !q.is_empty() && !q.contains('=')) {
+            let route: Vec<String> = query
+                .trim_matches('/')
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
+                .collect();
+            if !route.is_empty() {
+                segments = route;
+            }
+        }
+    }
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     match refs.as_slice() {
         ["threads", slug, ..] => Some(Mode::Thread {
