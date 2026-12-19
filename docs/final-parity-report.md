@@ -75,6 +75,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Catbox, ImgBB, ImgBox, and Telegraph to `working`; ImageBam/ImageFap/Lensdump
     observed empty/404/redesign failures and stay `upstream-blocked` with
     run-specific rationales.
+  - Continuation batch C7 (audio/media file hosts): Soundgasm, Whyp,
+    Webmshare, Mixdrop, Uploadir, and Audiochan adopt their pinned formats
+    (including Whyp/Audiochan nested JSON fields, Webmshare optional title,
+    and Mixdrop/Uploadir archive names) with golden tests. Live smoke (GitHub
+    runs 50533561388, 50533912297) flipped Soundgasm and Whyp to `working`;
+    Audiochan/Mixdrop/Uploadir/Webmshare observed empty/missing-script/DNS/403
+    failures and stay `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -90,8 +97,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50531618515` on commit
-`0f0bba6` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50533554956` on commit
+`79c8e0f` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

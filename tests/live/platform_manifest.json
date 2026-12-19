@@ -107,7 +107,7 @@
       "status": "upstream-blocked"
     },
     "audiochan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed empty success on the audio slug URL (current API audioFile has url/stream_url null).",
       "smoke_url": "https://audiochan.com/a/pBP1V1ODEV2od9CjLu",
       "status": "upstream-blocked"
     },
@@ -667,7 +667,7 @@
       "status": "upstream-blocked"
     },
     "mixdrop": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50532934609/50533561388/50533912297 observed missing packed script after redirect to the current embed page.",
       "smoke_url": "https://m1xdrop.com/e/k0mmklw8axe09e",
       "status": "upstream-blocked"
     },
@@ -1002,9 +1002,9 @@
       "status": "upstream-blocked"
     },
     "soundgasm": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: audio smoke URL extracted 1 item in GitHub smoke runs 50532934609, 50533561388, and 50533912297.",
       "smoke_url": "https://soundgasm.net/u/ClassWarAndPuppies2/687-Otto-von-Toontown-12822",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "speakerdeck": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1112,7 +1112,7 @@
       "status": "upstream-blocked"
     },
     "uploadir": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed DNS failure for uploadir.com from the runner.",
       "smoke_url": "https://uploadir.com/u/fllda6xl",
       "status": "upstream-blocked"
     },
@@ -1172,7 +1172,7 @@
       "status": "upstream-blocked"
     },
     "webmshare": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://s1.webmshare.com/zBGAg.webm",
       "status": "upstream-blocked"
     },
@@ -1197,9 +1197,9 @@
       "status": "upstream-blocked"
     },
     "whyp": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: track smoke URL extracted 1 item in GitHub smoke runs 50533561388 and 50533912297.",
       "smoke_url": "https://whyp.it/tracks/13721/fallout-3-intro-remake",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "wikiart": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
