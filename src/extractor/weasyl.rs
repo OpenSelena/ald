@@ -248,7 +248,7 @@ fn parse_journal_items(journal: &Value, id: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "weasyl".into());
         fields.insert("id".into(), format!("journal_{id}"));
-        fields.insert("journalid".into(), id.clone());
+        fields.insert("journalid".into(), id.to_string());
         fields.insert("owner_login".into(), user.clone());
         fields.insert("_filename_format".into(), "{journalid} {title}.{extension}".into());
         fields.insert("_archive_format".into(), "{journalid}".into());
