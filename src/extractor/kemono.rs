@@ -137,6 +137,12 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             query,
             tag,
         }),
+        ["discord", "server", server_id, "channel", channel_id] => Some(Mode::DiscordChannel {
+            category,
+            root,
+            server_id: (*server_id).to_string(),
+            channel_id: (*channel_id).to_string(),
+        }),
         ["discord", "server", server_id, channel_id] => Some(Mode::DiscordChannel {
             category,
             root,

@@ -31,6 +31,24 @@ enum Mode {
 
 pub struct TumblrExtractor;
 
+fn day_mode(blog: &str, y: &str, m: &str, d: &str) -> Option<Mode> {
+    if y.len() != 4
+        || m.len() != 2
+        || d.len() != 2
+        || !y.chars().chain(m.chars()).chain(d.chars()).all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let yr = y.parse::<i32>().ok()?;
+    let mo = m.parse::<u32>().ok()?;
+    let da = d.parse::<u32>().ok()?;
+    let day_start = crate::template::days_from_civil(yr, mo, da) * 86400;
+    Some(Mode::Day {
+        blog: blog.to_string(),
+        day_start,
+    })
+}
+
 fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
     let host = url.host_str()?.to_ascii_lowercase();
     let segments: Vec<String> = url
@@ -42,38 +60,74 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
     if host.ends_with(".tumblr.com") && host != "www.tumblr.com" {
         let blog = host.trim_end_matches(".tumblr.com").to_string();
-        return Some(match refs.as_slice() {
-            [] | ["archive"] | ["page", _] => (blog.clone(), Mode::Blog { blog }),
-            ["day", y, m, d]
-                if y.len() == 4
-                    && m.len() == 2
-                    && d.len() == 2
-                    && y.chars().chain(m.chars()).chain(d.chars()).all(|c| c.is_ascii_digit()) =>
-            {
-                let yr = y.parse::<i32>().ok()?;
-                let mo = m.parse::<u32>().ok()?;
-                let da = d.parse::<u32>().ok()?;
-                let day_start = crate::template::days_from_civil(yr, mo, da) * 86400;
-                (blog.clone(), Mode::Day { blog, day_start })
-            }
-            ["likes"] => (blog.clone(), Mode::Likes { blog }),
-            ["following"] => (blog.clone(), Mode::Following { blog }),
-            ["followers"] => (blog.clone(), Mode::Followers { blog }),
-            ["post", id] | ["image", id] => {
-                (blog.clone(), Mode::Post { blog, id: id.to_string() })
-            }
-            ["tagged", tag] => (blog.clone(), Mode::Tag { blog, tag: tag.to_string() }),
+        let mode = match refs.as_slice() {
+            [] | ["archive"] | ["page", _] => Mode::Blog { blog: blog.clone() },
+            ["archive", "tagged", tag] | ["tagged", tag] => Mode::Tag {
+                blog: blog.clone(),
+                tag: (*tag).to_string(),
+            },
+            ["day", y, m, d] => day_mode(&blog, y, m, d)?,
+            ["likes"] => Mode::Likes { blog: blog.clone() },
+            ["following"] => Mode::Following { blog: blog.clone() },
+            ["followers"] => Mode::Followers { blog: blog.clone() },
+            ["post", id, ..] | ["image", id, ..] => Mode::Post {
+                blog: blog.clone(),
+                id: (*id).to_string(),
+            },
+            [id] if id.chars().all(|c| c.is_ascii_digit()) => Mode::Post {
+                blog: blog.clone(),
+                id: (*id).to_string(),
+            },
             _ => return None,
-        });
+        };
+        return Some((blog, mode));
     }
     if host == "tumblr.com" || host == "www.tumblr.com" {
         let query_pairs: Vec<(String, String)> = url
             .query_pairs()
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect();
+        if let Some(rest) = refs.strip_prefix(&["blog"][..]) {
+            let rest = rest.strip_prefix(&["view"][..]).unwrap_or(rest);
+            let (blog, tail) = rest.split_first()?;
+            if blog.is_empty() {
+                return None;
+            }
+            let mode = match tail {
+                [] | ["archive"] | ["page", _] => Mode::Blog {
+                    blog: (*blog).to_string(),
+                },
+                ["archive", "tagged", tag] | ["tagged", tag] => Mode::Tag {
+                    blog: (*blog).to_string(),
+                    tag: (*tag).to_string(),
+                },
+                ["day", y, m, d] => day_mode(blog, y, m, d)?,
+                ["likes"] => Mode::Likes {
+                    blog: (*blog).to_string(),
+                },
+                ["following"] => Mode::Following {
+                    blog: (*blog).to_string(),
+                },
+                ["followers"] => Mode::Followers {
+                    blog: (*blog).to_string(),
+                },
+                ["post", id, ..] | ["image", id, ..] => Mode::Post {
+                    blog: (*blog).to_string(),
+                    id: (*id).to_string(),
+                },
+                [id] if id.chars().all(|c| c.is_ascii_digit()) => Mode::Post {
+                    blog: (*blog).to_string(),
+                    id: (*id).to_string(),
+                },
+                _ => return None,
+            };
+            return Some(((*blog).to_string(), mode));
+        }
         return match refs.as_slice() {
             [blog] if !matches!(*blog, "search" | "explore" | "tagged" | "trending") => {
-                Some((blog.to_string(), Mode::Blog { blog: blog.to_string() }))
+                Some((blog.to_string(), Mode::Blog {
+                    blog: blog.to_string(),
+                }))
             }
             ["search", query] => Some((
                 "www.tumblr.com".into(),
@@ -104,52 +158,35 @@ fn resolve_blog(url: &Url) -> Option<(String, Mode)> {
             )),
             ["tagged", tag] => Some((
                 "www.tumblr.com".into(),
-                Mode::Tag { blog: "www.tumblr.com".into(), tag: tag.to_string() },
+                Mode::Tag {
+                    blog: "www.tumblr.com".into(),
+                    tag: (*tag).to_string(),
+                },
             )),
-            [blog, "day", y, m, d]
-                if y.len() == 4
-                    && m.len() == 2
-                    && d.len() == 2
-                    && y.chars().chain(m.chars()).chain(d.chars()).all(|c| c.is_ascii_digit()) =>
-            {
-                let yr = y.parse::<i32>().ok()?;
-                let mo = m.parse::<u32>().ok()?;
-                let da = d.parse::<u32>().ok()?;
-                let day_start = crate::template::days_from_civil(yr, mo, da) * 86400;
-                Some((
-                    blog.to_string(),
-                    Mode::Day {
-                        blog: blog.to_string(),
-                        day_start,
-                    },
-                ))
+            [blog, "day", y, m, d] => Some(((*blog).to_string(), day_mode(blog, y, m, d)?)),
+            [blog, "likes"] => Some(((*blog).to_string(), Mode::Likes {
+                blog: (*blog).to_string(),
+            })),
+            [blog, "following"] => Some(((*blog).to_string(), Mode::Following {
+                blog: (*blog).to_string(),
+            })),
+            [blog, "followers"] => Some(((*blog).to_string(), Mode::Followers {
+                blog: (*blog).to_string(),
+            })),
+            [blog, "post", id, ..] => Some(((*blog).to_string(), Mode::Post {
+                blog: (*blog).to_string(),
+                id: (*id).to_string(),
+            })),
+            [blog, "tagged", tag] => Some(((*blog).to_string(), Mode::Tag {
+                blog: (*blog).to_string(),
+                tag: (*tag).to_string(),
+            })),
+            [blog, id, ..] if id.chars().all(|c| c.is_ascii_digit()) => {
+                Some(((*blog).to_string(), Mode::Post {
+                    blog: (*blog).to_string(),
+                    id: (*id).to_string(),
+                }))
             }
-            [blog, "likes"] => Some((
-                blog.to_string(),
-                Mode::Likes {
-                    blog: blog.to_string(),
-                },
-            )),
-            [blog, "following"] => Some((
-                blog.to_string(),
-                Mode::Following {
-                    blog: blog.to_string(),
-                },
-            )),
-            [blog, "followers"] => Some((
-                blog.to_string(),
-                Mode::Followers {
-                    blog: blog.to_string(),
-                },
-            )),
-            [blog, "post", id] => Some((
-                blog.to_string(),
-                Mode::Post { blog: blog.to_string(), id: id.to_string() },
-            )),
-            [blog, "tagged", tag] => Some((
-                blog.to_string(),
-                Mode::Tag { blog: blog.to_string(), tag: tag.to_string() },
-            )),
             _ => None,
         };
     }

@@ -57,25 +57,24 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             id: (*id).to_string(),
         }),
         ["home"] => Some(Mode::Home),
+        ["profile", "creators"] => Some(Mode::Creator {
+            creator: String::new(),
+            query,
+        }),
         ["c" | "cw", creator] | ["c" | "cw", creator, "posts"] => Some(Mode::Creator {
             creator: (*creator).to_string(),
             query,
         }),
-        ["user"] if query.contains("u=") => Some(Mode::Creator {
-            creator: String::new(),
-            query,
-        }),
-        [creator] | [creator, "posts"]
-            if !matches!(
-                *creator,
-                "home" | "create" | "login" | "signup" | "search" | "posts" | "messages" | "collection" | "join"
-            ) =>
-        {
+        ["user"] | ["user", "posts"] if query.contains("u=") || query.contains("c=") => {
             Some(Mode::Creator {
-                creator: (*creator).to_string(),
+                creator: String::new(),
                 query,
             })
         }
+        [creator] | [creator, "posts"] => Some(Mode::Creator {
+            creator: (*creator).to_string(),
+            query,
+        }),
         _ => None,
     }
 }

@@ -63,6 +63,8 @@ fn is_bsky_host(host: &str) -> bool {
             | "vxbsky.app"
             | "cbsky.app"
             | "bskyx.app"
+            | "bskye.app"
+            | "bsyy.app"
             | "main.bsky.dev"
     )
 }

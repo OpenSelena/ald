@@ -28,6 +28,8 @@ fn is_host(url: &Url) -> bool {
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
         Some("tiktok.com")
             | Some("www.tiktok.com")
+            | Some("tiktokv.com")
+            | Some("www.tiktokv.com")
             | Some("vm.tiktok.com")
             | Some("vt.tiktok.com")
     )

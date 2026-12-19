@@ -40,13 +40,15 @@ enum Mode {
 pub struct TwitterExtractor;
 
 fn is_x_host(url: &Url) -> bool {
+    let host = url
+        .host_str()
+        .map(|h| h.to_ascii_lowercase())
+        .unwrap_or_default();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    let host = host.strip_prefix("mobile.").unwrap_or(host);
     matches!(
-        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("twitter.com")
-            | Some("www.twitter.com")
-            | Some("x.com")
-            | Some("www.x.com")
-            | Some("mobile.twitter.com")
+        host,
+        "twitter.com" | "x.com" | "fxtwitter.com" | "vxtwitter.com" | "fixupx.com" | "fixvx.com"
     )
 }
 
@@ -165,7 +167,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 .map(|(_, v)| v.into_owned())
                 .unwrap_or_default(),
         }),
-        [user, "tweets"] if !is_reserved_user(user) => Some(Mode::User {
+        [user, "timeline"] | [user, "tweets"] if !is_reserved_user(user) => Some(Mode::User {
             username: (*user).to_string(),
             kind: UserTimelineKind::Tweets,
         }),

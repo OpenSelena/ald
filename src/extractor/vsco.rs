@@ -55,7 +55,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         [user, "avatar"] => Some(Mode::Avatar {
             user: (*user).to_string(),
         }),
-        [user, "collection"] => Some(Mode::Collection {
+        [user, "collection", ..] => Some(Mode::Collection {
             user: (*user).to_string(),
         }),
         [user, "media", id] if id.chars().all(|c| c.is_ascii_hexdigit()) => Some(Mode::Image {
@@ -66,7 +66,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             user: (*user).to_string(),
             id: (*id).to_string(),
         }),
-        [user] | [user, "gallery"] | [user, "images"]
+        [user] | [user, "gallery", ..] | [user, "images", ..]
             if !matches!(
                 *user,
                 "spaces" | "feed" | "journal" | "search" | "login" | "signup" | "api" | "grpc"

@@ -3,7 +3,6 @@
 # Remove a suite once its routing-parity ticket lands.
 artstation 10
 atfforum 9
-bluesky 8
 e621 10
 e6ai 10
 e926 10
@@ -14,29 +13,18 @@ imagefap 9
 imagetwist 9
 imgbox 9
 imgur 9
-instagram 8
 itaku 10
-kemono 8
 lolibooru 9
 luscious 10
 mangadex 10
 mangapark 10
-mastodonsocial 8
 myhentaigallery 10
 myportfolio 9
 newgrounds 10
-patreon 8
-pixiv 8
 postimg 9
-reddit 8
 sankaku 9
 seiga 10
 smugloli 10
 smugmug 9
-tiktok 8
-tumblr 8
-twitter 8
 visuabusters 9
-vsco 8
-weasyl 8
 xfolio 10

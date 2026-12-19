@@ -68,7 +68,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
-        ["submissions", id, ..] | ["view", id, ..]
+        ["submissions", id, ..] | ["submission", id, ..] | ["view", id, ..]
             if id.chars().all(|c| c.is_ascii_digit()) =>
         {
             Some(Mode::Submission {
@@ -84,6 +84,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         }
         ["journal", id, ..] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Journal {
             id: (*id).to_string(),
+        }),
+        ["journals", user, ..] if !user.is_empty() => Some(Mode::Journal {
+            id: strip_tilde(user),
         }),
         [user, "journals", id, ..]
             if user.starts_with('~') && id.chars().all(|c| c.is_ascii_digit()) =>

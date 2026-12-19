@@ -69,6 +69,15 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["p", code, ..] | ["reel", code, ..] | ["reels", code, ..] | ["tv", code, ..] => {
             Some(Mode::Post { shortcode: (*code).to_string() })
         }
+        ["share", "p" | "reel" | "reels" | "tv", code, ..] => Some(Mode::Post {
+            shortcode: (*code).to_string(),
+        }),
+        ["share", code, ..] => Some(Mode::Post {
+            shortcode: (*code).to_string(),
+        }),
+        [_, "p" | "reel" | "reels" | "tv", code, ..] => Some(Mode::Post {
+            shortcode: (*code).to_string(),
+        }),
         ["explore", "tags", tag, ..] => Some(Mode::Tag { tag: (*tag).to_string() }),
         ["stories", "me"] => Some(Mode::StoriesTray),
         ["stories", "highlights", id, ..] => Some(Mode::Stories {

@@ -56,6 +56,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         [user] if user.starts_with('@') => Some(Mode::User {
             username: user[1..].to_string(),
         }),
+        ["web", user] if user.starts_with('@') => Some(Mode::User {
+            username: user[1..].to_string(),
+        }),
+        ["web", "users", user] => Some(Mode::User {
+            username: (*user).to_string(),
+        }),
+        ["statuses", id] => Some(Mode::Status { id: (*id).to_string() }),
         [user, "media"] if user.starts_with('@') => Some(Mode::User {
             username: user[1..].to_string(),
         }),

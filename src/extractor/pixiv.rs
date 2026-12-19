@@ -71,12 +71,35 @@ pub struct PixivExtractor;
 fn is_pixiv_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("pixiv.net") | Some("www.pixiv.net") | Some("touch.pixiv.net") | Some("phixiv.net")
+        Some("pixiv.net")
+            | Some("www.pixiv.net")
+            | Some("touch.pixiv.net")
+            | Some("phixiv.net")
+            | Some("www.phixiv.net")
     )
+}
+
+fn is_pixiv_media_host(host: &str) -> bool {
+    matches!(
+        host,
+        "i.pximg.net" | "i.pixiv.net" | "i1.pixiv.net" | "i2.pixiv.net" | "img.pixiv.net"
+    ) || host
+        .strip_prefix('i')
+        .and_then(|rest| rest.strip_suffix(".pximg.net"))
+        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
     let host = url.host_str()?.to_ascii_lowercase();
+    if is_pixiv_media_host(&host) {
+        let last = url.path_segments()?.filter(|s| !s.is_empty()).last()?;
+        let stem = last.split('.').next().unwrap_or(last);
+        let id: String = stem.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if id.is_empty() {
+            return None;
+        }
+        return Some(Mode::Artwork { id });
+    }
     if host == "pixiv.me" {
         let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
         return segments.first().map(|code| Mode::ShortLink { code: (*code).to_string() });
@@ -123,12 +146,33 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             .map(|(_, v)| v.into_owned())
             .filter(|s| !s.is_empty())
     };
+    let fragment_id = url
+        .fragment()
+        .and_then(|fragment| {
+            fragment
+                .split('&')
+                .find_map(|part| part.strip_prefix("id="))
+        })
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+        .map(str::to_string);
     let restrict = if query_val("rest").as_deref() == Some("hide") {
         "private".to_string()
     } else {
         "public".to_string()
     };
     match segments.as_slice() {
+        [] => query_val("id").or(fragment_id).map(|id| Mode::User { id }),
+        ["member.php"] | ["mypage.php"] => {
+            query_val("id").or(fragment_id).map(|id| Mode::User { id })
+        }
+        ["member_illust.php"] => {
+            if let Some(id) = query_val("illust_id") {
+                Some(Mode::Artwork { id })
+            } else {
+                query_val("id").or(fragment_id).map(|id| Mode::User { id })
+            }
+        }
+        ["u", id] => Some(Mode::User { id: (*id).to_string() }),
         ["artworks", "unlisted", id] => Some(Mode::Unlisted {
             id: (*id).to_string(),
         }),
@@ -136,7 +180,8 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         ["i", id] if id.chars().all(|c| c.is_ascii_digit()) => Some(Mode::Artwork {
             id: (*id).to_string(),
         }),
-        ["users", id] | ["users", id, "artworks"] | ["users", id, "illustrations"] => {
+        ["users", id]
+        | ["users", id, "artworks" | "illustrations" | "manga", ..] => {
             Some(Mode::User { id: (*id).to_string() })
         }
         ["users", id, "bookmarks", "artworks"] => Some(Mode::Bookmark {
@@ -186,7 +231,11 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         | ["tags", tag, "artworks" | "illustrations" | "manga" | "top"] => Some(Mode::Search {
             word: percent_decode_str(tag).decode_utf8_lossy().into_owned(),
         }),
-        ["search.php"] => query_val("word").map(|word| Mode::Search { word }),
+        ["search.php"] => Some(Mode::Search {
+            word: query_val("word")
+                .or_else(|| query_val("name"))
+                .unwrap_or_default(),
+        }),
         ["ranking.php"] | ["ranking"] => Some(Mode::Ranking),
         _ => None,
     }

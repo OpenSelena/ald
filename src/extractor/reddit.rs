@@ -20,6 +20,7 @@ enum Mode {
     Search { query: String },
     Submission { id: String },
     Redirect { url: String },
+    Image { url: String },
 }
 
 pub struct RedditExtractor;
@@ -29,14 +30,16 @@ fn user_agent() -> String {
 }
 
 fn is_reddit_host(url: &Url) -> bool {
-    matches!(
-        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("reddit.com")
-            | Some("www.reddit.com")
-            | Some("old.reddit.com")
-            | Some("np.reddit.com")
-            | Some("redd.it")
-    )
+    let host = url
+        .host_str()
+        .map(|h| h.to_ascii_lowercase())
+        .unwrap_or_default();
+    host == "reddit.com"
+        || host.ends_with(".reddit.com")
+        || host == "redd.it"
+        || host == "i.redd.it"
+        || host == "preview.redd.it"
+        || host == "i.reddituploads.com"
 }
 
 fn query_param(url: &Url, key: &str) -> Option<String> {
@@ -56,6 +59,28 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     let refs: Vec<&str> = segments.iter().map(String::as_str).collect();
+    if matches!(
+        host.as_str(),
+        "i.redd.it" | "preview.redd.it" | "i.reddituploads.com"
+    ) {
+        let raw_path = url.path().trim_start_matches('/');
+        if raw_path.is_empty() {
+            return None;
+        }
+        let query = if host == "preview.redd.it" {
+            String::new()
+        } else {
+            url.query().map(|q| format!("?{q}")).unwrap_or_default()
+        };
+        let domain = if host == "preview.redd.it" {
+            "i.redd.it"
+        } else {
+            host.as_str()
+        };
+        return Some(Mode::Image {
+            url: format!("https://{domain}/{raw_path}{query}"),
+        });
+    }
     if host == "redd.it" {
         return match refs.as_slice() {
             [id] if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) => {
@@ -85,7 +110,10 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             subreddit: sub.to_string(),
             query: query_param(url, "q").unwrap_or_default(),
         }),
-        ["r", _, "comments", id, ..] if !id.is_empty() => {
+        ["r" | "u" | "user", _, "comments", id, ..] if !id.is_empty() => {
+            Some(Mode::Submission { id: id.to_string() })
+        }
+        ["gallery", id, ..] if !id.is_empty() => {
             Some(Mode::Submission { id: id.to_string() })
         }
         ["comments", id, ..] if !id.is_empty() => {
@@ -417,6 +445,31 @@ impl Extractor for RedditExtractor {
                     }
                 };
                 queue.push(loc.split('?').next().unwrap_or(&loc).to_string());
+            }
+            Mode::Image { url: image_url } => {
+                let stem = image_url
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or(&image_url)
+                    .rsplit('/')
+                    .next()
+                    .and_then(|name| name.rsplit_once('.'))
+                    .map(|(stem, _)| stem.to_string())
+                    .unwrap_or_else(|| "image".into());
+                let mut fields = BTreeMap::new();
+                fields.insert("category".into(), "reddit".into());
+                fields.insert("id".into(), stem.clone());
+                fields.insert("filename".into(), stem);
+                fields.insert(
+                    "extension".into(),
+                    extension_from_url(&image_url).unwrap_or_else(|| "jpg".into()),
+                );
+                fields.insert("url".into(), image_url.clone());
+                items.push(MediaItem {
+                    url: image_url.clone(),
+                    fields,
+                    referer: None,
+                });
             }
         }
         Ok(Extraction { items, queue })
