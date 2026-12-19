@@ -142,9 +142,9 @@
       "status": "upstream-blocked"
     },
     "boosty": {
-      "rationale": "GitHub smoke runs 50525141843/50525584903 observed 401 on the boosty.to homepage smoke URL; switched smoke_url to a real post URL for re-verification.",
+      "rationale": "Live-verified 2026-12-20: post smoke URL extracted 1 item in GitHub smoke run 50526510124; earlier homepage URL runs 50525141843/50525584903 returned 401.",
       "smoke_url": "https://boosty.to/milshoo/posts/4304d8f0-3f49-4f97-a3f3-9f064bc32b2f",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "booth": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",

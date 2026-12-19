@@ -64,7 +64,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     SubscribeStar post/file naming) with golden tests. Live smoke (GitHub runs
     50525141843, 50525584903) flipped Ci-en, Fantia, and SubscribeStar to
     `working`; Boosty's homepage smoke URL returned 401 and was switched to a
-    real post URL for re-verification.
+    real post URL, which extracted 1 item in run 50526510124 and flipped Boosty
+    to `working`.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -80,8 +81,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50525567182` on commit
-`fe28127` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50526447761` on commit
+`30263c1` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
