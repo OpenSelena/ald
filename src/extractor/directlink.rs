@@ -66,10 +66,16 @@ impl Extractor for DirectlinkExtractor {
         fields.insert("extension".into(), ext);
         fields.insert("url".into(), url.to_string());
         if let Some(query) = url.query().filter(|q| !q.is_empty()) {
-            fields.insert("query".into(), query.to_string());
+            fields.insert(
+                "query".into(),
+                percent_decode_str(query).decode_utf8_lossy().into_owned(),
+            );
         }
         if let Some(fragment) = url.fragment().filter(|f| !f.is_empty()) {
-            fields.insert("fragment".into(), fragment.to_string());
+            fields.insert(
+                "fragment".into(),
+                percent_decode_str(fragment).decode_utf8_lossy().into_owned(),
+            );
         }
 
         let url_string = url.to_string();

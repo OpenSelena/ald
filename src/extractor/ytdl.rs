@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
 use url::Url;
@@ -58,25 +58,56 @@ impl Extractor for YtdlExtractor {
         video_id(url).is_some()
     }
 
-    async fn extract(&self, _ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+    async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-        let extractor_key = match host.as_str() {
+        let generic_mode = ctx
+            .config
+            .extractor_value("ytdl", "generic")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("force"));
+        let allow_generic = ctx
+            .config
+            .extractor_bool("ytdl", "generic", true);
+        let site_key = match host.as_str() {
             "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be" => "Youtube",
             "vimeo.com" | "www.vimeo.com" => "Vimeo",
             "twitch.tv" | "www.twitch.tv" => "Twitch",
             "dailymotion.com" | "www.dailymotion.com" => "Dailymotion",
             _ => "Generic",
         };
-        let id = video_id(&url).unwrap_or_else(|| {
+        let extractor_key = if generic_mode { "Generic" } else { site_key };
+        if extractor_key == "Generic" && !allow_generic {
+            return Err(anyhow!("ytdl: generic extractor is disabled"));
+        }
+        let id = if generic_mode {
+            None
+        } else {
+            video_id(&url)
+        }
+        .unwrap_or_else(|| {
             url.path_segments()
                 .and_then(|mut segments| segments.rfind(|s| !s.is_empty()).map(str::to_string))
                 .and_then(|name| name.rsplit_once('.').map(|(stem, _)| stem.to_string()))
                 .unwrap_or_else(|| "video".to_string())
         });
+        let generic_category = extractor_key == "Generic"
+            && ctx
+                .config
+                .extractor_bool("ytdl", "generic-category", true);
+        let subcategory = if generic_category {
+            url.host_str().unwrap_or("generic").to_string()
+        } else {
+            extractor_key.to_string()
+        };
+        let category = if generic_category {
+            "ytdl-generic"
+        } else {
+            "ytdl"
+        };
         let title = id.clone();
         let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "ytdl".into());
-        fields.insert("subcategory".into(), extractor_key.to_string());
+        fields.insert("category".into(), category.to_string());
+        fields.insert("subcategory".into(), subcategory);
         fields.insert("extractor_key".into(), extractor_key.to_string());
         fields.insert("id".into(), id.clone());
         fields.insert("title".into(), title);

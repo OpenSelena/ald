@@ -590,9 +590,39 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
 
 const FALLBACK_EXTRACTORS: &[&str] = &["directlink", "ytdl", "generic"];
 
-/// Resolve a parsed URL using the shared precedence:
-/// platform-specific extractors first, then directlink, ytdl, and generic fallback.
-pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolveOptions {
+    pub generic_enabled: bool,
+    pub ytdl_enabled: bool,
+}
+
+impl Default for ResolveOptions {
+    fn default() -> Self {
+        Self {
+            generic_enabled: true,
+            ytdl_enabled: true,
+        }
+    }
+}
+
+impl ResolveOptions {
+    pub fn from_config(config: &RuntimeConfig) -> Self {
+        Self {
+            generic_enabled: config.extractor_bool("generic", "enabled", false),
+            ytdl_enabled: config.extractor_bool("ytdl", "enabled", false),
+        }
+    }
+}
+
+fn fallback_enabled(category: &str, options: ResolveOptions) -> bool {
+    match category {
+        "ytdl" => options.ytdl_enabled,
+        "generic" => options.generic_enabled,
+        _ => true,
+    }
+}
+
+fn find_with_options(url: &Url, options: ResolveOptions) -> Option<&'static dyn Extractor> {
     for extractor in registry().iter().map(|extractor| extractor.as_ref()) {
         if FALLBACK_EXTRACTORS.contains(&extractor.category()) {
             continue;
@@ -602,6 +632,9 @@ pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
         }
     }
     for category in FALLBACK_EXTRACTORS {
+        if !fallback_enabled(category, options) {
+            continue;
+        }
         if let Some(extractor) = registry()
             .iter()
             .map(|extractor| extractor.as_ref())
@@ -611,6 +644,12 @@ pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
         }
     }
     None
+}
+
+/// Resolve a parsed URL using the shared precedence:
+/// platform-specific extractors first, then directlink, ytdl, and generic fallback.
+pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
+    find_with_options(url, ResolveOptions::default())
 }
 
 #[derive(Clone)]
@@ -701,13 +740,29 @@ fn resolved(
 /// Category-prefixed inputs (`<category>:<url>`) force the registered extractor
 /// category while preserving special scheme-based extractors such as `oauth:`.
 pub fn resolve_input(raw: &str) -> Result<Option<ResolvedInput>> {
+    resolve_input_with_options(raw, ResolveOptions::default())
+}
+
+/// Resolve raw input while honoring `extractor.generic.enabled` and
+/// `extractor.ytdl.enabled` fallback routing options from configuration.
+pub fn resolve_input_with_config(
+    raw: &str,
+    config: &RuntimeConfig,
+) -> Result<Option<ResolvedInput>> {
+    resolve_input_with_options(raw, ResolveOptions::from_config(config))
+}
+
+pub fn resolve_input_with_options(
+    raw: &str,
+    options: ResolveOptions,
+) -> Result<Option<ResolvedInput>> {
     let trimmed = raw.trim();
     let normalized = normalize_input(raw);
     let direct_parse = Url::parse(&normalized);
     let direct_match = direct_parse
         .as_ref()
         .ok()
-        .and_then(|url| find(url).map(|extractor| (extractor, url.clone())));
+        .and_then(|url| find_with_options(url, options).map(|extractor| (extractor, url.clone())));
 
     let prefix_parts = trimmed.split_once(':').and_then(|(prefix, target)| {
         if prefix.is_empty() || target.is_empty() {

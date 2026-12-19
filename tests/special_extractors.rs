@@ -28,6 +28,30 @@ fn test_config() -> RuntimeConfig {
     .expect("test configuration")
 }
 
+fn config_from_json(body: &str) -> RuntimeConfig {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "ald-special-config-{}-{nanos}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, body).expect("write temp config");
+    let config = RuntimeConfig::from_cli(&Cli::parse_from([
+        "ald",
+        "--ignore-config",
+        "--no-input",
+        "--config",
+        path.to_str().unwrap(),
+        "-d",
+        "/tmp/ald-special-config-output",
+    ]))
+    .expect("test configuration");
+    let _ = std::fs::remove_file(&path);
+    config
+}
+
 fn replay_client(transport: ReplayTransport) -> Client {
     Client::with_replay(
         HttpOptions {
@@ -77,6 +101,23 @@ async fn directlink_fields_and_output_formats_match_gallery_dl() {
     assert_eq!(item.fields.get("extension").map(String::as_str), Some("png"));
     assert_eq!(item.fields.get("query").map(String::as_str), Some("key=1"));
     assert_eq!(item.fields.get("fragment").map(String::as_str), Some("frag"));
+
+    let encoded = extractor::resolve_input(
+        "https://example.org/%27%3C%23/%23%3E%27.jpg?key=%3C%26%3E#frag%20x",
+    )
+    .unwrap()
+    .expect("encoded directlink route");
+    let extraction = encoded
+        .extractor
+        .extract(&ctx, encoded.url)
+        .await
+        .expect("encoded directlink extraction");
+    let item = &extraction.items[0];
+    assert_eq!(item.fields.get("path").map(String::as_str), Some("'<#"));
+    assert_eq!(item.fields.get("filename").map(String::as_str), Some("#>'"));
+    assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpg"));
+    assert_eq!(item.fields.get("query").map(String::as_str), Some("key=<&>"));
+    assert_eq!(item.fields.get("fragment").map(String::as_str), Some("frag x"));
 }
 
 #[tokio::test]
@@ -247,6 +288,8 @@ async fn ytdl_prefix_supports_explicit_urls_and_gallery_dl_formats() {
     let item = &extraction.items[0];
     assert_eq!(item.url, "ytdl:https://media.example/clip.mp4");
     assert_eq!(item.fields.get("extractor_key").map(String::as_str), Some("Generic"));
+    assert_eq!(item.fields.get("category").map(String::as_str), Some("ytdl-generic"));
+    assert_eq!(item.fields.get("subcategory").map(String::as_str), Some("media.example"));
     assert_eq!(item.fields.get("id").map(String::as_str), Some("clip"));
     assert_eq!(item.fields.get("extension").map(String::as_str), Some("mp4"));
 
@@ -291,4 +334,107 @@ async fn noop_and_oauth_prefixes_resolve_without_network() {
     let oauth = extractor::resolve_input("oauth:pixiv").unwrap().unwrap();
     assert_eq!(oauth.category, "oauth");
     assert_eq!(oauth.url.as_str(), "oauth:pixiv");
+}
+
+#[test]
+fn generic_and_ytdl_enabled_options_control_fallback_routing() {
+    let disabled = config_from_json(
+        r#"{"extractor":{"generic":{"enabled":false},"ytdl":{"enabled":false}}}"#,
+    );
+    assert!(extractor::resolve_input_with_config(
+        "https://static.example.com/gallery/page",
+        &disabled
+    )
+    .unwrap()
+    .is_none());
+    assert!(extractor::resolve_input_with_config(
+        "https://www.youtube.com/watch?v=abc123",
+        &disabled
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(
+        extractor::resolve_input_with_config(
+            "generic:https://static.example.com/gallery/page",
+            &disabled
+        )
+        .unwrap()
+        .unwrap()
+        .category,
+        "generic"
+    );
+    assert_eq!(
+        extractor::resolve_input_with_config(
+            "ytdl:https://www.youtube.com/watch?v=abc123",
+            &disabled
+        )
+        .unwrap()
+        .unwrap()
+        .category,
+        "ytdl"
+    );
+
+    let enabled = config_from_json(
+        r#"{"extractor":{"generic":{"enabled":true},"ytdl":{"enabled":true}}}"#,
+    );
+    assert_eq!(
+        extractor::resolve_input_with_config(
+            "https://static.example.com/gallery/page",
+            &enabled
+        )
+        .unwrap()
+        .unwrap()
+        .category,
+        "generic"
+    );
+    assert_eq!(
+        extractor::resolve_input_with_config(
+            "https://www.youtube.com/watch?v=abc123",
+            &enabled
+        )
+        .unwrap()
+        .unwrap()
+        .category,
+        "ytdl"
+    );
+}
+
+#[tokio::test]
+async fn ytdl_generic_and_module_options_are_observed() {
+    let config = config_from_json(
+        r#"{"extractor":{"ytdl":{"module":"/opt/yt-dlp","generic":false,"generic-category":false}}}"#,
+    );
+    assert_eq!(config.ytdl_module.as_deref(), Some("/opt/yt-dlp"));
+    let client = replay_client(ReplayTransport::new());
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let generic = extractor::resolve_input("ytdl:https://media.example/clip.mp4")
+        .unwrap()
+        .unwrap();
+    let err = generic
+        .extractor
+        .extract(&ctx, generic.url)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("generic extractor is disabled"));
+
+    let force = config_from_json(r#"{"extractor":{"ytdl":{"generic":"force"}}}"#);
+    let ctx = Ctx {
+        client: &client,
+        config: &force,
+    };
+    let youtube = extractor::resolve_input("https://www.youtube.com/watch?v=abc123")
+        .unwrap()
+        .unwrap();
+    let extraction = youtube
+        .extractor
+        .extract(&ctx, youtube.url)
+        .await
+        .unwrap();
+    let fields = &extraction.items[0].fields;
+    assert_eq!(fields.get("extractor_key").map(String::as_str), Some("Generic"));
+    assert_eq!(fields.get("category").map(String::as_str), Some("ytdl-generic"));
+    assert_eq!(fields.get("subcategory").map(String::as_str), Some("www.youtube.com"));
 }

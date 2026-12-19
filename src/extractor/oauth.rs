@@ -752,4 +752,47 @@ mod tests {
             "https://example.com/auth?scope=read+history&state=a%2Bb"
         );
     }
+
+    #[test]
+    fn reads_documented_oauth_config_options() {
+        use clap::Parser;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "ald-oauth-config-{}-{nanos}.json",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            r#"{"extractor":{"oauth":{"browser":false,"cache":false,"host":"127.0.0.1","port":7333,"api-key":"oauth-key"},"flickr":{"api-key":"flickr-key","api-secret":"flickr-secret"},"pixiv":{"username":"alice","client-id":"cid","client-secret":"csec"}}}"#,
+        )
+        .unwrap();
+        let config = crate::config::RuntimeConfig::from_cli(
+            &crate::cli::Cli::parse_from([
+                "ald",
+                "--ignore-config",
+                "--no-input",
+                "--config",
+                path.to_str().unwrap(),
+            ]),
+        )
+        .unwrap();
+        let _ = std::fs::remove_file(&path);
+        let client = crate::http::Client::new(None, None, 0, None).unwrap();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        assert_eq!(callback_host_port(&ctx), ("127.0.0.1", 7333));
+        assert!(!oauth_cfg_bool(&ctx, "browser", true));
+        assert!(!oauth_cfg_bool(&ctx, "cache", true));
+        assert_eq!(oauth_cfg_str(&ctx, "oauth", "api-key"), Some("oauth-key"));
+        assert_eq!(oauth_cfg_str(&ctx, "flickr", "api-key"), Some("flickr-key"));
+        assert_eq!(oauth_cfg_str(&ctx, "flickr", "api-secret"), Some("flickr-secret"));
+        assert_eq!(oauth_cfg_str(&ctx, "pixiv", "username"), Some("alice"));
+        assert_eq!(oauth_cfg_str(&ctx, "pixiv", "client-id"), Some("cid"));
+        assert_eq!(oauth_cfg_str(&ctx, "pixiv", "client-secret"), Some("csec"));
+    }
 }

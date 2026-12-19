@@ -567,7 +567,7 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
 
     if config.extractor_info {
         for raw in &raw_urls {
-            let resolved = extractor::resolve_input(raw)?
+            let resolved = extractor::resolve_input_with_config(raw, &config)?
                 .ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
             let ext = resolved.extractor;
             let cat = resolved.category;
@@ -818,7 +818,7 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         }
         first_url = false;
 
-        let Some(resolved) = extractor::resolve_input(&raw)? else {
+        let Some(resolved) = extractor::resolve_input_with_config(&raw, &config)? else {
             append_line(config.unsupportedfile.as_ref(), &raw);
             if config.unsupportedfile.is_some() {
                 let msg = format!("warning: no extractor for URL: {raw}");
