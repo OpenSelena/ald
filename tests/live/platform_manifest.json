@@ -247,8 +247,8 @@
       "status": "upstream-blocked"
     },
     "e621": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses.",
-      "smoke_url": "https://e621.anthro.fr/?q=rating:safe",
+      "rationale": "Verified via offline fixtures and/or recorded live responses. Smoke URL is a single bounded post; the previous unbounded rating:safe search URL timed out in smoke run 50472767468.",
+      "smoke_url": "https://e621.net/posts/6933322",
       "status": "working"
     },
     "eporner": {
@@ -823,7 +823,7 @@
     },
     "pixiv": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "http://i1.pixiv.net/c/600x600/img-master/img/2008/06/13/00/29/13/966412_p0_master1200.jpg",
+      "smoke_url": "https://www.pixiv.net/artworks/966412",
       "status": "upstream-blocked"
     },
     "pixiv-novel": {
@@ -893,7 +893,7 @@
     },
     "reddit": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://i.redd.it/upjtjcx2npzz.jpg",
+      "smoke_url": "https://www.reddit.com/r/lavaporn/comments/2a00np/",
       "status": "upstream-blocked"
     },
     "redgifs": {

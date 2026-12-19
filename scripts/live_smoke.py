@@ -145,7 +145,11 @@ def run_platform(binary: Path, entry: dict, timeout: int) -> dict:
             if proc.returncode != 0:
                 detail = (proc.stderr or proc.stdout).strip().splitlines()
                 observed = "failed"
-                detail_text = detail[-1][:300] if detail else f"exit {proc.returncode}"
+                error_line = next(
+                    (line for line in detail if "error" in line.lower()),
+                    detail[-1] if detail else f"exit {proc.returncode}",
+                )
+                detail_text = error_line[:300]
             elif items > 0 or queued > 0:
                 observed = "working"
                 detail_text = f"extracted {items} item(s), {queued} queued URL(s)"
