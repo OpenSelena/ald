@@ -248,7 +248,7 @@ pub mod yourlesbians;
 pub mod ytdl;
 pub mod zerochan;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -590,6 +590,156 @@ fn registry() -> &'static Vec<Box<dyn Extractor>> {
 
 pub fn find(url: &Url) -> Option<&'static dyn Extractor> {
     registry().iter().map(|e| e.as_ref()).find(|e| e.matches(url))
+}
+
+#[derive(Clone)]
+pub struct ResolvedInput {
+    pub extractor: &'static dyn Extractor,
+    pub category: &'static str,
+    /// URL passed to extractor execution.
+    pub url: Url,
+    /// Input URL after stripping a category prefix or normalizing a missing scheme.
+    pub normalized_url: Url,
+}
+
+fn normalize_input(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("noop")
+        || trimmed.eq_ignore_ascii_case("nop")
+        || trimmed.eq_ignore_ascii_case("noop:")
+        || trimmed.eq_ignore_ascii_case("nop:")
+    {
+        "noop://".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn is_registered_category(category: &str) -> bool {
+    registry().iter().any(|extractor| extractor.category() == category)
+}
+
+fn find_in_category(category: &str, url: &Url) -> Option<&'static dyn Extractor> {
+    let mut fallback = None;
+    for extractor in registry().iter().map(|extractor| extractor.as_ref()) {
+        if extractor.category() != category {
+            continue;
+        }
+        if fallback.is_none() {
+            fallback = Some(extractor);
+        }
+        if extractor.matches(url) {
+            return Some(extractor);
+        }
+    }
+    fallback
+}
+
+fn looks_like_url_target(target: &str) -> bool {
+    let trimmed = target.trim();
+    trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("//")
+        || trimmed.starts_with("localhost")
+        || trimmed.contains('.')
+}
+
+fn parse_prefixed_target(target: &str) -> Result<Url> {
+    let trimmed = target.trim();
+    let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else if let Some(rest) = trimmed.strip_prefix("//") {
+        format!("https:{rest}")
+    } else if let Ok(url) = Url::parse(trimmed) {
+        if url.has_host() {
+            trimmed.to_string()
+        } else {
+            format!("https://{trimmed}")
+        }
+    } else {
+        format!("https://{trimmed}")
+    };
+    Url::parse(&candidate).map_err(Into::into)
+}
+
+fn resolved(
+    extractor: &'static dyn Extractor,
+    url: Url,
+    normalized_url: Url,
+) -> ResolvedInput {
+    ResolvedInput {
+        category: extractor.category(),
+        extractor,
+        url,
+        normalized_url,
+    }
+}
+
+/// Resolve a raw input string to an extractor, category, extractor URL, and normalized URL.
+///
+/// Category-prefixed inputs (`<category>:<url>`) force the registered extractor
+/// category while preserving special scheme-based extractors such as `oauth:`.
+pub fn resolve_input(raw: &str) -> Result<Option<ResolvedInput>> {
+    let trimmed = raw.trim();
+    let normalized = normalize_input(raw);
+    let direct_parse = Url::parse(&normalized);
+    let direct_match = direct_parse
+        .as_ref()
+        .ok()
+        .and_then(|url| find(url).map(|extractor| (extractor, url.clone())));
+
+    let prefix_parts = trimmed.split_once(':').and_then(|(prefix, target)| {
+        if prefix.is_empty() || target.is_empty() || !is_registered_category(prefix) {
+            None
+        } else {
+            Some((prefix, target))
+        }
+    });
+    let prefixed_target = prefix_parts.and_then(|(_, target)| {
+        looks_like_url_target(target)
+            .then(|| parse_prefixed_target(target).ok())
+            .flatten()
+    });
+
+    if let Some((extractor, url)) = &direct_match {
+        let same_as_prefix = prefix_parts
+            .map(|(prefix, _)| prefix == extractor.category())
+            .unwrap_or(true);
+        if same_as_prefix {
+            let normalized_url = prefixed_target.clone().unwrap_or_else(|| url.clone());
+            return Ok(Some(resolved(*extractor, url.clone(), normalized_url)));
+        }
+    }
+
+    if let Some((prefix, target)) = prefix_parts {
+        if looks_like_url_target(target) {
+            match parse_prefixed_target(target) {
+                Ok(target_url) => {
+                    if let Some(extractor) = find_in_category(prefix, &target_url) {
+                        return Ok(Some(resolved(
+                            extractor,
+                            target_url.clone(),
+                            target_url,
+                        )));
+                    }
+                }
+                Err(err) => {
+                    if direct_match.is_none() {
+                        return Err(err).with_context(|| format!("invalid URL: {raw}"));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some((extractor, url)) = direct_match {
+        return Ok(Some(resolved(extractor, url.clone(), url)));
+    }
+
+    match direct_parse {
+        Ok(_) => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("invalid URL: {raw}")),
+    }
 }
 
 pub fn list() -> Vec<(&'static str, &'static str)> {

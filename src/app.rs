@@ -6,7 +6,6 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use url::Url;
 
 use crate::archive::Archive;
 use crate::cache::Cache;
@@ -509,11 +508,10 @@ pub async fn run(args: Cli) -> Result<()> {
 
     if config.extractor_info {
         for raw in &raw_urls {
-            let normalized = normalize_input_url(raw);
-            let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
-            let ext = extractor::find(&url)
+            let resolved = extractor::resolve_input(raw)?
                 .ok_or_else(|| anyhow!("no extractor for URL: {raw}"))?;
-            let cat = ext.category();
+            let ext = resolved.extractor;
+            let cat = resolved.category;
             let dir = config.directory_format(cat, ext.directory_format());
             let fname = config.filename_format(cat, ext.filename_format());
             println!("URL: {raw}");
@@ -759,9 +757,7 @@ pub async fn run(args: Cli) -> Result<()> {
         }
         first_url = false;
 
-        let normalized = normalize_input_url(&raw);
-        let url = Url::parse(&normalized).with_context(|| format!("invalid URL: {raw}"))?;
-        let Some(extractor) = extractor::find(&url) else {
+        let Some(resolved) = extractor::resolve_input(&raw)? else {
             append_line(config.unsupportedfile.as_ref(), &raw);
             if config.unsupportedfile.is_some() {
                 let msg = format!("warning: no extractor for URL: {raw}");
@@ -777,7 +773,9 @@ pub async fn run(args: Cli) -> Result<()> {
             }
             return Err(anyhow!("no extractor for URL: {raw}"));
         };
-        let raw_category = extractor.category();
+        let extractor = resolved.extractor;
+        let url = resolved.url;
+        let raw_category = resolved.category;
         let transfer_active = entry.parent_category.is_some()
             && config.extractor_bool(raw_category, "category-transfer", config.category_transfer);
         let effective_raw_cat = if transfer_active {
@@ -1560,19 +1558,6 @@ fn human_bytes(n: u64) -> String {
     }
 }
 
-fn normalize_input_url(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("noop")
-        || trimmed.eq_ignore_ascii_case("nop")
-        || trimmed.eq_ignore_ascii_case("noop:")
-        || trimmed.eq_ignore_ascii_case("nop:")
-    {
-        "noop://".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1580,14 +1565,18 @@ mod tests {
 
     #[test]
     fn normalizes_noop_aliases() {
-        assert_eq!(normalize_input_url("noop"), "noop://");
-        assert_eq!(normalize_input_url("NOP"), "noop://");
-        assert_eq!(normalize_input_url("noop:"), "noop://");
-        assert_eq!(normalize_input_url("oauth:pixiv"), "oauth:pixiv");
-        assert_eq!(
-            normalize_input_url("recursive:https://example.com"),
-            "recursive:https://example.com"
-        );
+        for raw in ["noop", "NOP", "noop:", "nop"] {
+            let resolved = extractor::resolve_input(raw)
+                .unwrap()
+                .unwrap_or_else(|| panic!("no resolution for {raw}"));
+            assert_eq!(resolved.category, "noop");
+        }
+        let oauth = extractor::resolve_input("oauth:pixiv").unwrap().unwrap();
+        assert_eq!(oauth.category, "oauth");
+        let recursive = extractor::resolve_input("recursive:https://example.com")
+            .unwrap()
+            .unwrap();
+        assert_eq!(recursive.category, "recursive");
     }
 
     #[test]
