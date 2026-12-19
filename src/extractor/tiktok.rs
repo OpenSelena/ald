@@ -453,10 +453,6 @@ enum CursorKind {
         fallback: FallbackCursor,
     },
     LegacyTime,
-    FieldCursor {
-        cursor_key: &'static str,
-        has_more_key: &'static str,
-    },
 }
 
 fn check_tiktok_api_error(data: &Value, endpoint: &str) -> Result<()> {
@@ -637,20 +633,6 @@ async fn fetch_item_list_api(
                     break;
                 }
                 cursor = new_cursor;
-            }
-            CursorKind::FieldCursor {
-                cursor_key,
-                has_more_key,
-            } => {
-                let has_more = data
-                    .get(has_more_key)
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let next_cursor = json_int(data.get(cursor_key));
-                match next_cursor {
-                    Some(next) if has_more && next != cursor => cursor = next,
-                    _ => break,
-                }
             }
         }
         if items.len() >= 10_000 {

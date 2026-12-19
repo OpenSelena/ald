@@ -1087,6 +1087,7 @@ async fn graphql_search_timeline(ctx: &Ctx<'_>, query: &str) -> Result<Vec<Media
     graphql_paginate(ctx, "SearchTimeline", variables, "search", &page_url, &html).await
 }
 
+#[cfg(test)]
 fn media_urls(tweet: &Value) -> Vec<String> {
     let mut urls = Vec::new();
     let entities = tweet
