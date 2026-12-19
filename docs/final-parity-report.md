@@ -26,6 +26,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Sizebooru, Philomena, Paheal, Rule34.xyz, and Wallhaven.
   - Remaining batch B (#27): AO3, Postmill, Foolslide, MangaFire, Webtoons,
     Poipiku, Itaku, Skeb, Booth, and Xfolio (already matching baseline).
+  - Continuation batch C1 (post-program full-rewrite follow-up): the booru
+    family — Gelbooru, Gelbooru v0.1 sites, Safebooru/Gelbooru v0.2 sites,
+    Moebooru, Sankaku, Sankakucomplex news, Twibooru, Realbooru, and Scatbooru
+    — now adopt their pinned formats with per-mode directory/archive overrides
+    and golden tests. Live smoke (GitHub runs 50515374759, 50515747889) flipped
+    Twibooru and Realbooru to `working` in the manifest; the other six remain
+    `upstream-blocked` with run-specific rationales (GitHub-IP 403/401/timeout).
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -41,8 +48,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50471707323` on commit
-`f91ee81`.
+`https://github.com/OpenSelena/ald/actions/runs/50516195800` on commit
+`2f78eb5` (superseding the original program-closeout run).
 
 ## Remaining known limitations
 
