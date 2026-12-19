@@ -212,6 +212,18 @@ impl Extractor for ImagefapExtractor {
         "imagefap"
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:?/_/>04}{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{image_id}"
+    }
+
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
     }
@@ -410,18 +422,6 @@ async fn extract_imagefap_impl(
             })
         }
     }
-    fn directory_format(&self) -> &'static str {
-        "{category}/{gallery_id} {title}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{num:?/_/>04}{filename}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{gallery_id}_{image_id}"
-    }
-
 }
 
 #[cfg(test)]
