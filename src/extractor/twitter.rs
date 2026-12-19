@@ -424,8 +424,8 @@ impl Default for TwitterOptions {
     }
 }
 
-fn twitter_string_list(value: Option<&Value>) -> Option<Vec<String>> {
-    match value? {
+fn twitter_string_list(value: &Value) -> Option<Vec<String>> {
+    match value {
         Value::String(text) => Some(
             text.split(',')
                 .map(|part| part.trim().to_string())
@@ -500,7 +500,7 @@ impl TwitterOptions {
                 Value::Bool(true) => {}
                 Value::Bool(false) => options.articles.clear(),
                 other => {
-                    if let Some(list) = twitter_string_list(Some(other)) {
+                    if let Some(list) = twitter_string_list(other) {
                         options.articles = if list.is_empty() {
                             vec!["meta".into(), "cover".into(), "media".into()]
                         } else {
