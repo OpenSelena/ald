@@ -67,7 +67,7 @@
       "status": "upstream-blocked"
     },
     "ahottie": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed failed requests to ahottie.top.",
       "smoke_url": "https://ahottie.top/albums/5d54b221c19ff9c9126ffd62859c6603",
       "status": "upstream-blocked"
     },
@@ -87,7 +87,7 @@
       "status": "upstream-blocked"
     },
     "architizer": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://architizer.com/firms/olson-kundig/",
       "status": "upstream-blocked"
     },
@@ -162,7 +162,7 @@
       "status": "working"
     },
     "cfake": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed empty success on the fixture category URL.",
       "smoke_url": "https://cfake.com/images/categories/Big_Tits/35/",
       "status": "upstream-blocked"
     },
@@ -222,7 +222,7 @@
       "status": "upstream-blocked"
     },
     "desktopography": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed connection reset from the runner.",
       "smoke_url": "https://desktopography.net/",
       "status": "upstream-blocked"
     },
@@ -292,7 +292,7 @@
       "status": "upstream-blocked"
     },
     "fapello": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://fapello.com/carrykey/000/",
       "status": "upstream-blocked"
     },
@@ -557,12 +557,12 @@
       "status": "upstream-blocked"
     },
     "lightroom": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: share smoke URL extracted 65 items in GitHub smoke runs 50543044524 and 50543595828.",
       "smoke_url": "https://lightroom.adobe.com/shares/0c9cce2033f24d24975423fe616368bf",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "listal": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://www.listal.com/jim-carrey/pictures",
       "status": "upstream-blocked"
     },
@@ -687,7 +687,7 @@
       "status": "upstream-blocked"
     },
     "myportfolio": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed 7 queued URLs then a failed request on the second run (inconsistent).",
       "smoke_url": "https://andrewling.myportfolio.com/",
       "status": "upstream-blocked"
     },
@@ -1207,9 +1207,9 @@
       "status": "upstream-blocked"
     },
     "wikifeet": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: celebrity smoke URL extracted 815 items in GitHub smoke runs 50543044524 and 50543595828.",
       "smoke_url": "https://men.wikifeet.com/Chris_Hemsworth",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "wikimedia": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed a failed bulbapedia MediaWiki API request from the runner.",

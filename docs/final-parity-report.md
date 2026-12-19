@@ -106,6 +106,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     50541937228) keeps E621 `working` and flips Itch.io, RedGifs, Tapas, and
     VK to `working`; KHInsider's Cloudflare 403 and Wikimedia's API failure
     stay `upstream-blocked` with run-specific rationales.
+  - Continuation batch C11 (gallery/photo sites): WikiFeet, Fapello, Ahottie,
+    Cfake, Architizer, Listal, MyPortfolio, Lightroom, and Desktopography
+    already matched their pinned gallery-dl formats and are adopted with
+    golden tests. Live smoke (GitHub runs 50543044524, 50543595828) flipped
+    Lightroom and WikiFeet to `working`; the other seven observed
+    failed/403/empty/reset/inconsistent results and stay `upstream-blocked`
+    with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -121,8 +128,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50541691504` on commit
-`7a106ef` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50543260179` on commit
+`510af60` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
