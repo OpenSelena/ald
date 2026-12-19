@@ -1324,7 +1324,7 @@ impl Extractor for TiktokExtractor {
         }
         let urls = extract_media(&html);
         let mut items = Vec::new();
-        for (index, media_url) in urls.iter().enumerate() {
+        for media_url in urls.iter() {
             let stem = media_url
                 .split('?')
                 .next()

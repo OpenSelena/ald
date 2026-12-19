@@ -1541,6 +1541,7 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
     } else {
         vec![item]
     };
+    let media_count = media_list.len();
 
     for (idx, media) in media_list.into_iter().enumerate() {
         let Some(url) = best_candidate_url(media) else {
@@ -1577,7 +1578,7 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
         fields.insert("id".into(), resolved_id.clone());
         fields.insert("post_id".into(), post_id_value.clone());
         fields.insert("media_id".into(), item_media_id);
-        if media_list.len() > 1 {
+        if media_count > 1 {
             fields.insert("sidecar_media_id".into(), post_id_value);
         }
         fields.insert("shortcode".into(), shortcode.clone());
