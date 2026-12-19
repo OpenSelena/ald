@@ -634,7 +634,7 @@ fn extract_gallery_items(
         }
         if base_type == "image" {
             if let Some(u) = pick_best_image(m) {
-                urls.push((u, "jpg", base_type));
+                urls.push((u, "jpg", base_type.clone()));
             }
         } else if base_type == "video" {
             if let Some(renditions) = m.pointer("/videoData/renditions").and_then(Value::as_array) {
@@ -642,13 +642,13 @@ fn extract_gallery_items(
                     let u = r.get("url").and_then(Value::as_str)?;
                     (extension_from_url(u).as_deref() != Some("m3u8")).then(|| u.to_string())
                 }) {
-                    urls.push((mp4, "mp4", base_type));
+                    urls.push((mp4, "mp4", base_type.clone()));
                 } else if let Some(hls) = renditions
                     .last()
                     .and_then(|r| r.get("url"))
                     .and_then(Value::as_str)
                 {
-                    urls.push((format!("ytdl:{hls}"), "mp4", base_type));
+                    urls.push((format!("ytdl:{hls}"), "mp4", base_type.clone()));
                 }
             }
         } else if base_type == "mediacollection" {
@@ -664,7 +664,7 @@ fn extract_gallery_items(
                             if parts.len() > 4 {
                                 parts[4] = "source";
                             }
-                            urls.push((parts.join("/"), "jpg", base_type));
+                            urls.push((parts.join("/"), "jpg", base_type.clone()));
                         }
                     }
                 }
@@ -677,11 +677,11 @@ fn extract_gallery_items(
                 .unwrap_or("");
             let src = between(embed, "src=\"", "\"").replace("&amp;", "&");
             if !src.is_empty() {
-                urls.push((format!("ytdl:{src}"), "mp4", base_type));
+                urls.push((format!("ytdl:{src}"), "mp4", base_type.clone()));
             }
         } else if base_type == "text" {
             if let Some(text) = m.get("text").and_then(Value::as_str) {
-                urls.push((format!("text:{text}"), "txt", base_type));
+                urls.push((format!("text:{text}"), "txt", base_type.clone()));
             }
         }
     }

@@ -201,7 +201,7 @@ fn apply_type_params(params: &mut Value) {
     let integer_keys = ["tags", "tools", "techniques", "modelId", "modelVersionId"];
     for key in integer_keys {
         if let Some(value) = obj.get_mut(key) {
-            let converted = match value {
+            let converted = match &*value {
                 Value::String(text) => text
                     .parse::<i64>()
                     .ok()
