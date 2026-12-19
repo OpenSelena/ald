@@ -142,8 +142,8 @@
       "status": "upstream-blocked"
     },
     "boosty": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://boosty.to/",
+      "rationale": "GitHub smoke runs 50525141843/50525584903 observed 401 on the boosty.to homepage smoke URL; switched smoke_url to a real post URL for re-verification.",
+      "smoke_url": "https://boosty.to/milshoo/posts/4304d8f0-3f49-4f97-a3f3-9f064bc32b2f",
       "status": "upstream-blocked"
     },
     "booth": {
@@ -172,9 +172,9 @@
       "status": "upstream-blocked"
     },
     "cien": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19/20: article smoke URL extracted 5 items in GitHub smoke runs 50525141843 and 50525584903.",
       "smoke_url": "https://ci-en.dlsite.com/creator/25509/article/1172460",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "civitai": {
       "rationale": "Offline contract tests cover tRPC defaults, payload shapes, headers, pagination, and collection metadata; live smoke verification pending.",
@@ -282,9 +282,9 @@
       "status": "auth-required"
     },
     "fantia": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19/20: fanclub smoke URL queued 160 URLs in GitHub smoke runs 50525141843 and 50525584903.",
       "smoke_url": "https://fantia.jp/fanclubs/6939",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "fapachi": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1017,9 +1017,9 @@
       "status": "upstream-blocked"
     },
     "subscribestar": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19/20: creator smoke URL extracted 114 items in GitHub smoke runs 50525141843 and 50525584903.",
       "smoke_url": "https://subscribestar.adult/kanashiipanda",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "sxypix": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",

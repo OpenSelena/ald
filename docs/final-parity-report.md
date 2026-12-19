@@ -58,6 +58,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Pixeldrain, and ImageChest to `working`; Bunkr/Gofile/Chevereto observed
     GitHub-runner 403/API/empty results and stay `upstream-blocked` with
     run-specific rationales.
+  - Continuation batch C5 (creator platforms): Boosty, Ci-en, Fantia, and
+    SubscribeStar adopt their pinned formats (Boosty `user`/`post`/`file` JSON
+    plus media-route overrides, Ci-en nested `author`/`name`, Fantia and
+    SubscribeStar post/file naming) with golden tests. Live smoke (GitHub runs
+    50525141843, 50525584903) flipped Ci-en, Fantia, and SubscribeStar to
+    `working`; Boosty's homepage smoke URL returned 401 and was switched to a
+    real post URL for re-verification.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -73,8 +80,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50523969447` on commit
-`b7c48ed` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50525567182` on commit
+`fe28127` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
