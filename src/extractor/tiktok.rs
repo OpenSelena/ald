@@ -1443,7 +1443,7 @@ mod tests {
         let config = replay_test_config();
         let ctx = Ctx {
             client: &client,
-            config,
+            config: &config,
         };
         let err = TiktokExtractor
             .extract(&ctx, Url::parse("https://www.tiktok.com/@alice").unwrap())

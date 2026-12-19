@@ -1002,17 +1002,19 @@ async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
         )
     };
     let query_id = default_query_id(operation).unwrap_or("ck5KkZ8t5cOmoLssopN99Q");
-    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-    serializer
-        .append_pair("variables", &variables.to_string())
-        .append_pair("features", &graphql_features());
-    if operation == "UserByScreenName" {
-        serializer.append_pair(
-            "fieldToggles",
-            &serde_json::json!({ "withAuxiliaryUserLabels": true }).to_string(),
-        );
-    }
-    let query = serializer.finish();
+    let query = {
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer
+            .append_pair("variables", &variables.to_string())
+            .append_pair("features", &graphql_features());
+        if operation == "UserByScreenName" {
+            serializer.append_pair(
+                "fieldToggles",
+                &serde_json::json!({ "withAuxiliaryUserLabels": true }).to_string(),
+            );
+        }
+        serializer.finish()
+    };
     let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
     let headers = twitter_headers(&auth, "https://x.com/");
     let refs = header_refs(&headers);
