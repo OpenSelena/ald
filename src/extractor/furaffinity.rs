@@ -368,15 +368,15 @@ impl Extractor for FuraffinityExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user!l}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{id}{title:? //}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

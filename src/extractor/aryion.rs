@@ -529,11 +529,15 @@ impl Extractor for AryionExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user!l}/{path:I}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{id} {title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 
@@ -605,11 +609,14 @@ async fn extract_aryion_impl(
         }
         Mode::Favorite { user, folder } => {
             extra.insert("user".into(), user.clone());
+            extra.insert("_directory_format".into(), "{category}/{user!l}/favorites/{folder}".into());
+            extra.insert("_archive_format".into(), "f_{user}_{id}".into());
             let base = format!("{ROOT}/g4/favorites/{user}");
             let pairs = fetch_folder_ids(ctx, &base, folder.clone(), recursive).await?;
             emit_aryion_posts(ctx, &pairs, Some(user.as_str()), &extra, &mut items, tx).await?;
         }
         Mode::Watch => {
+            extra.insert("_directory_format".into(), "{category}/{user!l}".into());
             if ctx.client.cookie_value(ROOT, "phpbb3_rl7a3_sid").is_none() {
                 bail!("aryion watched submissions require authentication (cookies or username/password config)");
             }
@@ -635,6 +642,8 @@ async fn extract_aryion_impl(
                 .map(|(_, value)| value.clone())
                 .unwrap_or_default();
             extra.insert("search_tags".into(), search_tags);
+            extra.insert("_directory_format".into(), "{category}/tags/{search_tags}".into());
+            extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
             let query = AryionPageQuery {
                 base: &format!("{ROOT}/g4/tags.php"),
                 params,
@@ -669,7 +678,14 @@ async fn extract_aryion_impl(
                     }
                 })
                 .unwrap_or_default();
-            extra.insert("search_q".into(), search_q);
+            extra.insert(
+                "search".into(),
+                serde_json::json!({"prefix": "", "q": search_q.clone(), "tags": search_q.clone(), "user": search_q.clone()})
+                    .to_string(),
+            );
+            extra.insert("search_q".into(), search_q.clone());
+            extra.insert("_directory_format".into(), "{category}/searches/{search[prefix]}{search[q]|search[tags]|search[user]}".into());
+            extra.insert("_archive_format".into(), "s_{search[prefix]}{search[q]|search[tags]|search[user]}_{id}".into());
             let start = format!("{ROOT}/g4/search.php?{query}");
             fetch_and_emit_next(ctx, &start, None, &extra, &mut items, tx).await?;
         }

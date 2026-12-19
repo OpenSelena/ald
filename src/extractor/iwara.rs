@@ -171,12 +171,18 @@ fn extract_image_items(media: &Value, site_root: &str) -> Vec<MediaItem> {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let user = media
+    let username = media
         .pointer("/user/username")
-        .or_else(|| media.pointer("/user/name"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let display_name = media
+        .pointer("/user/name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&username)
+        .to_string();
+    let user = serde_json::json!({"name": display_name, "username": username.clone()}).to_string();
     let date = media
         .get("createdAt")
         .and_then(Value::as_str)
@@ -213,10 +219,19 @@ fn extract_image_items(media: &Value, site_root: &str) -> Vec<MediaItem> {
         fields.insert("file_id".into(), fid.to_string());
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), user.clone());
+        fields.insert("username".into(), username.clone());
+        fields.insert("type".into(), "image".into());
         fields.insert("date".into(), date.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), format!("iwara_{id}_{num:02}"));
+        let file_stem = file
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|n| n.rsplit_once('.'))
+            .map(|(stem, _)| stem.to_string())
+            .filter(|stem| !stem.is_empty())
+            .unwrap_or_else(|| format!("iwara_{id}_{num:02}"));
+        fields.insert("filename".into(), file_stem);
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url,
@@ -309,12 +324,32 @@ async fn resolve_video_item(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let user = video
+    let username = video
         .pointer("/user/username")
-        .or_else(|| video.pointer("/user/name"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let display_name = video
+        .pointer("/user/name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&username)
+        .to_string();
+    let user = serde_json::json!({"name": display_name, "username": username.clone()}).to_string();
+    let video_file_id = video
+        .pointer("/file/id")
+        .and_then(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .or_else(|| v.as_u64().map(|n| n.to_string()))
+        })
+        .unwrap_or_default();
+    let video_filename_stem = video
+        .pointer("/file/name")
+        .and_then(Value::as_str)
+        .and_then(|n| n.rsplit_once('.'))
+        .map(|(stem, _)| stem.to_string())
+        .filter(|stem| !stem.is_empty());
     let date = video
         .get("createdAt")
         .and_then(Value::as_str)
@@ -329,10 +364,16 @@ async fn resolve_video_item(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "iwara".into());
         fields.insert("id".into(), id.clone());
-        fields.insert("title".into(), title);
-        fields.insert("user".into(), user);
+        fields.insert("title".into(), title.clone());
+        fields.insert("user".into(), user.clone());
+        fields.insert("username".into(), username.clone());
+        fields.insert("type".into(), "video".into());
+        fields.insert("file_id".into(), video_file_id.clone());
         fields.insert("date".into(), date);
-        fields.insert("filename".into(), format!("iwara_{id}"));
+        fields.insert(
+            "filename".into(),
+            video_filename_stem.clone().unwrap_or_else(|| format!("iwara_{id}")),
+        );
         fields.insert("extension".into(), "mp4".into());
         return Ok(Some(MediaItem {
             url: format!("ytdl:{embed}"),
@@ -367,8 +408,14 @@ async fn resolve_video_item(
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title);
     fields.insert("user".into(), user);
+    fields.insert("username".into(), username);
+    fields.insert("type".into(), "video".into());
+    fields.insert("file_id".into(), video_file_id);
     fields.insert("date".into(), date);
-    fields.insert("filename".into(), format!("iwara_{id}"));
+    fields.insert(
+        "filename".into(),
+        video_filename_stem.unwrap_or_else(|| format!("iwara_{id}")),
+    );
     fields.insert("extension".into(), ext);
     Ok(Some(MediaItem {
         url: best_url,
@@ -615,6 +662,18 @@ impl Extractor for IwaraExtractor {
 
         Ok(Extraction { items, queue })
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{date} {id} {title[:200]} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{type} {user[name]} {id} {file_id}"
+    }
+
 }
 
 #[cfg(test)]

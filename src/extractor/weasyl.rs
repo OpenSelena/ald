@@ -196,6 +196,8 @@ fn parse_submission_items(sub: &Value, id_hint: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "weasyl".into());
         fields.insert("id".into(), id.clone());
+        fields.insert("submitid".into(), id.clone());
+        fields.insert("owner_login".into(), user.clone());
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), user.clone());
         fields.insert("date".into(), date.clone());
@@ -246,6 +248,10 @@ fn parse_journal_items(journal: &Value, id: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "weasyl".into());
         fields.insert("id".into(), format!("journal_{id}"));
+        fields.insert("journalid".into(), id.clone());
+        fields.insert("owner_login".into(), user.clone());
+        fields.insert("_filename_format".into(), "{journalid} {title}.{extension}".into());
+        fields.insert("_archive_format".into(), "{journalid}".into());
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), user.clone());
         fields.insert("num".into(), num.to_string());
@@ -413,6 +419,18 @@ impl Extractor for WeasylExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{owner_login}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{submitid} {title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{submitid}"
+    }
+
 }
 
 #[cfg(test)]

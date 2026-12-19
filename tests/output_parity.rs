@@ -129,6 +129,13 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("scatbooru", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
         ("twibooru", "{category}", "{id}_{filename}.{extension}", "{id}"),
         ("sankakucomplex", "{category}/{date:%Y-%m-%d} {title}", "{filename}.{extension}", "{date:%Y%m%d}_{filename}"),
+        // Continuation batch C2 (art sites)
+        ("furaffinity", "{category}/{user!l}", "{id}{title:? //}.{extension}", "{id}"),
+        ("inkbunny", "{category}/{username!l}", "{submission_id} {file_id} {title}.{extension}", "{file_id}"),
+        ("newgrounds", "{category}/{artist[:10]:J, }", "{category}_{_index}_{title}.{extension}", "{_type}{_index}"),
+        ("aryion", "{category}/{user!l}/{path:I}", "{id} {title}.{extension}", "{id}"),
+        ("iwara", "{category}/{user[name]}", "{date} {id} {title[:200]} {filename}.{extension}", "{type} {user[name]} {id} {file_id}"),
+        ("weasyl", "{category}/{owner_login}", "{submitid} {title}.{extension}", "{submitid}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -197,6 +204,13 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("scatbooru", vec![("category", "scatbooru"), ("search_tags", "wolf"), ("id", "7"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "scatbooru/wolf", "scatbooru_7_abc.jpg", "t_wolf_7"),
         ("twibooru", vec![("category", "twibooru"), ("search_tags", "wolf"), ("id", "7"), ("filename", "art"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}")], "twibooru/wolf", "7_art.jpg", "7"),
         ("sankakucomplex", vec![("category", "sankakucomplex"), ("date", "2019-05-11T00:00:00Z"), ("title", "News"), ("filename", "img"), ("extension", "jpg")], "sankakucomplex/2019-05-11 News", "img.jpg", "20190511_img"),
+        ("furaffinity", vec![("category", "furaffinity"), ("user", "Alice"), ("id", "555"), ("title", "Wolf Art"), ("extension", "png")], "furaffinity/alice", "555 Wolf Art.png", "555"),
+        ("inkbunny", vec![("category", "inkbunny"), ("username", "Alice"), ("submission_id", "10"), ("file_id", "20"), ("title", "Art"), ("extension", "png")], "inkbunny/alice", "10 20 Art.png", "20"),
+        ("newgrounds", vec![("category", "newgrounds"), ("artist", "tomfulp"), ("_index", "94"), ("_type", "i"), ("title", "Ryu"), ("extension", "gif")], "newgrounds/tomfulp", "newgrounds_94_Ryu.gif", "i94"),
+        ("aryion", vec![("category", "aryion"), ("user", "Alice"), ("path", "gallery/Alice"), ("id", "42"), ("title", "Art"), ("extension", "jpg")], "aryion/alice/gallery/Alice", "42 Art.jpg", "42"),
+        ("iwara", vec![("category", "iwara"), ("user", r#"{"name":"Alice","username":"alice"}"#), ("date", "2026-01-01"), ("id", "img1"), ("title", "Hat"), ("filename", "file1"), ("extension", "jpg"), ("type", "image"), ("file_id", "f1")], "iwara/Alice", "2026-01-01 img1 Hat file1.jpg", "image Alice img1 f1"),
+        ("weasyl", vec![("category", "weasyl"), ("owner_login", "alice"), ("submitid", "5555"), ("title", "Forest Dragon"), ("extension", "png")], "weasyl/alice", "5555 Forest Dragon.png", "5555"),
+        ("weasyl", vec![("category", "weasyl"), ("owner_login", "alice"), ("journalid", "777"), ("title", "Notes"), ("extension", "jpg"), ("_filename_format", "{journalid} {title}.{extension}"), ("_archive_format", "{journalid}")], "weasyl/alice", "777 Notes.jpg", "777"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

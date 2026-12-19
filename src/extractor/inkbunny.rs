@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{between, extension_from_url, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://inkbunny.net";
 
@@ -148,7 +148,12 @@ fn str_val(val: Option<&Value>) -> String {
     }
 }
 
-fn submission_to_items(sub: &Value, sid: &str, out: &mut Vec<MediaItem>) {
+fn submission_to_items(
+    sub: &Value,
+    sid: &str,
+    extra: &BTreeMap<String, String>,
+    out: &mut Vec<MediaItem>,
+) {
     let sub_id = str_val(sub.get("submission_id"));
     let username = str_val(sub.get("username"));
     let title = str_val(sub.get("title"));
@@ -182,6 +187,9 @@ fn submission_to_items(sub: &Value, sid: &str, out: &mut Vec<MediaItem>) {
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("{sub_id} {fid} {title}"));
         fields.insert("extension".into(), ext);
+        for (key, value) in extra {
+            fields.insert(key.clone(), value.clone());
+        }
         out.push(MediaItem {
             url,
             fields,
@@ -194,6 +202,7 @@ async fn fetch_details_stream(
     ctx: &Ctx<'_>,
     sid: &str,
     ids: &[String],
+    extra: &BTreeMap<String, String>,
     items_out: &mut Vec<MediaItem>,
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<bool> {
@@ -209,7 +218,7 @@ async fn fetch_details_stream(
         if let Some(subs) = data.get("submissions").and_then(Value::as_array) {
             let mut batch = Vec::new();
             for sub in subs {
-                submission_to_items(sub, sid, &mut batch);
+                submission_to_items(sub, sid, extra, &mut batch);
             }
             if let Some(sender) = tx {
                 for item in batch {
@@ -229,6 +238,7 @@ async fn search_all(
     ctx: &Ctx<'_>,
     sid: &str,
     params: &[(String, String)],
+    extra: &BTreeMap<String, String>,
     items_out: &mut Vec<MediaItem>,
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<()> {
@@ -263,7 +273,7 @@ async fn search_all(
                 page_ids.push(sid_str);
             }
         }
-        if fetch_details_stream(ctx, sid, &page_ids, items_out, tx).await? {
+        if fetch_details_stream(ctx, sid, &page_ids, extra, items_out, tx).await? {
             break;
         }
         if rid.is_none() {
@@ -353,16 +363,28 @@ impl Extractor for InkbunnyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
+        "{category}/{username!l}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{submission_id} {file_id} {title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{file_id}"
+        "{file_id}"
     }
+}
+
+async fn resolve_favs_username(ctx: &Ctx<'_>, user_id: &str) -> String {
+    let url = format!("{ROOT}/userfavorites_process.php?favs_user_id={user_id}");
+    if let Ok(html) = ctx.client.get_text(&url, &[]).await {
+        let link = between(&html, "<a rel=\"author\"", "</a>");
+        let name = between(link, "href=\"/", "\"");
+        if !name.is_empty() {
+            return name.to_string();
+        }
+    }
+    user_id.to_string()
 }
 
 async fn extract_inkbunny_impl(
@@ -398,30 +420,38 @@ async fn extract_inkbunny_impl(
     let mut items = Vec::new();
     match mode {
         Mode::Post { id } => {
-            fetch_details_stream(ctx, &sid, &[id], &mut items, tx).await?;
+            let extra = BTreeMap::new();
+            fetch_details_stream(ctx, &sid, &[id], &extra, &mut items, tx).await?;
         }
         Mode::User { user, scraps } => {
             let mut params = vec![("username".into(), user)];
             if let Some(s) = scraps {
                 params.push(("scraps".into(), s.into()));
             }
-            search_all(ctx, &sid, &params, &mut items, tx).await?;
+            search_all(ctx, &sid, &params, &BTreeMap::new(), &mut items, tx).await?;
         }
         Mode::Pool { id, orderby } => {
             search_all(
                 ctx,
                 &sid,
                 &[("pool_id".into(), id), ("orderby".into(), orderby)],
+                &BTreeMap::new(),
                 &mut items,
                 tx,
             )
             .await?;
         }
         Mode::Favorite { user_id, orderby } => {
+            let favs_username = resolve_favs_username(ctx, &user_id).await;
+            let mut extra = BTreeMap::new();
+            extra.insert("favs_user_id".into(), user_id.clone());
+            extra.insert("favs_username".into(), favs_username);
+            extra.insert("_directory_format".into(), "{category}/{favs_username!l}/Favorites".into());
             search_all(
                 ctx,
                 &sid,
                 &[("favs_user_id".into(), user_id), ("orderby".into(), orderby)],
+                &extra,
                 &mut items,
                 tx,
             )
@@ -437,7 +467,7 @@ async fn extract_inkbunny_impl(
                     *k = "username".into();
                 }
             }
-            search_all(ctx, &sid, &params, &mut items, tx).await?;
+            search_all(ctx, &sid, &params, &BTreeMap::new(), &mut items, tx).await?;
         }
         Mode::Following { .. } => unreachable!(),
     }
@@ -497,7 +527,7 @@ mod tests {
             "files": [{ "file_id": "20", "file_name": "a.png", "file_url_full": "https://inkbunny.net/private_files/a.png" }]
         });
         let mut items = Vec::new();
-        submission_to_items(&sub, "mysid", &mut items);
+        submission_to_items(&sub, "mysid", &BTreeMap::new(), &mut items);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://inkbunny.net/private_files/a.png?sid=mysid");
     }

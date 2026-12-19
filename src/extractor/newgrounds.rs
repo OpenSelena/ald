@@ -254,6 +254,18 @@ async fn extract_single_post(ctx: &Ctx<'_>, post_url: &str, user_hint: &str) -> 
     }
 
     let count = urls.len();
+    let media_kind = if post_url.contains("/art/view/") {
+        ("art", "i")
+    } else if post_url.contains("/audio/listen/") {
+        ("audio", "a")
+    } else if urls
+        .first()
+        .is_some_and(|u| u.contains("/portal/video/"))
+    {
+        ("movie", "")
+    } else {
+        ("game", "")
+    };
     let mut items = Vec::with_capacity(count);
     for (idx, media_url) in urls.into_iter().enumerate() {
         let num = idx + 1;
@@ -266,6 +278,16 @@ async fn extract_single_post(ctx: &Ctx<'_>, post_url: &str, user_hint: &str) -> 
         fields.insert("category".into(), "newgrounds".into());
         fields.insert("id".into(), id_str.clone());
         fields.insert("index".into(), index.clone());
+        fields.insert(
+            "_index".into(),
+            if idx == 0 {
+                index.clone()
+            } else {
+                format!("{index}_{idx:02}")
+            },
+        );
+        fields.insert("type".into(), media_kind.0.into());
+        fields.insert("_type".into(), media_kind.1.into());
         fields.insert("artist".into(), artist.clone());
         fields.insert("user".into(), artist.clone());
         fields.insert("title".into(), title.clone());
@@ -519,15 +541,15 @@ impl Extractor for NewgroundsExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{artist}"
+        "{category}/{artist[:10]:J, }"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{_index}_{title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{_type}{_index}"
     }
 }
 
