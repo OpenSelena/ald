@@ -156,7 +156,133 @@ fn best_video_urls(video: &Value) -> Vec<String> {
     Vec::new()
 }
 
+#[derive(Clone)]
+struct TikTokOptions {
+    photos: bool,
+    audio: bool,
+    videos: String,
+    covers: String,
+    subtitles: Option<Vec<String>>,
+    ranges: Option<Vec<(u64, Option<u64>)>>,
+    ytdl: bool,
+}
+
+impl Default for TikTokOptions {
+    fn default() -> Self {
+        Self {
+            photos: true,
+            audio: true,
+            videos: "true".into(),
+            covers: "false".into(),
+            subtitles: None,
+            ranges: None,
+            ytdl: false,
+        }
+    }
+}
+
+fn parse_tiktok_ranges(text: &str) -> Vec<(u64, Option<u64>)> {
+    let mut ranges = Vec::new();
+    for part in text.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((start, end)) = part.split_once('-') {
+            let start = start.trim().parse::<u64>().ok();
+            let end = end.trim().parse::<u64>().ok();
+            if let Some(start) = start {
+                ranges.push((start, end));
+            }
+        } else if let Ok(value) = part.parse::<u64>() {
+            ranges.push((value, Some(value)));
+        }
+    }
+    ranges
+}
+
+fn range_allows(ranges: &Option<Vec<(u64, Option<u64>)>>, index: usize) -> bool {
+    let Some(ranges) = ranges else {
+        return true;
+    };
+    if ranges.is_empty() {
+        return true;
+    }
+    let index = index as u64;
+    ranges
+        .iter()
+        .any(|(start, end)| index >= *start && end.is_none_or(|end| index <= end))
+}
+
+impl TikTokOptions {
+    fn from_config(ctx: &Ctx<'_>) -> Self {
+        let value = |key: &str| ctx.config.extractor_value("tiktok", key);
+        let mut options = Self::default();
+        options.photos = value("photos").and_then(Value::as_bool).unwrap_or(options.photos);
+        options.audio = value("audio").and_then(Value::as_bool).unwrap_or(options.audio);
+        if let Some(videos) = value("videos") {
+            options.videos = match videos {
+                Value::Bool(flag) => flag.to_string(),
+                Value::String(text) => text.clone(),
+                _ => options.videos,
+            };
+        }
+        if let Some(covers) = value("covers") {
+            options.covers = match covers {
+                Value::Bool(flag) => flag.to_string(),
+                Value::String(text) => text.clone(),
+                _ => options.covers,
+            };
+        }
+        if let Some(subtitles) = value("subtitles") {
+            options.subtitles = match subtitles {
+                Value::Bool(false) => None,
+                Value::Bool(true) => Some(Vec::new()),
+                Value::String(text) => Some(
+                    text.split(',')
+                        .map(|part| part.trim().to_string())
+                        .filter(|part| !part.is_empty())
+                        .collect(),
+                ),
+                _ => options.subtitles,
+            };
+        }
+        if let Some(range) = value("tiktok-range").and_then(Value::as_str) {
+            options.ranges = Some(parse_tiktok_ranges(range));
+        }
+        options.ytdl = value("ytdl").and_then(Value::as_bool).unwrap_or(options.ytdl);
+        options
+    }
+
+    fn subtitles_allowed(&self, subtitle: &Value) -> bool {
+        let Some(filters) = &self.subtitles else {
+            return false;
+        };
+        if filters.is_empty() || filters.iter().any(|filter| filter == "all") {
+            return true;
+        }
+        let known_sources = ["ASR", "MT", "LC"];
+        let source = subtitle.get("Source").and_then(Value::as_str).unwrap_or("");
+        let lang = subtitle.get("LanguageCodeName").and_then(Value::as_str).unwrap_or("");
+        filters.iter().any(|filter| {
+            if known_sources.contains(&filter.as_str()) {
+                filter == source
+            } else {
+                filter == lang
+            }
+        })
+    }
+}
+
 fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
+    parse_item_list_with_options(data, user, &TikTokOptions::default())
+}
+
+fn parse_item_list_with_options(
+    data: &Value,
+    user: &str,
+    options: &TikTokOptions,
+) -> Vec<MediaItem> {
     let mut items = Vec::new();
     let Some(list) = data
         .get("itemList")
@@ -165,7 +291,10 @@ fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
     else {
         return items;
     };
-    for item in list {
+    for (post_index, item) in list.iter().enumerate() {
+        if !range_allows(&options.ranges, post_index + 1) {
+            continue;
+        }
         let id = json_id_string(item.get("id"));
         if id.is_empty() {
             continue;
@@ -182,37 +311,87 @@ fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let mut urls: Vec<String> = item
-            .get("video")
-            .map(best_video_urls)
-            .unwrap_or_default();
-        if urls.is_empty() {
-            if let Some(images) = item.pointer("/imagePost/images").and_then(Value::as_array) {
-                for image in images {
-                    if let Some(url) = image
-                        .pointer("/imageURL/urlList/0")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
+        let is_image_post = item.get("imagePost").is_some();
+        let mut urls: Vec<(String, &'static str)> = Vec::new();
+        if is_image_post {
+            if options.photos {
+                if let Some(images) = item.pointer("/imagePost/images").and_then(Value::as_array) {
+                    for image in images {
+                        if let Some(url) = image
+                            .pointer("/imageURL/urlList/0")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            urls.push((url.to_string(), "image"));
+                        }
+                    }
+                }
+            }
+            if options.audio {
+                if let Some(audio_url) = item
+                    .pointer("/music/playUrl")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    urls.push((audio_url.to_string(), "audio"));
+                }
+            }
+        } else if !is_image_post {
+            if options.videos == "ytdl" || options.ytdl {
+                urls.push((
+                    format!("ytdl:https://www.tiktok.com/@{author}/video/{id}"),
+                    "video",
+                ));
+            } else if options.videos != "false" && !options.videos.is_empty() {
+                if let Some(video) = item.get("video") {
+                    for url in best_video_urls(video) {
+                        urls.push((url, "video"));
+                    }
+                }
+                if options.covers != "false" && !options.covers.is_empty() {
+                    if let Some(video) = item.get("video") {
+                        for cover_key in ["thumbnail", "cover", "originCover", "dynamicCover"] {
+                            if let Some(cover) = video.get(cover_key).and_then(Value::as_str) {
+                                urls.push((cover.to_string(), "cover"));
+                                if options.covers != "all" {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if options.subtitles.is_some() {
+                    if let Some(subs) = item
+                        .pointer("/video/subtitleInfos")
+                        .and_then(Value::as_array)
                     {
-                        urls.push(url.to_string());
+                        for subtitle in subs {
+                            if !options.subtitles_allowed(subtitle) {
+                                continue;
+                            }
+                            if let Some(url) = subtitle.get("Url").and_then(Value::as_str) {
+                                urls.push((url.to_string(), "subtitle"));
+                            }
+                        }
                     }
                 }
             }
         }
-        if urls.is_empty() {
+        if urls.is_empty() && !is_image_post && options.audio {
             if let Some(audio_url) = item
                 .pointer("/music/playUrl")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
             {
-                urls.push(audio_url.to_string());
+                urls.push((audio_url.to_string(), "audio"));
             }
         }
-        for (index, media_url) in urls.iter().enumerate() {
-            let stem = media_url
+        for (index, (media_url, media_type)) in urls.iter().enumerate() {
+            let clean_url = media_url.strip_prefix("ytdl:").unwrap_or(media_url);
+            let stem = clean_url
                 .split('?')
                 .next()
-                .unwrap_or(media_url)
+                .unwrap_or(clean_url)
                 .rsplit('/')
                 .next()
                 .and_then(|name| name.rsplit_once('.'))
@@ -227,11 +406,22 @@ fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
             if !title.is_empty() {
                 fields.insert("title".into(), title.clone());
             }
+            fields.insert("type".into(), media_type.to_string());
             fields.insert("num".into(), (index + 1).to_string());
             fields.insert("filename".into(), stem);
             fields.insert(
                 "extension".into(),
-                extension_from_url(media_url).unwrap_or_else(|| "mp4".into()),
+                extension_from_url(clean_url).unwrap_or_else(|| {
+                    if media_type == &"audio" {
+                        "mp3".into()
+                    } else if media_type == &"subtitle" {
+                        "vtt".into()
+                    } else if media_type == &"cover" {
+                        "jpg".into()
+                    } else {
+                        "mp4".into()
+                    }
+                }),
             );
             items.push(MediaItem {
                 url: media_url.clone(),
@@ -241,6 +431,25 @@ fn parse_item_list(data: &Value, user: &str) -> Vec<MediaItem> {
         }
     }
     items
+}
+
+fn extract_post_items_from_html_with_options(
+    html: &str,
+    user: &str,
+    options: &TikTokOptions,
+) -> Option<Vec<MediaItem>> {
+    let scope = extract_rehydration_scope(html)?;
+    let post = scope.pointer("/webapp.video-detail/itemInfo/itemStruct")?;
+    let items = parse_item_list_with_options(
+        &serde_json::json!({ "items": [post] }),
+        user,
+        options,
+    );
+    if items.is_empty() {
+        None
+    } else {
+        Some(items)
+    }
 }
 
 fn extract_post_items_from_html(html: &str, user: &str) -> Option<Vec<MediaItem>> {
@@ -259,14 +468,15 @@ async fn resolve_post_from_html(
     page_url: &str,
     html: &mut String,
     user: &str,
+    options: &TikTokOptions,
 ) -> Option<Vec<MediaItem>> {
-    if let Some(items) = extract_post_items_from_html(html, user) {
+    if let Some(items) = extract_post_items_from_html_with_options(html, user, options) {
         return Some(items);
     }
     let canon = canonical_video_url(html).filter(|c| c != page_url)?;
     let canon_html = ctx.client.get_text(&canon, &[]).await.ok()?;
     *html = canon_html;
-    extract_post_items_from_html(html, user)
+    extract_post_items_from_html_with_options(html, user, options)
 }
 
 fn canonical_video_url(html: &str) -> Option<String> {
@@ -561,8 +771,9 @@ async fn fetch_item_list_api(
         if raw_count == 0 {
             break;
         }
+        let options = TikTokOptions::from_config(ctx);
         let mut added = 0usize;
-        for item in parse_item_list(&data, user) {
+        for item in parse_item_list_with_options(&data, user, &options) {
             let key = (
                 item.fields.get("id").cloned().unwrap_or_default(),
                 item.fields.get("num").cloned().unwrap_or_default(),
@@ -865,6 +1076,7 @@ impl Extractor for TiktokExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported tiktok URL"))?;
+        let tiktok_options = TikTokOptions::from_config(ctx);
         let (user, id) = match &mode {
             Mode::ShortLink { url: short_url } => {
                 let target = match ctx
@@ -1022,7 +1234,7 @@ impl Extractor for TiktokExtractor {
         let mut html = ctx.client.get_text(&page_url, &[]).await?;
         let post_items = match &mode {
             Mode::Post { .. } => {
-                resolve_post_from_html(ctx, &page_url, &mut html, &user).await
+                resolve_post_from_html(ctx, &page_url, &mut html, &user, &tiktok_options).await
             }
             _ => None,
         };

@@ -814,7 +814,7 @@ async fn instagram_profile_uses_dynamic_polaris_doc_id_and_cookie_session() {
     );
     let observed = transport.clone();
     let client = replay_client_with_instagram_cookies(transport);
-    let config = test_config();
+    let config = config_from_json(r#"{"extractor":{"instagram":{"api":"graphql"}}}"#);
     let resolved = extractor::resolve_input("https://www.instagram.com/alice/")
         .unwrap()
         .unwrap();

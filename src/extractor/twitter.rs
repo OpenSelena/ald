@@ -355,13 +355,319 @@ fn twitter_cookie_value(ctx: &Ctx<'_>, name: &str) -> Option<String> {
 }
 
 fn ensure_twitter_csrf(ctx: &Ctx<'_>) -> String {
-    if let Some(ct0) = twitter_cookie_value(ctx, "ct0") {
-        return ct0;
+    let csrf_setting = ctx
+        .config
+        .extractor_value("twitter", "csrf")
+        .and_then(Value::as_str);
+    let use_cookie = matches!(csrf_setting, None | Some("cookies"));
+    if use_cookie {
+        if let Some(ct0) = twitter_cookie_value(ctx, "ct0") {
+            return ct0;
+        }
     }
     let token = generate_twitter_token(32);
     ctx.client
         .set_cookie("https://twitter.com", &format!("ct0={token}"));
     token
+}
+
+#[derive(Clone)]
+struct TwitterOptions {
+    replies: String,
+    retweets: bool,
+    quoted: bool,
+    pinned: bool,
+    ads: bool,
+    unique: bool,
+    text_tweets: bool,
+    twitpic: bool,
+    unavailable: bool,
+    videos: String,
+    previews: bool,
+    size: Vec<String>,
+    cards: String,
+    cards_blacklist: Vec<String>,
+    articles: Vec<String>,
+    limit: u64,
+    search_results: String,
+    search_limit: u64,
+    search_stop: u64,
+    cursor: Option<String>,
+    strategy: Option<String>,
+}
+
+impl Default for TwitterOptions {
+    fn default() -> Self {
+        Self {
+            replies: "true".into(),
+            retweets: false,
+            quoted: false,
+            pinned: false,
+            ads: false,
+            unique: true,
+            text_tweets: false,
+            twitpic: false,
+            unavailable: false,
+            videos: "true".into(),
+            previews: false,
+            size: vec!["orig".into()],
+            cards: "false".into(),
+            cards_blacklist: Vec::new(),
+            articles: vec!["meta".into(), "cover".into(), "media".into()],
+            limit: 50,
+            search_results: "Latest".into(),
+            search_limit: 20,
+            search_stop: 3,
+            cursor: None,
+            strategy: None,
+        }
+    }
+}
+
+fn twitter_string_list(value: Option<&Value>) -> Option<Vec<String>> {
+    match value? {
+        Value::String(text) => Some(
+            text.split(',')
+                .map(|part| part.trim().to_string())
+                .filter(|part| !part.is_empty())
+                .collect(),
+        ),
+        Value::Array(items) => Some(
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+        ),
+        Value::Bool(true) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+impl TwitterOptions {
+    fn from_config(ctx: &Ctx<'_>) -> Self {
+        let value = |key: &str| ctx.config.extractor_value("twitter", key);
+        let mut options = Self::default();
+        if let Some(replies) = value("replies") {
+            options.replies = match replies {
+                Value::Bool(true) => "true".into(),
+                Value::Bool(false) => "false".into(),
+                Value::String(text) => text.clone(),
+                _ => options.replies,
+            };
+        }
+        if let Some(retweets) = value("retweets") {
+            options.retweets = match retweets {
+                Value::Bool(flag) => *flag,
+                Value::String(text) => !text.is_empty() && text != "false",
+                _ => options.retweets,
+            };
+        }
+        options.quoted = value("quoted").and_then(Value::as_bool).unwrap_or(options.quoted);
+        options.pinned = value("pinned").and_then(Value::as_bool).unwrap_or(options.pinned);
+        options.ads = value("ads").and_then(Value::as_bool).unwrap_or(options.ads);
+        options.unique = value("unique").and_then(Value::as_bool).unwrap_or(options.unique);
+        options.text_tweets = value("text-tweets").and_then(Value::as_bool).unwrap_or(options.text_tweets);
+        options.twitpic = value("twitpic").and_then(Value::as_bool).unwrap_or(options.twitpic);
+        options.unavailable = value("unavailable").and_then(Value::as_bool).unwrap_or(options.unavailable);
+        if let Some(videos) = value("videos") {
+            options.videos = match videos {
+                Value::Bool(flag) => flag.to_string(),
+                Value::String(text) => text.clone(),
+                _ => options.videos,
+            };
+        }
+        options.previews = value("previews").and_then(Value::as_bool).unwrap_or(options.previews);
+        if let Some(size) = value("size").and_then(twitter_string_list) {
+            if !size.is_empty() {
+                options.size = size;
+            } else if matches!(value("size"), Some(Value::Bool(true))) {
+                options.size = vec!["orig".into()];
+            }
+        }
+        if let Some(cards) = value("cards") {
+            options.cards = match cards {
+                Value::Bool(flag) => flag.to_string(),
+                Value::String(text) => text.clone(),
+                _ => options.cards,
+            };
+        }
+        if let Some(blacklist) = value("cards-blacklist").and_then(twitter_string_list) {
+            options.cards_blacklist = blacklist;
+        }
+        if let Some(articles) = value("articles") {
+            match articles {
+                Value::Bool(true) => {}
+                Value::Bool(false) => options.articles.clear(),
+                other => {
+                    if let Some(list) = twitter_string_list(Some(other)) {
+                        options.articles = if list.is_empty() {
+                            vec!["meta".into(), "cover".into(), "media".into()]
+                        } else {
+                            list
+                        };
+                    }
+                }
+            }
+        }
+        options.limit = value("limit").and_then(Value::as_u64).unwrap_or(options.limit);
+        if let Some(results) = value("search-results").and_then(Value::as_str) {
+            options.search_results = match results.to_ascii_lowercase().as_str() {
+                "top" => "Top",
+                "live" => "Latest",
+                "user" => "People",
+                "media" => "Media",
+                "list" => "Lists",
+                _ => results,
+            }
+            .to_string();
+        }
+        options.search_limit = value("search-limit").and_then(Value::as_u64).unwrap_or(options.search_limit);
+        options.search_stop = value("search-stop")
+            .and_then(Value::as_u64)
+            .unwrap_or(options.search_stop);
+        options.cursor = value("cursor").and_then(|value| match value {
+            Value::String(text) if !text.is_empty() => Some(text.clone()),
+            _ => None,
+        });
+        options.strategy = value("strategy")
+            .and_then(Value::as_str)
+            .filter(|text| *text != "auto")
+            .map(str::to_string);
+        options
+    }
+
+    fn allow_tweet(&self, result: &Value) -> bool {
+        let legacy = result.get("legacy").unwrap_or(result);
+        let is_retweet = legacy.get("retweeted_status_id_str").is_some()
+            || result.get("retweeted_status_result").is_some()
+            || legacy.get("retweeted_status_result").is_some();
+        if is_retweet && !self.retweets {
+            return false;
+        }
+        if legacy.get("quoted_by_id_str").is_some() && !self.quoted {
+            return false;
+        }
+        let is_reply = legacy.get("in_reply_to_user_id_str").is_some()
+            || legacy.get("in_reply_to_status_id_str").is_some();
+        if is_reply {
+            match self.replies.as_str() {
+                "false" => return false,
+                "self" => {
+                    let author_id = result
+                        .get("rest_id")
+                        .and_then(Value::as_str)
+                        .or_else(|| result.pointer("/core/user_results/result/rest_id").and_then(Value::as_str))
+                        .or_else(|| legacy.get("user_id_str").and_then(Value::as_str));
+                    let reply_id = legacy.get("in_reply_to_user_id_str").and_then(Value::as_str);
+                    if author_id.is_some() && reply_id.is_some() && author_id != reply_id {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn allow_media(&self, media: &Value) -> bool {
+        if self.unavailable {
+            return true;
+        }
+        let unavailable = media
+            .pointer("/ext_media_availability/status")
+            .and_then(Value::as_str)
+            == Some("Unavailable");
+        !unavailable
+    }
+
+    fn cards_enabled(&self) -> bool {
+        !matches!(self.cards.as_str(), "" | "false")
+    }
+
+    fn article_enabled(&self, part: &str) -> bool {
+        self.articles.iter().any(|item| {
+            item == part
+                || (part == "meta" && item == "metadata")
+                || (part == "doc" && item == "document")
+        })
+    }
+
+    fn adjust_items(&self, items: &mut Vec<MediaItem>) {
+        let size = self.size.first().map(String::as_str).unwrap_or("orig");
+        let fallbacks = self.size.iter().skip(1).cloned().collect::<Vec<_>>();
+        let mut adjusted = Vec::with_capacity(items.len());
+        for mut item in items.drain(..) {
+            let ext = item.fields.get("extension").cloned().unwrap_or_default();
+            let is_video = matches!(ext.as_str(), "mp4" | "m3u8" | "mov" | "webm");
+            if is_video {
+                if self.videos == "false" || self.videos.is_empty() {
+                    continue;
+                }
+                if self.videos == "ytdl" {
+                    if !item.url.starts_with("ytdl:") {
+                        let status_url = item
+                            .fields
+                            .get("id")
+                            .and_then(|id| item.fields.get("user").map(|user| (id, user)))
+                            .map(|(id, user)| format!("https://x.com/{user}/status/{id}"))
+                            .unwrap_or_else(|| item.url.clone());
+                        item.url = format!("ytdl:{status_url}");
+                    }
+                }
+            } else if item.url.contains("pbs.twimg.com/media/") {
+                if let Ok(mut parsed) = Url::parse(&item.url) {
+                    let pairs: Vec<(String, String)> = parsed
+                        .query_pairs()
+                        .map(|(key, value)| {
+                            if key == "name" {
+                                (key.into_owned(), size.to_string())
+                            } else {
+                                (key.into_owned(), value.into_owned())
+                            }
+                        })
+                        .collect();
+                    parsed.query_pairs_mut().clear();
+                    for (key, value) in pairs {
+                        parsed.query_pairs_mut().append_pair(&key, &value);
+                    }
+                    if !item.url.contains("name=") {
+                        parsed.query_pairs_mut().append_pair("name", size);
+                    }
+                    if !fallbacks.is_empty() {
+                        let fallback_urls: Vec<String> = fallbacks
+                            .iter()
+                            .map(|fallback| {
+                                let mut url = parsed.clone();
+                                let pairs: Vec<(String, String)> = url
+                                    .query_pairs()
+                                    .map(|(key, value)| {
+                                        if key == "name" {
+                                            (key.into_owned(), fallback.clone())
+                                        } else {
+                                            (key.into_owned(), value.into_owned())
+                                        }
+                                    })
+                                    .collect();
+                                url.query_pairs_mut().clear();
+                                for (key, value) in pairs {
+                                    url.query_pairs_mut().append_pair(&key, &value);
+                                }
+                                url.to_string()
+                            })
+                            .collect();
+                        item.fields.insert(
+                            "_fallback".into(),
+                            serde_json::to_string(&fallback_urls).unwrap_or_default(),
+                        );
+                    }
+                    item.url = parsed.to_string();
+                }
+            }
+            adjusted.push(item);
+        }
+        *items = adjusted;
+    }
 }
 
 fn header_refs(headers: &[(String, String)]) -> Vec<(&str, &str)> {
@@ -576,7 +882,7 @@ fn unwrap_tweet(result: &Value) -> &Value {
     result.get("tweet").unwrap_or(result)
 }
 
-fn gql_media_urls(result: &Value) -> Vec<String> {
+fn gql_media_urls(result: &Value, options: &TwitterOptions) -> Vec<String> {
     let result = unwrap_tweet(result);
     let Some(media_list) = result
         .pointer("/legacy/extended_entities/media")
@@ -586,12 +892,22 @@ fn gql_media_urls(result: &Value) -> Vec<String> {
     };
     let mut urls = Vec::new();
     for media in media_list {
+        if !options.allow_media(media) {
+            continue;
+        }
         let mtype = media.get("type").and_then(Value::as_str).unwrap_or("");
         if mtype == "video" || mtype == "animated_gif" {
             if let Some(best) = best_video_variant(media) {
-                urls.push(best);
-                continue;
+                if options.videos != "false" && !options.videos.is_empty() {
+                    urls.push(best);
+                }
             }
+            if options.previews {
+                if let Some(url) = media.get("media_url_https").and_then(Value::as_str) {
+                    urls.push(format!("{url}?name=orig"));
+                }
+            }
+            continue;
         }
         if let Some(url) = media.get("media_url_https").and_then(Value::as_str) {
             urls.push(format!("{url}?name=orig"));
@@ -720,13 +1036,93 @@ struct TwitpicBatchItem {
     start_num: usize,
 }
 
+fn card_binding<'a>(card: &'a Value, key: &str) -> Option<&'a Value> {
+    let values = card.get("binding_values")?;
+    if let Some(list) = values.as_array() {
+        for entry in list {
+            if entry.get("key").and_then(Value::as_str) == Some(key) {
+                return entry.get("value");
+            }
+        }
+        return None;
+    }
+    values.get(key)
+}
+
+fn card_image_url(card: &Value) -> Option<String> {
+    for prefix in [
+        "photo_image_full_size_",
+        "summary_photo_image_",
+        "thumbnail_image_",
+    ] {
+        for size in ["original", "x_large", "large", "small"] {
+            let key = format!("{prefix}{size}");
+            if let Some(url) = card_binding(card, &key)
+                .and_then(|value| value.pointer("/image_value/url"))
+                .and_then(Value::as_str)
+            {
+                return Some(url.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn push_tweet_media_item(
+    items: &mut Vec<MediaItem>,
+    base: &BTreeMap<String, String>,
+    url: &str,
+    num: usize,
+    media_type: Option<&str>,
+    referer: &str,
+) {
+    let stem = url
+        .split('?')
+        .next()
+        .unwrap_or(url)
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(stem, _)| stem.to_string())
+        .unwrap_or_else(|| {
+            base.get("tweet_id")
+                .cloned()
+                .unwrap_or_else(|| format!("media_{num}"))
+        });
+    let mut fields = base.clone();
+    fields.insert("num".into(), num.to_string());
+    fields.insert("filename".into(), stem);
+    if let Some(media_type) = media_type {
+        fields.insert("type".into(), media_type.to_string());
+    }
+    fields.insert(
+        "extension".into(),
+        extension_from_url(url).unwrap_or_else(|| {
+            if url.starts_with("text:") {
+                "html".into()
+            } else {
+                "jpg".into()
+            }
+        }),
+    );
+    items.push(MediaItem {
+        url: url.to_string(),
+        fields,
+        referer: Some(referer.to_string()),
+    });
+}
+
 fn push_tweet_result_inner(
     result: &Value,
     user_label: &str,
     items: &mut Vec<MediaItem>,
     twitpic_batches: &mut Vec<TwitpicBatchItem>,
+    options: &TwitterOptions,
 ) {
     let result = unwrap_tweet(result);
+    if !options.allow_tweet(result) {
+        return;
+    }
     let legacy = result.get("legacy");
     let tweet_id = legacy
         .and_then(|l| l.get("id_str"))
@@ -752,62 +1148,225 @@ fn push_tweet_result_inner(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let media = gql_media_urls(result);
     let referer = format!("https://x.com/{screen_name}/status/{tweet_id}");
-    for (index, media_url) in media.iter().enumerate() {
-        let stem = media_url
-            .split('?')
-            .next()
-            .unwrap_or(media_url)
-            .rsplit('/')
-            .next()
-            .and_then(|name| name.rsplit_once('.'))
-            .map(|(stem, _)| stem.to_string())
-            .unwrap_or_else(|| tweet_id.clone());
-        let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "twitter".into());
-        fields.insert("id".into(), tweet_id.clone());
-        fields.insert("tweet_id".into(), tweet_id.clone());
-        fields.insert("user".into(), screen_name.clone());
-        fields.insert("username".into(), screen_name.clone());
-        fields.insert("date".into(), created.clone());
-        fields.insert("created_at".into(), created.clone());
-        fields.insert("text".into(), text.clone());
-        fields.insert("num".into(), (index + 1).to_string());
-        fields.insert("filename".into(), stem);
-        fields.insert(
-            "extension".into(),
-            extension_from_url(media_url).unwrap_or_else(|| "jpg".into()),
-        );
-        items.push(MediaItem {
-            url: media_url.clone(),
-            fields,
-            referer: Some(referer.clone()),
-        });
+    let mut base_fields = BTreeMap::new();
+    base_fields.insert("category".into(), "twitter".into());
+    base_fields.insert("id".into(), tweet_id.clone());
+    base_fields.insert("tweet_id".into(), tweet_id.clone());
+    base_fields.insert("user".into(), screen_name.clone());
+    base_fields.insert("username".into(), screen_name.clone());
+    base_fields.insert("date".into(), created.clone());
+    base_fields.insert("created_at".into(), created.clone());
+    base_fields.insert("text".into(), text.clone());
+    if let Some(author_id) = result
+        .get("rest_id")
+        .and_then(Value::as_str)
+        .or_else(|| result.pointer("/core/user_results/result/rest_id").and_then(Value::as_str))
+        .or_else(|| legacy.and_then(|l| l.get("user_id_str")).and_then(Value::as_str))
+    {
+        base_fields.insert("author_id".into(), author_id.to_string());
     }
+    if let Some(legacy) = legacy {
+        if let Some(id) = legacy
+            .get("retweeted_status_id_str")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                result
+                    .pointer("/retweeted_status_result/result/rest_id")
+                    .and_then(Value::as_str)
+            })
+            .or_else(|| {
+                legacy
+                    .pointer("/retweeted_status_result/result/rest_id")
+                    .and_then(Value::as_str)
+            })
+        {
+            base_fields.insert("retweet_id".into(), id.to_string());
+        }
+        if let Some(id) = legacy
+            .get("in_reply_to_status_id_str")
+            .and_then(Value::as_str)
+        {
+            base_fields.insert("reply_id".into(), id.to_string());
+        }
+        if let Some(name) = legacy
+            .get("in_reply_to_screen_name")
+            .and_then(Value::as_str)
+        {
+            base_fields.insert("reply_to".into(), name.to_string());
+        }
+        if let Some(id) = legacy
+            .get("in_reply_to_user_id_str")
+            .and_then(Value::as_str)
+        {
+            base_fields.insert("reply_user_id".into(), id.to_string());
+        }
+        if let Some(id) = legacy.get("quoted_by_id_str").and_then(Value::as_str) {
+            base_fields.insert("quote_by".into(), id.to_string());
+        }
+    }
+    if result.get("pinned").and_then(Value::as_bool) == Some(true) {
+        base_fields.insert("pinned".into(), "true".into());
+    }
+
+    let media = gql_media_urls(result, options);
+    let mut num = 0usize;
+    for media_url in media {
+        num += 1;
+        push_tweet_media_item(items, &base_fields, &media_url, num, None, &referer);
+    }
+
+    if options.cards_enabled() {
+        let card = result
+            .get("card")
+            .or_else(|| result.pointer("/legacy/card"));
+        if let Some(card) = card {
+            let card = card.get("legacy").unwrap_or(card);
+            let name = card
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .rsplit(':')
+                .next()
+                .unwrap_or("")
+                .to_string();
+            let vanity = card_binding(card, "vanity_url")
+                .and_then(|value| value.get("string_value"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let blacklisted = options.cards_blacklist.iter().any(|entry| {
+                entry == &name
+                    || (!vanity.is_empty()
+                        && (entry == vanity || entry == &format!("{name}:{vanity}")))
+            });
+            if !blacklisted {
+                if name == "summary" || name == "summary_large_image" {
+                    if let Some(url) = card_image_url(card) {
+                        let base = url
+                            .rsplit_once("&name=")
+                            .map(|(base, _)| format!("{base}&name="))
+                            .unwrap_or_else(|| {
+                                let mut value = url.clone();
+                                if let Some((base, fmt)) = url.rsplit_once('.') {
+                                    value = format!("{base}?format={fmt}&name=");
+                                }
+                                value
+                            });
+                        let size = options.size.first().map(String::as_str).unwrap_or("orig");
+                        num += 1;
+                        push_tweet_media_item(
+                            items,
+                            &base_fields,
+                            &format!("{base}{size}"),
+                            num,
+                            Some("card"),
+                            &referer,
+                        );
+                    } else if options.cards == "ytdl" {
+                        num += 1;
+                        let url = format!("ytdl:https://x.com/i/web/status/{tweet_id}");
+                        push_tweet_media_item(items, &base_fields, &url, num, Some("card"), &referer);
+                    }
+                } else if options.cards == "ytdl" {
+                    num += 1;
+                    let url = format!("ytdl:https://x.com/i/web/status/{tweet_id}");
+                    push_tweet_media_item(items, &base_fields, &url, num, Some("card"), &referer);
+                }
+            }
+        }
+    }
+
+    if !options.articles.is_empty() {
+        if let Some(article) = result.pointer("/article/article_results/result") {
+            let size = options.size.first().map(String::as_str).unwrap_or("orig");
+            let mut article_media = Vec::new();
+            if options.article_enabled("cover") {
+                if let Some(cover) = article.get("cover_media") {
+                    article_media.push((cover, "article:cover"));
+                }
+            }
+            if options.article_enabled("media") {
+                if let Some(entities) = article.get("media_entities").and_then(Value::as_array) {
+                    for media in entities {
+                        article_media.push((media, "article:image"));
+                    }
+                }
+            }
+            if options.article_enabled("doc") || options.article_enabled("html") {
+                let text = article
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                if !text.is_empty() {
+                    num += 1;
+                    let mut fields = base_fields.clone();
+                    fields.insert("num".into(), num.to_string());
+                    fields.insert("filename".into(), tweet_id.clone());
+                    fields.insert("extension".into(), "html".into());
+                    fields.insert("type".into(), "article:html".into());
+                    items.push(MediaItem {
+                        url: format!("text:{}", text),
+                        fields,
+                        referer: Some(referer.clone()),
+                    });
+                }
+            }
+            for (media, media_type) in article_media {
+                let Some(info) = media.get("media_info") else {
+                    continue;
+                };
+                let Some(raw_url) = info.get("original_img_url").and_then(Value::as_str) else {
+                    continue;
+                };
+                let url = if raw_url.len() >= 4 && raw_url.as_bytes()[raw_url.len() - 4] == b'.' {
+                    let (base, fmt) = raw_url.rsplit_once('.').unwrap_or((raw_url, "jpg"));
+                    format!("{base}?format={fmt}&name={size}")
+                } else {
+                    format!("{}={size}", raw_url.rsplit_once('=').map(|(base, _)| base).unwrap_or(raw_url))
+                };
+                num += 1;
+                let mut fields = base_fields.clone();
+                fields.insert("num".into(), num.to_string());
+                fields.insert("filename".into(), tweet_id.clone());
+                fields.insert("extension".into(), extension_from_url(&url).unwrap_or_else(|| "jpg".into()));
+                fields.insert("type".into(), media_type.into());
+                if let Some(width) = info.get("original_img_width").and_then(Value::as_u64) {
+                    fields.insert("width".into(), width.to_string());
+                }
+                if let Some(height) = info.get("original_img_height").and_then(Value::as_u64) {
+                    fields.insert("height".into(), height.to_string());
+                }
+                if let Some(media_id) = media.get("media_id").and_then(Value::as_str) {
+                    fields.insert("media_id".into(), media_id.to_string());
+                }
+                if let Some(media_key) = media.get("media_key").and_then(Value::as_str) {
+                    fields.insert("media_key".into(), media_key.to_string());
+                }
+                items.push(MediaItem {
+                    url,
+                    fields,
+                    referer: Some(referer.clone()),
+                });
+            }
+        }
+    }
+
     let tp_urls = collect_twitpic_urls(result, &text);
     if !tp_urls.is_empty() {
-        let mut base = BTreeMap::new();
-        base.insert("category".into(), "twitter".into());
-        base.insert("id".into(), tweet_id.clone());
-        base.insert("tweet_id".into(), tweet_id);
-        base.insert("user".into(), screen_name.clone());
-        base.insert("username".into(), screen_name);
-        base.insert("date".into(), created.clone());
-        base.insert("created_at".into(), created);
-        base.insert("text".into(), text);
         twitpic_batches.push(TwitpicBatchItem {
             urls: tp_urls,
-            fields: base,
+            fields: base_fields,
             referer,
-            start_num: media.len() + 1,
+            start_num: num + 1,
         });
     }
 }
 
-fn parse_timeline_with_twitpic(
+fn parse_timeline_with_options(
     data: &Value,
     user_label: &str,
+    options: &TwitterOptions,
 ) -> (Vec<MediaItem>, Option<String>, Vec<TwitpicBatchItem>) {
     let Some(instructions) = timeline_instructions(data) else {
         return (Vec::new(), None, Vec::new());
@@ -815,41 +1374,84 @@ fn parse_timeline_with_twitpic(
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
     let mut twitpic_batches = Vec::new();
-    for instruction in instructions {
-        if let Some(entries) = instruction.get("entries").and_then(Value::as_array) {
-            for entry in entries {
-                let entry_id = entry.get("entryId").and_then(Value::as_str).unwrap_or("");
-                if entry_id.starts_with("cursor-bottom") {
-                    if let Some(value) = entry.pointer("/content/value").and_then(Value::as_str) {
-                        cursor = Some(value.to_string());
-                    }
+    let mut process_entry = |entry: &Value,
+                             items: &mut Vec<MediaItem>,
+                             batches: &mut Vec<TwitpicBatchItem>| {
+        if !options.ads
+            && entry
+                .pointer("/content/itemContent/promotedMetadata")
+                .is_some()
+        {
+            return;
+        }
+        let entry_id = entry.get("entryId").and_then(Value::as_str).unwrap_or("");
+        if entry_id.starts_with("cursor-bottom") {
+            if let Some(value) = entry.pointer("/content/value").and_then(Value::as_str) {
+                cursor = Some(value.to_string());
+            }
+            return;
+        }
+        if let Some(result) = entry.pointer("/content/itemContent/tweet_results/result") {
+            push_tweet_result_inner(result, user_label, items, batches, options);
+        } else if let Some(sub_items) = entry.pointer("/content/items").and_then(Value::as_array) {
+            for sub in sub_items {
+                if !options.ads
+                    && sub
+                        .pointer("/item/itemContent/promotedMetadata")
+                        .is_some()
+                {
                     continue;
                 }
-                if let Some(result) = entry.pointer("/content/itemContent/tweet_results/result") {
-                    push_tweet_result_inner(result, user_label, &mut items, &mut twitpic_batches);
-                } else if let Some(sub_items) = entry.pointer("/content/items").and_then(Value::as_array) {
-                    for sub in sub_items {
-                        if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
-                            push_tweet_result_inner(
-                                result,
-                                user_label,
-                                &mut items,
-                                &mut twitpic_batches,
-                            );
-                        }
-                    }
+                if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
+                    push_tweet_result_inner(result, user_label, items, batches, options);
                 }
+            }
+        }
+    };
+    for instruction in instructions {
+        let instruction_type = instruction.get("type").and_then(Value::as_str).unwrap_or("");
+        if instruction_type == "TimelinePinEntry" {
+            if options.pinned {
+                if let Some(entry) = instruction.get("entry") {
+                    process_entry(entry, &mut items, &mut twitpic_batches);
+                }
+            }
+            continue;
+        }
+        if let Some(entries) = instruction.get("entries").and_then(Value::as_array) {
+            for entry in entries {
+                process_entry(entry, &mut items, &mut twitpic_batches);
             }
         }
         if let Some(module_items) = instruction.get("moduleItems").and_then(Value::as_array) {
             for sub in module_items {
+                if !options.ads
+                    && sub
+                        .pointer("/item/itemContent/promotedMetadata")
+                        .is_some()
+                {
+                    continue;
+                }
                 if let Some(result) = sub.pointer("/item/itemContent/tweet_results/result") {
-                    push_tweet_result_inner(result, user_label, &mut items, &mut twitpic_batches);
+                    push_tweet_result_inner(
+                        result,
+                        user_label,
+                        &mut items,
+                        &mut twitpic_batches,
+                        options,
+                    );
                 }
             }
         }
     }
     (items, cursor, twitpic_batches)
+}
+
+fn parse_timeline_with_twitpic(
+    data: &Value,
+    user_label: &str,
+) -> (Vec<MediaItem>, Option<String>, Vec<TwitpicBatchItem>) {
+    parse_timeline_with_options(data, user_label, &TwitterOptions::default())
 }
 
 fn parse_user_entries(data: &Value) -> (Vec<String>, Option<String>) {
@@ -897,8 +1499,11 @@ async fn graphql_paginate(
         .await
         .ok_or_else(|| anyhow::anyhow!("{operation} queryId not found"))?;
     let auth = twitter_auth(ctx).await?;
+    let options = TwitterOptions::from_config(ctx);
     let mut items = Vec::new();
-    let mut cursor: Option<String> = None;
+    let mut cursor: Option<String> = options.cursor.clone();
+    let mut seen_tweets: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut empty_pages = 0u64;
     let features = graphql_features();
     for _page in 0..20 {
         let mut variables = base_variables.clone();
@@ -920,9 +1525,26 @@ async fn graphql_paginate(
             .map_err(map_twitter_error)?;
         check_twitter_errors(&data)?;
         let (mut page_items, next_cursor, tp_batches) =
-            parse_timeline_with_twitpic(&data, user_label);
+            parse_timeline_with_options(&data, user_label, &options);
+        let mut page_seen = std::collections::HashSet::new();
+        let before_len = page_items.len();
+        if options.unique {
+            page_items.retain(|item| {
+                let id = item.fields.get("id").cloned().unwrap_or_default();
+                if seen_tweets.contains(&id) {
+                    return false;
+                }
+                page_seen.insert(id);
+                true
+            });
+        }
+        options.adjust_items(&mut page_items);
+        let added = page_items.len();
         items.append(&mut page_items);
-        if ctx.config.extractor_bool("twitter", "twitpic", false) {
+        if options.unique {
+            seen_tweets.extend(page_seen);
+        }
+        if options.twitpic {
             for batch in tp_batches {
                 append_twitpic_items(
                     ctx,
@@ -934,6 +1556,14 @@ async fn graphql_paginate(
                 )
                 .await;
             }
+        }
+        if added == 0 && before_len == 0 {
+            empty_pages += 1;
+            if empty_pages >= options.search_stop.max(1) {
+                break;
+            }
+        } else {
+            empty_pages = 0;
         }
         match next_cursor {
             Some(next) if Some(&next) != cursor.as_ref() && !next.is_empty() => {
@@ -975,16 +1605,34 @@ async fn graphql_user_timeline(
                 .to_string()
         }
     };
-    let operation = match kind {
-        UserTimelineKind::Media => "UserMedia",
-        UserTimelineKind::Tweets => "UserTweets",
-        UserTimelineKind::WithReplies => "UserTweetsAndReplies",
-        UserTimelineKind::Likes => "Likes",
-        UserTimelineKind::Highlights => "UserHighlightsTweets",
+    let options = TwitterOptions::from_config(ctx);
+    let operation = if let Some(strategy) = options.strategy.as_deref() {
+        match strategy {
+            "tweets" => "UserTweets",
+            "media" => "UserMedia",
+            "with_replies" | "replies" => "UserTweetsAndReplies",
+            _ => match kind {
+                UserTimelineKind::Media => "UserMedia",
+                UserTimelineKind::Tweets => "UserTweets",
+                UserTimelineKind::WithReplies => "UserTweetsAndReplies",
+                UserTimelineKind::Likes => "Likes",
+                UserTimelineKind::Highlights => "UserHighlightsTweets",
+            },
+        }
+    } else {
+        match kind {
+            UserTimelineKind::Media
+                if options.retweets || options.text_tweets => "UserTweets",
+            UserTimelineKind::Media => "UserMedia",
+            UserTimelineKind::Tweets => "UserTweets",
+            UserTimelineKind::WithReplies => "UserTweetsAndReplies",
+            UserTimelineKind::Likes => "Likes",
+            UserTimelineKind::Highlights => "UserHighlightsTweets",
+        }
     };
     let variables = serde_json::json!({
         "userId": user_id,
-        "count": 50,
+        "count": options.limit,
         "includePromotedContent": false,
         "withVoice": true,
     });
@@ -1078,11 +1726,13 @@ async fn graphql_search_timeline(ctx: &Ctx<'_>, query: &str) -> Result<Vec<Media
     let encoded = url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
     let page_url = format!("https://x.com/search?q={encoded}");
     let html = ctx.client.get_text(&page_url, &[]).await?;
+    let options = TwitterOptions::from_config(ctx);
     let variables = serde_json::json!({
         "rawQuery": query,
-        "count": 100,
+        "count": options.search_limit,
         "querySource": "typed_query",
-        "product": "Latest"
+        "product": options.search_results,
+        "withGrokTranslatedBio": false
     });
     graphql_paginate(ctx, "SearchTimeline", variables, "search", &page_url, &html).await
 }
@@ -1506,10 +2156,12 @@ impl Extractor for TwitterExtractor {
             _ => unreachable!(),
         };
         let tweet = fetch_tweet_result(ctx, &id).await?;
+        let options = TwitterOptions::from_config(ctx);
         let mut items = Vec::new();
         let mut twitpic_batches = Vec::new();
-        push_tweet_result_inner(&tweet, &username, &mut items, &mut twitpic_batches);
-        if ctx.config.extractor_bool("twitter", "twitpic", false) {
+        push_tweet_result_inner(&tweet, &username, &mut items, &mut twitpic_batches, &options);
+        options.adjust_items(&mut items);
+        if options.twitpic {
             for batch in twitpic_batches {
                 append_twitpic_items(
                     ctx,
@@ -1520,17 +2172,6 @@ impl Extractor for TwitterExtractor {
                     &mut items,
                 )
                 .await;
-            }
-        }
-        if !ctx.config.extractor_bool("twitter", "text-tweets", false) && items.is_empty() {
-            let has_text = tweet
-                .pointer("/legacy/full_text")
-                .and_then(Value::as_str)
-                .is_some_and(|text| !text.is_empty());
-            if has_text {
-                return Err(anyhow::anyhow!(
-                    "twitter tweet {id}: no downloadable media found"
-                ));
             }
         }
         Ok(Extraction { items, queue: Vec::new() })

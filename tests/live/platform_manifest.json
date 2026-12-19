@@ -472,7 +472,7 @@
       "status": "upstream-blocked"
     },
     "instagram": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Offline replay tests cover unauthenticated auth-required failures, cookie REST post/avatar flows, dynamic Polaris doc-id/relay submission, and profile extraction; live authenticated smoke remains required.",
       "smoke_url": "https://instagram.com/stories/geekmig/2724343156064789461",
       "status": "auth-required"
     },
@@ -1062,7 +1062,7 @@
       "status": "upstream-blocked"
     },
     "tiktok": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline replay tests cover creator/item_list profile extraction, API error propagation, populated-profile zero-item errors, legacy/time cursor progression, and feed deduping; live smoke verification pending.",
       "smoke_url": "https://vm.tiktok.com/ZGdh4WUhr/",
       "status": "upstream-blocked"
     },
@@ -1102,7 +1102,7 @@
       "status": "upstream-blocked"
     },
     "twitter": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Offline replay tests cover guest-token activation, pinned bearer, session auth headers, single-tweet and profile GraphQL timelines, and actionable auth-required errors; authenticated live smoke remains required for protected routes.",
       "smoke_url": "https://fixupx.com/supernaturepics",
       "status": "auth-required"
     },
