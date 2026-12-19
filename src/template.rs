@@ -593,7 +593,7 @@ fn slugify(input: &str) -> String {
     out.trim_matches('-').to_string()
 }
 
-fn code_to_language(code: &str) -> &'static str {
+pub(crate) fn code_to_language(code: &str) -> &'static str {
     match code.trim().to_ascii_lowercase().as_str() {
         "en" | "eng" => "English",
         "ja" | "jpn" | "jp" => "Japanese",

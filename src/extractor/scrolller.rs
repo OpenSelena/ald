@@ -12,62 +12,158 @@ const ROOT: &str = "https://scrolller.com";
 const API_PUBLIC: &str = "https://api.scrolller.com/api/v2/graphql";
 const API_ADMIN: &str = "https://api.scrolller.com/admin";
 
-const QUERY_POST: &str = r#"query SubredditPostQuery($url: String!) {
-    getPost(data: { url: $url }) {
+const QUERY_POST: &str = r###"query SubredditPostQuery(
+    $url: String!
+) {
+    getPost(
+        data: { url: $url }
+    ) {
         __typename id url title subredditId subredditTitle subredditUrl
-        username displayName
+        redditPath isNsfw hasAudio fullLengthSource gfycatSource redgifsSource
+        ownerAvatar username displayName favoriteCount isPaid tags
+        commentsCount commentsRepliesCount isFavorite
         albumContent { mediaSources { url width height isOptimized } }
         mediaSources { url width height isOptimized }
+        blurredMediaSources { url width height isOptimized }
     }
-}"#;
+}
+"###;
 
-const QUERY_SUBREDDIT: &str = r#"query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $filter: GalleryFilter, $limit: Int!) {
-    getSubreddit(data: { url: $url, iterator: $iterator, filter: $filter, limit: $limit, sortBy: $sortBy }) {
-        __typename id url title isNsfw
+const QUERY_SUBREDDIT: &str = r###"query SubredditQuery(
+    $url: String!
+    $iterator: String
+    $sortBy: GallerySortBy
+    $filter: GalleryFilter
+    $limit: Int!
+) {
+    getSubreddit(
+        data: {
+            url: $url,
+            iterator: $iterator,
+            filter: $filter,
+            limit: $limit,
+            sortBy: $sortBy
+        }
+    ) {
+        __typename id url title secondaryTitle description createdAt isNsfw
+        subscribers isComplete itemCount videoCount pictureCount albumCount
+        isPaid username tags isFollowing
+        banner { url width height isOptimized }
         children {
             iterator items {
                 __typename id url title subredditId subredditTitle subredditUrl
-                username displayName
+                redditPath isNsfw hasAudio fullLengthSource gfycatSource
+                redgifsSource ownerAvatar username displayName favoriteCount
+                isPaid tags commentsCount commentsRepliesCount isFavorite
                 albumContent { mediaSources { url width height isOptimized } }
                 mediaSources { url width height isOptimized }
+                blurredMediaSources { url width height isOptimized }
             }
         }
     }
-}"#;
+}
+"###;
 
-const QUERY_SUBREDDIT_CHILDREN: &str = r#"query SubredditChildrenQuery($subredditId: Int!, $iterator: String, $filter: GalleryFilter, $sortBy: GallerySortBy, $limit: Int!, $nsfw: NsfwFilter) {
-    getSubredditChildren(data: { subredditId: $subredditId, iterator: $iterator, filter: $filter, limit: $limit, sortBy: $sortBy, nsfw: $nsfw }) {
+const QUERY_SUBREDDIT_CHILDREN: &str = r###"query SubredditChildrenQuery(
+    $subredditId: Int!
+    $iterator: String
+    $filter: GalleryFilter
+    $sortBy: GallerySortBy
+    $limit: Int!
+    $isNsfw: Boolean
+) {
+    getSubredditChildren(
+        data: {
+            subredditId: $subredditId,
+            iterator: $iterator,
+            filter: $filter,
+            sortBy: $sortBy,
+            limit: $limit,
+            isNsfw: $isNsfw
+        },
+    ) {
         iterator items {
             __typename id url title subredditId subredditTitle subredditUrl
-            username displayName
+            redditPath isNsfw hasAudio fullLengthSource gfycatSource
+            redgifsSource ownerAvatar username displayName favoriteCount isPaid
+            tags commentsCount commentsRepliesCount isFavorite
             albumContent { mediaSources { url width height isOptimized } }
             mediaSources { url width height isOptimized }
+            blurredMediaSources { url width height isOptimized }
         }
     }
-}"#;
+}
+"###;
 
-const QUERY_USER_POSTS: &str = r#"query UserPostsQuery($username: String!, $iterator: String, $limit: Int!, $filter: GalleryFilter, $sortBy: GallerySortBy, $nsfw: NsfwFilter) {
-    getUserPosts(data: { username: $username, iterator: $iterator, limit: $limit, filter: $filter, sortBy: $sortBy, nsfw: $nsfw }) {
+const QUERY_USER_POSTS: &str = r###"query UserPostsQuery(
+    $username: String!
+    $iterator: String
+    $limit: Int!
+    $filter: GalleryFilter
+    $sortBy: GallerySortBy
+    $isNsfw: Boolean
+) {
+    getUserPosts(
+        data: {
+            username: $username
+            iterator: $iterator
+            limit: $limit
+            filter: $filter
+            sortBy: $sortBy
+            isNsfw: $isNsfw
+        }
+    ) {
         iterator items {
-            __typename id url title posted_by reddit_posted_by subredditId subredditTitle subredditUrl
-            username displayName
+            __typename id url title posted_by reddit_posted_by subredditId
+            subredditTitle subredditUrl subredditIsFollowing redditPath isNsfw
+            hasAudio fullLengthSource gfycatSource redgifsSource ownerAvatar
+            username displayName favoriteCount isPaid tags commentsCount
+            commentsRepliesCount duration createdAt isFavorite
             albumContent { mediaSources { url width height isOptimized } }
             mediaSources { url width height isOptimized }
+            blurredMediaSources { url width height isOptimized type }
         }
     }
-}"#;
+}
+"###;
 
-const QUERY_LOGIN: &str = r#"query LoginQuery($username: String!, $password: String!) {
-    login(username: $username, password: $password) {
-        username token
+const QUERY_LOGIN: &str = r###"query LoginQuery(
+    $username: String!,
+    $password: String!
+) {
+    login(
+        username: $username,
+        password: $password
+    ) {
+        username token expiresAt isAdmin status isPremium
     }
-}"#;
+}
+"###;
 
-const QUERY_FOLLOWING: &str = r#"query GetFollowingSubreddits($iterator: String, $limit: Int!, $filter: GalleryFilter, $nsfw: NsfwFilter, $sortBy: GallerySortBy) {
-    getFollowingSubreddits(data: { nsfw: $nsfw, limit: $limit, filter: $filter, iterator: $iterator, sortBy: $sortBy }) {
-        iterator items { __typename id url title }
+const QUERY_FOLLOWING: &str = r###"query GetFollowingSubreddits(
+    $iterator: String,
+    $limit: Int!,
+    $filter: GalleryFilter,
+    $isNsfw: Boolean,
+    $sortBy: GallerySortBy
+) {
+    getFollowingSubreddits(
+        data: {
+            isNsfw: $isNsfw
+            limit: $limit
+            filter: $filter
+            iterator: $iterator
+            sortBy: $sortBy
+        }
+    ) {
+        iterator items {
+            __typename id url title secondaryTitle description createdAt isNsfw
+            subscribers isComplete itemCount videoCount pictureCount albumCount
+            isFollowing
+        }
     }
-}"#;
+}
+"###;
 
 enum Mode {
     Subreddit { path: String, filter: Option<String> },
@@ -118,37 +214,51 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 
 async fn graphql(
     ctx: &Ctx<'_>,
-    opname: &str,
+    _opname: &str,
     query: &str,
     variables: Value,
     token: Option<&str>,
     admin: bool,
 ) -> Result<Value> {
     let endpoint = if admin { API_ADMIN } else { API_PUBLIC };
+    let content_type = if admin {
+        "application/json"
+    } else {
+        "text/plain;charset=UTF-8"
+    };
     let body = json!({
-        "operationName": opname,
         "query": query,
         "variables": variables,
         "authorization": token,
     });
-    let resp = ctx
-        .client
-        .post_json(endpoint, &body, &[("Origin", ROOT)])
-        .await?;
+    let headers = [
+        ("Content-Type", content_type),
+        ("Origin", ROOT),
+        ("Sec-Fetch-Dest", "empty"),
+        ("Sec-Fetch-Mode", "cors"),
+        ("Sec-Fetch-Site", "same-site"),
+    ];
+    let resp = ctx.client.post_json(endpoint, &body, &headers).await?;
     Ok(resp.get("data").cloned().unwrap_or(Value::Null))
 }
 
-async fn maybe_login(ctx: &Ctx<'_>) -> Option<String> {
-    let user = ctx
+async fn maybe_login(ctx: &Ctx<'_>) -> Result<Option<String>> {
+    let Some(user) = ctx
         .config
         .extractor_value("scrolller", "username")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?;
-    let pass = ctx
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    let Some(pass) = ctx
         .config
         .extractor_value("scrolller", "password")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())?;
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
     let data = graphql(
         ctx,
         "LoginQuery",
@@ -157,11 +267,11 @@ async fn maybe_login(ctx: &Ctx<'_>) -> Option<String> {
         None,
         false,
     )
-    .await
-    .ok()?;
-    data.pointer("/login/token")
+    .await?;
+    Ok(data
+        .pointer("/login/token")
         .and_then(Value::as_str)
-        .map(str::to_string)
+        .map(str::to_string))
 }
 
 fn best_source(sources: &[Value]) -> Option<&Value> {
@@ -170,6 +280,27 @@ fn best_source(sources: &[Value]) -> Option<&Value> {
         let opt = src.get("isOptimized").and_then(Value::as_bool).unwrap_or(false);
         (w, !opt)
     })
+}
+
+fn scalar_field_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        Value::Array(items) => {
+            let values: Vec<String> = items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(number) => Some(number.to_string()),
+                    Value::Bool(flag) => Some(flag.to_string()),
+                    _ => None,
+                })
+                .collect();
+            (!values.is_empty()).then(|| values.join(", "))
+        }
+        _ => None,
+    }
 }
 
 fn post_to_items(post: &Value) -> Vec<MediaItem> {
@@ -240,6 +371,7 @@ fn post_to_items(post: &Value) -> Vec<MediaItem> {
         fields.insert("id".into(), id.clone());
         fields.insert("title".into(), title.clone());
         fields.insert("subreddit".into(), subreddit.clone());
+        fields.insert("subredditTitle".into(), subreddit.clone());
         fields.insert("user".into(), user.clone());
         fields.insert("width".into(), width);
         fields.insert("height".into(), height);
@@ -247,6 +379,40 @@ fn post_to_items(post: &Value) -> Vec<MediaItem> {
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), filename);
         fields.insert("extension".into(), ext);
+        fields.insert(
+            "isOptimized".into(),
+            src.get("isOptimized")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+                .to_string(),
+        );
+        for (key, value) in post.as_object().into_iter().flatten() {
+            let field_name = key.as_str();
+            if matches!(
+                field_name,
+                "albumContent" | "mediaSources" | "blurredMediaSources"
+            ) {
+                continue;
+            }
+            let Some(rendered) = scalar_field_string(value) else {
+                continue;
+            };
+            if rendered.is_empty() || fields.contains_key(field_name) {
+                continue;
+            }
+            if field_name == "username" {
+                fields.entry("user".into()).or_insert_with(|| rendered.clone());
+            }
+            fields.insert(field_name.to_string(), rendered);
+        }
+        for (key, value) in src.as_object().into_iter().flatten() {
+            if key == "url" || key == "width" || key == "height" || key == "isOptimized" {
+                continue;
+            }
+            if let Some(rendered) = scalar_field_string(value) {
+                fields.insert(key.clone(), rendered);
+            }
+        }
         items.push(MediaItem {
             url: media_url.to_string(),
             fields,
@@ -285,6 +451,7 @@ async fn paginate_scrolller(
             .and_then(Value::as_array)
             .is_some_and(|a| !a.is_empty())
     });
+    let mut last_iterator: Option<String> = None;
 
     for _ in 0..50 {
         let data_holder;
@@ -329,9 +496,10 @@ async fn paginate_scrolller(
             .get("iterator")
             .and_then(Value::as_str)
             .unwrap_or("");
-        if iterator.is_empty() {
+        if iterator.is_empty() || last_iterator.as_deref() == Some(iterator) {
             break;
         }
+        last_iterator = Some(iterator.to_string());
         if let Some(obj) = vars.as_object_mut() {
             obj.insert("iterator".into(), json!(iterator));
         }
@@ -345,7 +513,7 @@ async fn extract_scrolller_impl(
     tx: Option<&mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Extraction> {
     let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported scrolller URL"))?;
-    let token = maybe_login(ctx).await;
+    let token = maybe_login(ctx).await?;
     let tok_ref = token.as_deref();
 
     match mode {
@@ -394,7 +562,6 @@ async fn extract_scrolller_impl(
                 .ok_or_else(|| anyhow!("scrolller subreddit {path}: not found"))?;
             let sid = sub.get("id").and_then(Value::as_u64).unwrap_or(0);
             let is_nsfw = sub.get("isNsfw").and_then(Value::as_bool).unwrap_or(false);
-            let nsfw = if is_nsfw { "NSFW" } else { "SFW" };
             let children = sub.get("children").cloned();
             let posts = paginate_scrolller(
                 ctx,
@@ -406,7 +573,7 @@ async fn extract_scrolller_impl(
                     "filter": filter,
                     "sortBy": "RANDOM",
                     "limit": 50,
-                    "nsfw": nsfw,
+                    "isNsfw": is_nsfw,
                 }),
                 children,
                 tok_ref,
@@ -420,16 +587,27 @@ async fn extract_scrolller_impl(
             })
         }
         Mode::User { user } => {
-            let vars = json!({
+            let mut vars = json!({
                 "username": user,
                 "iterator": Value::Null,
                 "limit": 40,
                 "filter": Value::Null,
                 "sortBy": "RANDOM",
-                "nsfw": "ALL",
+                "isNsfw": true,
             });
             let data = graphql(ctx, "UserPostsQuery", QUERY_USER_POSTS, vars.clone(), tok_ref, true).await?;
-            let initial = data.get("getUserPosts").cloned();
+            let mut initial = data.get("getUserPosts").cloned();
+            let empty = initial
+                .as_ref()
+                .and_then(|value| value.get("items"))
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty);
+            if empty {
+                initial = None;
+                if let Some(obj) = vars.as_object_mut() {
+                    obj.insert("isNsfw".into(), json!(false));
+                }
+            }
             let posts = paginate_scrolller(
                 ctx,
                 "UserPostsQuery",
@@ -458,7 +636,7 @@ async fn extract_scrolller_impl(
                     "iterator": Value::Null,
                     "filter": Value::Null,
                     "limit": 10,
-                    "nsfw": "SFW",
+                    "isNsfw": false,
                     "sortBy": "RANDOM",
                 }),
                 None,

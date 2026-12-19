@@ -42,7 +42,7 @@
       "status": "upstream-blocked"
     },
     "500px": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline GraphQL/REST contract tests cover serialized query variables, v1 photo parameters, and metadata; live smoke verification pending.",
       "smoke_url": "https://500px.com/fashvamp",
       "status": "upstream-blocked"
     },
@@ -117,7 +117,7 @@
       "status": "upstream-blocked"
     },
     "behance": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline contract tests cover complete profile/moodboard GraphQL queries, project metadata, and module filtering; live smoke verification pending.",
       "smoke_url": "https://www.behance.net/alexstrohl",
       "status": "upstream-blocked"
     },
@@ -177,7 +177,7 @@
       "status": "upstream-blocked"
     },
     "civitai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline contract tests cover tRPC defaults, payload shapes, headers, pagination, and collection metadata; live smoke verification pending.",
       "smoke_url": "https://civitai.com/collections/11035869",
       "status": "upstream-blocked"
     },
@@ -582,7 +582,7 @@
       "status": "auth-required"
     },
     "luscious": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline GraphQL contract tests cover AlbumGet, AlbumListOwnPictures, AlbumListWithPeek, and album metadata; live smoke verification pending.",
       "smoke_url": "https://luscious.net/albums/not-found_277035/",
       "status": "upstream-blocked"
     },
@@ -627,7 +627,7 @@
       "status": "upstream-blocked"
     },
     "mangapark": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline contract tests cover chapter/manga GraphQL operations, source selection queries, and metadata; live smoke verification pending.",
       "smoke_url": "https://comicpark.org/title/114972-aria/6710214-en-ch.60.2",
       "status": "upstream-blocked"
     },
@@ -942,7 +942,7 @@
       "status": "upstream-blocked"
     },
     "scrolller": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline contract tests cover admin/public GraphQL endpoints, request headers, isNsfw variables, and metadata; live smoke verification pending.",
       "smoke_url": "https://scrolller.com/cabin-in-northern-finland-7nagf1929p",
       "status": "upstream-blocked"
     },

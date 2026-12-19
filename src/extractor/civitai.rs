@@ -21,7 +21,7 @@ enum Mode {
     Tag { tag: String },
     SearchModels { query: String, index_uid: Option<String> },
     SearchImages { query: String, index_uid: Option<String> },
-    User { user: String, kind: &'static str },
+    User { user: String, kind: &'static str, query: Vec<(String, String)> },
     UserReactions { user: String, kind: &'static str, reactions: Vec<String> },
     UserCollections { user: String },
     Generated,
@@ -97,6 +97,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 Some(Mode::User {
                     user: (*user).to_string(),
                     kind: "images",
+                    query: query.clone(),
                 })
             }
         }
@@ -114,16 +115,19 @@ fn parse_mode(url: &Url) -> Option<Mode> {
                 Some(Mode::User {
                     user: (*user).to_string(),
                     kind: "videos",
+                    query: query.clone(),
                 })
             }
         }
         ["user", user, "posts"] => Some(Mode::User {
             user: (*user).to_string(),
             kind: "posts",
+            query: query.clone(),
         }),
         ["user", user, "models"] => Some(Mode::User {
             user: (*user).to_string(),
             kind: "models",
+            query: query.clone(),
         }),
         ["user", user, "collections"] => Some(Mode::UserCollections {
             user: (*user).to_string(),
@@ -152,6 +156,169 @@ fn api_headers<'a>(api_key: Option<&'a str>, ts: &'a str) -> Vec<(&'a str, &'a s
 }
 
 const TRPC_FALLBACK_ROOT: &str = "https://civitai.red";
+
+fn param_period(ctx: &Ctx<'_>) -> String {
+    ctx.config
+        .extractor_value("civitai", "period")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("AllTime")
+        .to_string()
+}
+
+fn param_sort(ctx: &Ctx<'_>) -> String {
+    let Some(sort) = ctx
+        .config
+        .extractor_value("civitai", "sort")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    else {
+        return "Newest".to_string();
+    };
+    match sort.chars().next().map(|c| c.to_ascii_lowercase()) {
+        Some('d' | 'r' | 'n') => "Newest".to_string(),
+        Some('a' | 'o') => "Oldest".to_string(),
+        _ => sort.to_string(),
+    }
+}
+
+fn merge_params(defaults: Value, override_params: Value) -> Value {
+    let mut merged = defaults;
+    if let (Some(default_obj), Some(override_obj)) =
+        (merged.as_object_mut(), override_params.as_object())
+    {
+        for (key, value) in override_obj {
+            default_obj.insert(key.clone(), value.clone());
+        }
+    }
+    merged
+}
+
+fn apply_type_params(params: &mut Value) {
+    let Some(obj) = params.as_object_mut() else {
+        return;
+    };
+    let integer_keys = ["tags", "tools", "techniques", "modelId", "modelVersionId"];
+    for key in integer_keys {
+        if let Some(value) = obj.get_mut(key) {
+            let converted = match value {
+                Value::String(text) => text
+                    .parse::<i64>()
+                    .ok()
+                    .map(|number| json!(number))
+                    .unwrap_or(Value::Null),
+                Value::Array(items) => Value::Array(
+                    items
+                        .iter()
+                        .map(|item| match item {
+                            Value::String(text) => text
+                                .parse::<i64>()
+                                .ok()
+                                .map(|number| json!(number))
+                                .unwrap_or(Value::Null),
+                            other => other.clone(),
+                        })
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            *value = converted;
+        }
+    }
+    let bool_keys = [
+        "remixesOnly",
+        "nonRemixesOnly",
+        "withMeta",
+        "fromPlatform",
+        "supportsGeneration",
+    ];
+    for key in bool_keys {
+        if let Some(value) = obj.get_mut(key) {
+            if let Value::String(text) = value {
+                *value = json!(text == "true");
+            }
+        }
+    }
+}
+
+fn query_pairs_object(query: &[(String, String)]) -> Value {
+    let list_keys = [
+        "tags",
+        "reactions",
+        "baseModels",
+        "tools",
+        "techniques",
+        "types",
+        "fileFormats",
+    ];
+    let mut obj = serde_json::Map::new();
+    for (key, value) in query {
+        if list_keys.contains(&key.as_str()) {
+            match obj.get_mut(key) {
+                Some(Value::Array(items)) => items.push(json!(value)),
+                _ => {
+                    obj.insert(key.clone(), json!([value]));
+                }
+            }
+        } else if !obj.contains_key(key) {
+            obj.insert(key.clone(), json!(value));
+        }
+    }
+    let mut result = Value::Object(obj);
+    apply_type_params(&mut result);
+    result
+}
+
+fn images_defaults(ctx: &Ctx<'_>, browsing: u8) -> Value {
+    json!({
+        "useIndex": true,
+        "period": param_period(ctx),
+        "sort": param_sort(ctx),
+        "withMeta": false,
+        "fromPlatform": false,
+        "browsingLevel": browsing,
+        "include": ["cosmetics"],
+    })
+}
+
+fn images_params(ctx: &Ctx<'_>, browsing: u8, params: Value) -> Value {
+    merge_params(images_defaults(ctx, browsing), params)
+}
+
+fn models_defaults(ctx: &Ctx<'_>, browsing: u8) -> Value {
+    json!({
+        "period": param_period(ctx),
+        "periodMode": "published",
+        "sort": param_sort(ctx),
+        "pending": false,
+        "hidden": false,
+        "followed": false,
+        "earlyAccess": false,
+        "fromPlatform": false,
+        "supportsGeneration": false,
+        "browsingLevel": browsing,
+    })
+}
+
+fn posts_defaults(ctx: &Ctx<'_>, browsing: u8) -> Value {
+    json!({
+        "browsingLevel": browsing,
+        "period": param_period(ctx),
+        "periodMode": "published",
+        "sort": param_sort(ctx),
+        "followed": false,
+        "draftOnly": false,
+        "pending": true,
+        "include": ["cosmetics"],
+    })
+}
+
+fn collections_defaults(ctx: &Ctx<'_>, browsing: u8) -> Value {
+    json!({
+        "browsingLevel": browsing,
+        "sort": param_sort(ctx),
+    })
+}
 
 async fn trpc_call(ctx: &Ctx<'_>, endpoint: &str, params: Value, meta: Option<Value>, auth: Option<&str>) -> Result<Value> {
     let input = match meta {
@@ -259,6 +426,10 @@ async fn search_paginate(
             "Meilisearch instant-meilisearch (v0.13.5) ; Meilisearch JavaScript (v0.34.0)",
         ),
         ("Origin", ROOT),
+        ("Sec-Fetch-Dest", "empty"),
+        ("Sec-Fetch-Mode", "cors"),
+        ("Sec-Fetch-Site", "same-site"),
+        ("Priority", "u=4"),
     ];
     let filter = meilisearch_filter(browsing);
     let mut out = Vec::new();
@@ -369,6 +540,60 @@ fn push_image_item(
     fields.insert("num".into(), num.to_string());
     fields.insert("filename".into(), if id.is_empty() { format!("civitai_{num}") } else { id });
     fields.insert("extension".into(), ext);
+    if let Some(created) = img.get("createdAt") {
+        let rendered = match created {
+            Value::String(text) => text.clone(),
+            _ => crate::extractor::timestamp_to_iso(created),
+        };
+        if !rendered.is_empty() {
+            let date = crate::extractor::timestamp_to_iso(created);
+            fields.insert("date".into(), date);
+            fields.insert("createdAt".into(), rendered);
+        }
+    }
+    for (key, value) in img.as_object().into_iter().flatten() {
+        if matches!(key.as_str(), "url" | "user" | "id") || fields.contains_key(key) {
+            continue;
+        }
+        let rendered = match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            Value::Bool(flag) => flag.to_string(),
+            Value::Array(items) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(number) => Some(number.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => continue,
+        };
+        if !rendered.is_empty() {
+            fields.insert(key.clone(), rendered);
+        }
+    }
+    for (key, value) in img
+        .get("user")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        if key == "username" {
+            continue;
+        }
+        if let Some(rendered) = match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(number) => Some(number.to_string()),
+            Value::Bool(flag) => Some(flag.to_string()),
+            _ => None,
+        } {
+            if !rendered.is_empty() {
+                fields.insert(format!("user_{key}"), rendered);
+            }
+        }
+    }
     out.push(MediaItem {
         url,
         fields,
@@ -431,13 +656,13 @@ impl Extractor for CivitaiExtractor {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let imgs = trpc_paginate(
+                let mut params = images_params(
                     ctx,
-                    "image.getInfinite",
-                    json!({ "postId": id, "pending": true, "browsingLevel": browsing }),
-                    auth,
-                )
-                .await?;
+                    browsing,
+                    json!({ "postId": id, "pending": true }),
+                );
+                apply_type_params(&mut params);
+                let imgs = trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
                 let mut items = Vec::new();
                 for img in &imgs {
                     push_image_item(img, &username, img_q, vid_q, &mut items);
@@ -474,19 +699,16 @@ impl Extractor for CivitaiExtractor {
                 let mut items = Vec::new();
                 for ver in selected {
                     let Some(vid) = ver.get("id").and_then(Value::as_u64) else { continue };
-                    let imgs = trpc_paginate(
-                        ctx,
-                        "image.getInfinite",
-                        json!({
-                            "modelVersionId": vid,
-                            "prioritizedUserIds": uid.map(|u| vec![u]).unwrap_or_default(),
-                            "limit": 20,
-                            "pending": true,
-                            "browsingLevel": browsing,
-                        }),
-                        auth,
-                    )
-                    .await?;
+                    let mut params = json!({
+                        "modelVersionId": vid,
+                        "prioritizedUserIds": uid.map(|u| vec![u]).unwrap_or_default(),
+                        "period": param_period(ctx),
+                        "sort": param_sort(ctx),
+                        "limit": 20,
+                        "pending": true,
+                    });
+                    apply_type_params(&mut params);
+                    let imgs = trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
                     for img in &imgs {
                         push_image_item(img, &username, img_q, vid_q, &mut items);
                     }
@@ -497,11 +719,34 @@ impl Extractor for CivitaiExtractor {
                 })
             }
             Mode::Collection { id } => {
+                let collection_resp = trpc_call(
+                    ctx,
+                    "collection.getById",
+                    json!({ "id": id }),
+                    None,
+                    auth,
+                )
+                .await?;
+                let collection = collection_resp
+                    .get("collection")
+                    .unwrap_or(&collection_resp);
+                let collection_name = collection
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let collection_user = collection
+                    .pointer("/user/username")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 let imgs = trpc_paginate(
                     ctx,
                     "image.getInfinite",
                     json!({
                         "collectionId": id,
+                        "period": param_period(ctx),
+                        "sort": param_sort(ctx),
                         "browsingLevel": browsing,
                         "include": ["cosmetics"],
                     }),
@@ -510,7 +755,14 @@ impl Extractor for CivitaiExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for img in &imgs {
-                    push_image_item(img, "", img_q, vid_q, &mut items);
+                    push_image_item(img, &collection_user, img_q, vid_q, &mut items);
+                }
+                for item in &mut items {
+                    item.fields.insert("collection_id".into(), id.to_string());
+                    if !collection_name.is_empty() {
+                        item.fields
+                            .insert("collection_name".into(), collection_name.clone());
+                    }
                 }
                 Ok(Extraction {
                     items,
@@ -518,13 +770,12 @@ impl Extractor for CivitaiExtractor {
                 })
             }
             Mode::Tag { tag } => {
-                let models = trpc_paginate(
-                    ctx,
-                    "model.getAll",
-                    json!({ "tagname": tag, "browsingLevel": browsing }),
-                    auth,
-                )
-                .await?;
+                let mut params = merge_params(
+                    models_defaults(ctx, browsing),
+                    json!({ "tagname": tag }),
+                );
+                apply_type_params(&mut params);
+                let models = trpc_paginate(ctx, "model.getAll", params, auth).await?;
                 let queue = models
                     .into_iter()
                     .filter_map(|m| m.get("id").and_then(Value::as_u64))
@@ -621,19 +872,18 @@ impl Extractor for CivitaiExtractor {
                 } else {
                     reactions
                 };
-                let imgs = trpc_paginate(
+                let mut params = images_params(
                     ctx,
-                    "image.getInfinite",
+                    browsing,
                     json!({
                         "authed": true,
                         "useIndex": false,
                         "types": [kind],
                         "reactions": reaction_list,
-                        "browsingLevel": browsing,
                     }),
-                    auth,
-                )
-                .await?;
+                );
+                apply_type_params(&mut params);
+                let imgs = trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
                 let mut items = Vec::new();
                 for img in &imgs {
                     push_image_item(img, &user, img_q, vid_q, &mut items);
@@ -656,16 +906,12 @@ impl Extractor for CivitaiExtractor {
                     .get("id")
                     .and_then(Value::as_u64)
                     .ok_or_else(|| anyhow!("missing user id for civitai user {user}"))?;
-                let cols = trpc_paginate(
-                    ctx,
-                    "collection.getInfinite",
-                    json!({
-                        "userId": user_id,
-                        "browsingLevel": browsing,
-                    }),
-                    auth,
-                )
-                .await?;
+                let mut params = merge_params(
+                    collections_defaults(ctx, browsing),
+                    json!({ "userId": user_id }),
+                );
+                apply_type_params(&mut params);
+                let cols = trpc_paginate(ctx, "collection.getInfinite", params, auth).await?;
                 let queue = cols
                     .into_iter()
                     .filter_map(|c| c.get("id").and_then(Value::as_u64))
@@ -676,76 +922,15 @@ impl Extractor for CivitaiExtractor {
                     queue,
                 })
             }
-            Mode::User { user, kind } => match kind {
-                "models" => {
-                    let models = trpc_paginate(
-                        ctx,
-                        "model.getAll",
-                        json!({ "username": user, "browsingLevel": browsing }),
-                        auth,
-                    )
-                    .await?;
-                    let queue = models
-                        .into_iter()
-                        .filter_map(|m| m.get("id").and_then(Value::as_u64))
-                        .map(|mid| format!("{ROOT}/models/{mid}"))
-                        .collect();
-                    Ok(Extraction {
-                        items: Vec::new(),
-                        queue,
-                    })
-                }
-                "posts" => {
-                    let posts = trpc_paginate(
-                        ctx,
-                        "post.getInfinite",
-                        json!({ "username": user, "browsingLevel": browsing }),
-                        auth,
-                    )
-                    .await?;
-                    let queue = posts
-                        .into_iter()
-                        .filter_map(|p| p.get("id").and_then(Value::as_u64))
-                        .map(|pid| format!("{ROOT}/posts/{pid}"))
-                        .collect();
-                    Ok(Extraction {
-                        items: Vec::new(),
-                        queue,
-                    })
-                }
-                _ => {
-                    let t = if kind == "videos" { "video" } else { "image" };
-                    let imgs = trpc_paginate(
-                        ctx,
-                        "image.getInfinite",
-                        json!({
-                            "username": user,
-                            "types": [t],
-                            "browsingLevel": browsing,
-                            "useIndex": true,
-                        }),
-                        auth,
-                    )
-                    .await?;
-                    let mut items = Vec::new();
-                    for img in &imgs {
-                        push_image_item(img, &user, img_q, vid_q, &mut items);
-                    }
-                    Ok(Extraction {
-                        items,
-                        queue: Vec::new(),
-                    })
-                }
-            },
-            Mode::Listing { kind, query } => {
-                let mut params = json!({ "browsingLevel": browsing, "useIndex": true });
-                if let Some(obj) = params.as_object_mut() {
-                    for (k, v) in query {
-                        obj.insert(k, Value::String(v));
-                    }
-                }
+            Mode::User { user, kind, query } => {
+                let query_params = query_pairs_object(&query);
                 match kind {
                     "models" => {
+                        let mut params = merge_params(
+                            models_defaults(ctx, browsing),
+                            merge_params(query_params, json!({ "username": user })),
+                        );
+                        apply_type_params(&mut params);
                         let models = trpc_paginate(ctx, "model.getAll", params, auth).await?;
                         let queue = models
                             .into_iter()
@@ -758,7 +943,19 @@ impl Extractor for CivitaiExtractor {
                         })
                     }
                     "posts" => {
+                        let mut params = merge_params(
+                            posts_defaults(ctx, browsing),
+                            merge_params(query_params, json!({ "username": user })),
+                        );
+                        apply_type_params(&mut params);
                         let posts = trpc_paginate(ctx, "post.getInfinite", params, auth).await?;
+                        if posts.first().is_some_and(|post| {
+                            post.pointer("/user/username")
+                                .and_then(Value::as_str)
+                                .is_some_and(|name| name != user)
+                        }) {
+                            return Ok(Extraction::default());
+                        }
                         let queue = posts
                             .into_iter()
                             .filter_map(|p| p.get("id").and_then(Value::as_u64))
@@ -771,10 +968,74 @@ impl Extractor for CivitaiExtractor {
                     }
                     _ => {
                         let t = if kind == "videos" { "video" } else { "image" };
-                        if let Some(obj) = params.as_object_mut() {
-                            obj.insert("types".into(), json!([t]));
+                        let mut params = merge_params(
+                            images_params(ctx, browsing, query_params),
+                            json!({
+                                "username": user,
+                                "types": [t],
+                            }),
+                        );
+                        apply_type_params(&mut params);
+                        let imgs =
+                            trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
+                        let mut items = Vec::new();
+                        for img in &imgs {
+                            push_image_item(img, &user, img_q, vid_q, &mut items);
                         }
-                        let imgs = trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
+                        Ok(Extraction {
+                            items,
+                            queue: Vec::new(),
+                        })
+                    }
+                }
+            }
+            Mode::Listing { kind, query } => {
+                let query_params = query_pairs_object(&query);
+                match kind {
+                    "models" => {
+                        let mut params = merge_params(
+                            models_defaults(ctx, browsing),
+                            query_params,
+                        );
+                        apply_type_params(&mut params);
+                        let models = trpc_paginate(ctx, "model.getAll", params, auth).await?;
+                        let queue = models
+                            .into_iter()
+                            .filter_map(|m| m.get("id").and_then(Value::as_u64))
+                            .map(|mid| format!("{ROOT}/models/{mid}"))
+                            .collect();
+                        Ok(Extraction {
+                            items: Vec::new(),
+                            queue,
+                        })
+                    }
+                    "posts" => {
+                        let mut params = merge_params(
+                            posts_defaults(ctx, browsing),
+                            query_params,
+                        );
+                        apply_type_params(&mut params);
+                        let posts =
+                            trpc_paginate(ctx, "post.getInfinite", params, auth).await?;
+                        let queue = posts
+                            .into_iter()
+                            .filter_map(|p| p.get("id").and_then(Value::as_u64))
+                            .map(|pid| format!("{ROOT}/posts/{pid}"))
+                            .collect();
+                        Ok(Extraction {
+                            items: Vec::new(),
+                            queue,
+                        })
+                    }
+                    _ => {
+                        let t = if kind == "videos" { "video" } else { "image" };
+                        let mut params = merge_params(
+                            images_params(ctx, browsing, query_params),
+                            json!({ "types": [t] }),
+                        );
+                        apply_type_params(&mut params);
+                        let imgs =
+                            trpc_paginate(ctx, "image.getInfinite", params, auth).await?;
                         let mut items = Vec::new();
                         for img in &imgs {
                             push_image_item(img, "", img_q, vid_q, &mut items);
@@ -860,7 +1121,7 @@ mod tests {
         ));
         assert!(matches!(
             parse_mode(&Url::parse("https://civitai.com/user/alice/videos").unwrap()),
-            Some(Mode::User { user, kind: "videos" }) if user == "alice"
+            Some(Mode::User { user, kind: "videos", .. }) if user == "alice"
         ));
         assert!(matches!(
             parse_mode(&Url::parse("https://civitai.com/search/models?query=anime").unwrap()),

@@ -250,6 +250,7 @@ pub mod zerochan;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use url::Url;
@@ -860,6 +861,62 @@ pub fn between<'a>(text: &'a str, begin: &str, end: &str) -> &'a str {
     match rest.find(end) {
         Some(stop) => &rest[..stop],
         None => "",
+    }
+}
+
+/// Convert epoch seconds to an ISO-8601 UTC timestamp.
+pub(crate) fn epoch_to_iso(secs: i64) -> String {
+    let days = secs.div_euclid(86400);
+    let rem = secs.rem_euclid(86400);
+    let (hour, minute, second) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+/// Parse a numeric or string timestamp value into an ISO-8601 UTC string.
+pub(crate) fn timestamp_to_iso(value: &Value) -> String {
+    match value {
+        Value::Number(number) => {
+            if let Some(secs) = number.as_i64() {
+                let secs = if secs.abs() >= 1_000_000_000_000 {
+                    secs / 1000
+                } else {
+                    secs
+                };
+                epoch_to_iso(secs)
+            } else if let Some(secs) = number.as_f64() {
+                let secs = if secs.abs() >= 1_000_000_000_000.0 {
+                    secs / 1000.0
+                } else {
+                    secs
+                };
+                epoch_to_iso(secs as i64)
+            } else {
+                String::new()
+            }
+        }
+        Value::String(text) => {
+            if let Ok(secs) = text.trim().parse::<i64>() {
+                let secs = if secs.abs() >= 1_000_000_000_000 {
+                    secs / 1000
+                } else {
+                    secs
+                };
+                epoch_to_iso(secs)
+            } else {
+                text.clone()
+            }
+        }
+        _ => String::new(),
     }
 }
 

@@ -9,9 +9,9 @@ use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem
 const ROOT: &str = "https://500px.com";
 const API_V1_PHOTOS: &str = "https://api.500px.com/v1/photos";
 const API_GRAPHQL: &str = "https://api.500px.com/graphql";
-const PAGE_SIZE: usize = 50;
+const PAGE_SIZE: usize = 20;
 
-const OTHER_PHOTOS_QUERY: &str = r#"query OtherPhotosQuery($username: String!, $pageSize: Int) {
+const OTHER_PHOTOS_QUERY: &str = r###"query OtherPhotosQuery($username: String!, $pageSize: Int) {
   user: userByUsername(username: $username) {
     ...OtherPhotosPaginationContainer_user_RlXb8
     id
@@ -57,9 +57,10 @@ fragment OtherPhotosPaginationContainer_user_RlXb8 on User {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
-const OTHER_PHOTOS_PAGE_QUERY: &str = r#"query OtherPhotosPaginationContainerQuery($username: String!, $pageSize: Int, $cursor: String) {
+const OTHER_PHOTOS_PAGE_QUERY: &str = r###"query OtherPhotosPaginationContainerQuery($username: String!, $pageSize: Int, $cursor: String) {
   userByUsername(username: $username) {
     ...OtherPhotosPaginationContainer_user_3e6UuE
     id
@@ -105,25 +106,117 @@ fragment OtherPhotosPaginationContainer_user_3e6UuE on User {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
-const PROFILE_RENDERER_QUERY: &str = r#"query ProfileRendererQuery($username: String!) {
+const PROFILE_RENDERER_QUERY: &str = r###"query ProfileRendererQuery($username: String!) {
   profile: userByUsername(username: $username) {
     id
     legacyId
+    userType: type
     username
+    firstName
     displayName
+    registeredAt
     canonicalPath
+    avatar {
+      ...ProfileAvatar_avatar
+      id
+    }
+    userProfile {
+      firstname
+      lastname
+      state
+      country
+      city
+      about
+      id
+    }
+    socialMedia {
+      website
+      twitter
+      instagram
+      facebook
+      id
+    }
+    coverPhotoUrl
+    followedByUsers {
+      totalCount
+      isFollowedByMe
+    }
+    followingUsers {
+      totalCount
+    }
+    membership {
+      expiryDate
+      membershipTier: tier
+      photoUploadQuota
+      refreshPhotoUploadQuotaAt
+      paymentStatus
+      id
+    }
+    profileTabs {
+      tabs {
+        name
+        visible
+      }
+    }
+    ...EditCover_cover
+    photoStats {
+      likeCount
+      viewCount
+    }
+    photos(privacy: PROFILE) {
+      totalCount
+    }
+    licensingPhotos(status: ACCEPTED) {
+      totalCount
+    }
+    portfolio {
+      id
+      status
+      userDisabled
+    }
   }
-}"#;
+}
 
-const GALLERY_QUERY: &str = r#"query GalleriesDetailQueryRendererQuery($galleryOwnerLegacyId: ID!, $ownerLegacyId: String, $slug: String, $token: String, $pageSize: Int, $gallerySize: Int) {
+fragment EditCover_cover on User {
+  coverPhotoUrl
+}
+
+fragment ProfileAvatar_avatar on UserAvatar {
+  images(sizes: [MEDIUM, LARGE]) {
+    size
+    url
+    id
+  }
+}
+"###;
+
+const GALLERY_QUERY: &str = r###"query GalleriesDetailQueryRendererQuery($galleryOwnerLegacyId: ID!, $ownerLegacyId: String, $slug: String, $token: String, $pageSize: Int, $gallerySize: Int) {
   galleries(galleryOwnerLegacyId: $galleryOwnerLegacyId, first: $gallerySize) {
     edges {
       node {
         legacyId
+        description
         name
+        privacy
         canonicalPath
+        notSafeForWork
+        buttonName
+        externalUrl
+        cover {
+          images(sizes: [35, 33]) {
+            size
+            webpUrl
+            jpegUrl
+            id
+          }
+          id
+        }
+        photos {
+          totalCount
+        }
         id
       }
     }
@@ -138,8 +231,30 @@ fragment GalleriesDetailPaginationContainer_gallery_RlXb8 on Gallery {
   id
   legacyId
   name
+  privacy
+  notSafeForWork
+  ownPhotosOnly
   canonicalPath
   publicSlug
+  lastPublishedAt
+  photosAddedSinceLastPublished
+  reportStatus
+  creator {
+    legacyId
+    id
+  }
+  cover {
+    images(sizes: [33, 32, 36, 2048]) {
+      url
+      size
+      webpUrl
+      id
+    }
+    id
+  }
+  description
+  externalUrl
+  buttonName
   photos(first: $pageSize) {
     totalCount
     edges {
@@ -150,15 +265,29 @@ fragment GalleriesDetailPaginationContainer_gallery_RlXb8 on Gallery {
         canonicalPath
         name
         description
+        category
         uploadedAt
+        location
         width
         height
+        isLikedByMe
         photographer: uploader {
           id
           legacyId
           username
           displayName
           canonicalPath
+          avatar {
+            images(sizes: SMALL) {
+              url
+              id
+            }
+            id
+          }
+          followedByUsers {
+            totalCount
+            isFollowedByMe
+          }
         }
         images(sizes: [33, 32]) {
           size
@@ -174,9 +303,10 @@ fragment GalleriesDetailPaginationContainer_gallery_RlXb8 on Gallery {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
-const GALLERY_PAGE_QUERY: &str = r#"query GalleriesDetailPaginationContainerQuery($ownerLegacyId: String, $slug: String, $token: String, $pageSize: Int, $cursor: String) {
+const GALLERY_PAGE_QUERY: &str = r###"query GalleriesDetailPaginationContainerQuery($ownerLegacyId: String, $slug: String, $token: String, $pageSize: Int, $cursor: String) {
   galleryByOwnerIdAndSlugOrToken(ownerLegacyId: $ownerLegacyId, slug: $slug, token: $token) {
     ...GalleriesDetailPaginationContainer_gallery_3e6UuE
     id
@@ -187,8 +317,30 @@ fragment GalleriesDetailPaginationContainer_gallery_3e6UuE on Gallery {
   id
   legacyId
   name
+  privacy
+  notSafeForWork
+  ownPhotosOnly
   canonicalPath
   publicSlug
+  lastPublishedAt
+  photosAddedSinceLastPublished
+  reportStatus
+  creator {
+    legacyId
+    id
+  }
+  cover {
+    images(sizes: [33, 32, 36, 2048]) {
+      url
+      size
+      webpUrl
+      id
+    }
+    id
+  }
+  description
+  externalUrl
+  buttonName
   photos(first: $pageSize, after: $cursor) {
     totalCount
     edges {
@@ -199,15 +351,29 @@ fragment GalleriesDetailPaginationContainer_gallery_3e6UuE on Gallery {
         canonicalPath
         name
         description
+        category
         uploadedAt
+        location
         width
         height
+        isLikedByMe
         photographer: uploader {
           id
           legacyId
           username
           displayName
           canonicalPath
+          avatar {
+            images(sizes: SMALL) {
+              url
+              id
+            }
+            id
+          }
+          followedByUsers {
+            totalCount
+            isFollowedByMe
+          }
         }
         images(sizes: [33, 32]) {
           size
@@ -223,9 +389,10 @@ fragment GalleriesDetailPaginationContainer_gallery_3e6UuE on Gallery {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
-const LIKED_QUERY: &str = r#"query LikedPhotosQueryRendererQuery($pageSize: Int) {
+const LIKED_QUERY: &str = r###"query LikedPhotosQueryRendererQuery($pageSize: Int) {
   ...LikedPhotosPaginationContainer_query_RlXb8
 }
 
@@ -238,16 +405,31 @@ fragment LikedPhotosPaginationContainer_query_RlXb8 on Query {
         canonicalPath
         name
         description
+        category
         uploadedAt
+        location
         width
         height
+        isLikedByMe
         notSafeForWork
+        tags
         photographer: uploader {
           id
           legacyId
           username
           displayName
           canonicalPath
+          avatar {
+            images {
+              url
+              id
+            }
+            id
+          }
+          followedByUsers {
+            totalCount
+            isFollowedByMe
+          }
         }
         images(sizes: [33, 35]) {
           size
@@ -265,9 +447,10 @@ fragment LikedPhotosPaginationContainer_query_RlXb8 on Query {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
-const LIKED_PAGE_QUERY: &str = r#"query LikedPhotosPaginationContainerQuery($cursor: String, $pageSize: Int) {
+const LIKED_PAGE_QUERY: &str = r###"query LikedPhotosPaginationContainerQuery($cursor: String, $pageSize: Int) {
   ...LikedPhotosPaginationContainer_query_3e6UuE
 }
 
@@ -280,16 +463,31 @@ fragment LikedPhotosPaginationContainer_query_3e6UuE on Query {
         canonicalPath
         name
         description
+        category
         uploadedAt
+        location
         width
         height
+        isLikedByMe
         notSafeForWork
+        tags
         photographer: uploader {
           id
           legacyId
           username
           displayName
           canonicalPath
+          avatar {
+            images {
+              url
+              id
+            }
+            id
+          }
+          followedByUsers {
+            totalCount
+            isFollowedByMe
+          }
         }
         images(sizes: [33, 35]) {
           size
@@ -307,7 +505,8 @@ fragment LikedPhotosPaginationContainer_query_3e6UuE on Query {
       hasNextPage
     }
   }
-}"#;
+}
+"###;
 
 enum Mode {
     Photo { id: String },
@@ -476,16 +675,77 @@ fn build_photo_item(node: &Value, v1_photo: Option<&Value>, gallery_hint: &str) 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "500px".into());
     fields.insert("id".into(), id.clone());
-    fields.insert("title".into(), title);
-    fields.insert("user".into(), user);
+    fields.insert("title".into(), title.clone());
+    fields.insert("name".into(), title);
+    fields.insert("user".into(), user.clone());
     fields.insert("width".into(), width);
     fields.insert("height".into(), height);
-    fields.insert("date".into(), date);
+    fields.insert("date".into(), date.clone());
+    fields.insert("created_at".into(), date);
+    fields.insert("extension".into(), ext.clone());
+    fields.insert("image_format".into(), ext);
     if !gallery_hint.is_empty() {
         fields.insert("gallery".into(), gallery_hint.to_string());
     }
     fields.insert("filename".into(), format!("500px_{id}"));
-    fields.insert("extension".into(), ext);
+    for (field, value) in [
+        ("description", primary.get("description")),
+        ("category", primary.get("category")),
+        ("camera", primary.pointer("/camera/name")),
+        ("lens", primary.pointer("/lens/name")),
+        ("aperture", primary.get("aperture")),
+        ("shutter_speed", primary.get("shutter_speed")),
+        ("iso", primary.get("iso")),
+        ("focal_length", primary.get("focal_length")),
+        ("rating", primary.get("rating")),
+        ("location", primary.get("location")),
+        ("latitude", primary.get("latitude")),
+        ("longitude", primary.get("longitude")),
+        ("username", v1_photo.and_then(|p| p.pointer("/user/username"))),
+        ("user_id", v1_photo.and_then(|p| p.pointer("/user/id"))),
+        ("legacy_id", node.get("legacyId")),
+    ] {
+        if let Some(value) = value {
+            let rendered = match value {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                Value::Bool(flag) => flag.to_string(),
+                _ => continue,
+            };
+            if !rendered.is_empty() && field != "category" {
+                fields.insert(field.into(), rendered);
+            } else if field == "category" && !rendered.is_empty() {
+                fields.insert("photo_category".into(), rendered);
+            }
+        }
+    }
+    if let Some(tags) = primary.get("tags").and_then(Value::as_array) {
+        let tags = tags
+            .iter()
+            .filter_map(|tag| tag.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !tags.is_empty() {
+            fields.insert("tags".into(), tags);
+        }
+    }
+    if let Some(likes) = primary
+        .get("likes_count")
+        .or_else(|| primary.get("likes"))
+        .and_then(Value::as_u64)
+    {
+        fields.insert("likes".into(), likes.to_string());
+    }
+    if let Some(views) = primary.get("views").and_then(Value::as_u64) {
+        fields.insert("views".into(), views.to_string());
+    }
+    if let Some(comments) = primary
+        .get("comments_count")
+        .or_else(|| primary.get("comments"))
+        .and_then(Value::as_u64)
+    {
+        fields.insert("comments".into(), comments.to_string());
+    }
 
     Some(MediaItem {
         url,
@@ -519,7 +779,20 @@ async fn fetch_v1_photos(ctx: &Ctx<'_>, ids: &[String]) -> Result<BTreeMap<Strin
             continue;
         }
         let joined = chunk.join(",");
-        let url = format!("{API_V1_PHOTOS}?image_size=4096&ids={joined}");
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("expanded_user_info", "true")
+            .append_pair("include_tags", "true")
+            .append_pair("include_geo", "true")
+            .append_pair("include_equipment_info", "true")
+            .append_pair("vendor_photos", "true")
+            .append_pair("include_licensing", "true")
+            .append_pair("include_releases", "true")
+            .append_pair("liked_by", "1")
+            .append_pair("following_sample", "100")
+            .append_pair("image_size", "4096")
+            .append_pair("ids", &joined)
+            .finish();
+        let url = format!("{API_V1_PHOTOS}?{query}");
         let resp = ctx.client.get_json(&url, &hdr_refs).await?;
         out.extend(parse_v1_photos_map(&resp));
     }
@@ -536,8 +809,8 @@ async fn post_graphql(
     let hdr_refs: Vec<(&str, &str)> = hdr_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let body = json!({
         "operationName": operation,
+        "variables": serde_json::to_string(&variables)?,
         "query": query,
-        "variables": variables,
     });
     let resp = ctx.client.post_json(API_GRAPHQL, &body, &hdr_refs).await?;
     Ok(resp.get("data").cloned().unwrap_or(Value::Null))

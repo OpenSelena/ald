@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{
+    extension_from_url, timestamp_to_iso, Ctx, Extraction, Extractor, MediaItem,
+};
 
 const HOSTS: &[&str] = &[
     "mangapark.com",
@@ -33,11 +35,178 @@ const HOSTS: &[&str] = &[
     "mpark.to",
 ];
 
-const QUERY_COMIC_NODE: &str = "query Get_comicNode($getComicNodeId: ID!) { get_comicNode(id: $getComicNodeId) { data { id name artists authors genres } } }";
-const QUERY_CHAPTER_NODE: &str = "query Get_chapterNode($getChapterNodeId: ID!) { get_chapterNode(id: $getChapterNodeId) { data { id dname lang sourceId srcTitle dateCreate comicNode { id } imageFile { urlList } } } }";
-const QUERY_CHAPTER_LIST: &str = "query Get_comicChapterList($comicId: ID!) { get_comicChapterList(comicId: $comicId) { data { id dname title lang urlPath srcTitle sourceId dateCreate } } }";
-const QUERY_COMIC_SOURCES: &str = "query get_content_comic_sources($comicId: Int!, $dbStatuss: [String] = [], $userId: Int, $haveChapter: Boolean, $sortFor: String) { get_content_comic_sources(comicId: $comicId, dbStatuss: $dbStatuss, userId: $userId, haveChapter: $haveChapter, sortFor: $sortFor) { id data { id srcTitle lang } } }";
-const QUERY_SOURCE_CHAPTERS: &str = "query get_content_source_chapterList($sourceId: Int!) { get_content_source_chapterList(sourceId: $sourceId) { id data { id dname title lang urlPath srcTitle sourceId dateCreate } } }";
+const QUERY_COMIC_NODE: &str = r###"
+query Get_comicNode($getComicNodeId: ID!) {
+    get_comicNode(id: $getComicNodeId) {
+        data {
+            id
+            name
+            artists
+            authors
+            genres
+        }
+    }
+}
+"###;
+const QUERY_CHAPTER_NODE: &str = r###"
+query Get_chapterNode($getChapterNodeId: ID!) {
+    get_chapterNode(id: $getChapterNodeId) {
+        data {
+            id
+            dname
+            lang
+            sourceId
+            srcTitle
+            dateCreate
+            comicNode{
+                id
+            }
+            imageFile {
+                urlList
+            }
+        }
+    }
+}
+"###;
+const QUERY_CHAPTER_LIST: &str = r###"
+query Get_comicChapterList($comicId: ID!) {
+    get_comicChapterList(comicId: $comicId) {
+        data {
+            id
+            dname
+            title
+            lang
+            urlPath
+            srcTitle
+            sourceId
+            dateCreate
+        }
+    }
+}
+"###;
+const QUERY_COMIC_SOURCES: &str = r###"
+  query get_content_comic_sources($comicId: Int!, $dbStatuss: [String] = [], $userId: Int, $haveChapter: Boolean, $sortFor: String) {
+    get_content_comic_sources(
+      comicId: $comicId
+      dbStatuss: $dbStatuss
+      userId: $userId
+      haveChapter: $haveChapter
+      sortFor: $sortFor
+    ) {
+
+id
+data{
+
+  id
+
+  dbStatus
+  isNormal
+  isHidden
+  isDeleted
+
+  lang name altNames authors artists
+
+  release
+  genres summary{code} extraInfo{code}
+
+  urlCover600
+  urlCover300
+  urlCoverOri
+
+  srcTitle srcColor
+
+  chapterCount
+  chapterNode_last {
+    id
+    data {
+      dateCreate datePublic dateModify
+      volume serial
+      dname title
+      urlPath
+      userNode {
+        id data {uniq name}
+      }
+    }
+  }
+}
+
+    }
+  }
+"###;
+const QUERY_SOURCE_CHAPTERS: &str = r###"
+  query get_content_source_chapterList($sourceId: Int!) {
+    get_content_source_chapterList(
+      sourceId: $sourceId
+    ) {
+
+  id
+  data {
+
+
+  id
+  sourceId
+
+  dbStatus
+  isNormal
+  isHidden
+  isDeleted
+  isFinal
+
+  dateCreate
+  datePublic
+  dateModify
+  lang
+  volume
+  serial
+  dname
+  title
+  urlPath
+
+  srcTitle srcColor
+
+  count_images
+
+  stat_count_post_child
+  stat_count_post_reply
+  stat_count_views_login
+  stat_count_views_guest
+
+  userId
+  userNode {
+
+  id
+  data {
+
+id
+name
+uniq
+avatarUrl
+urlPath
+
+verified
+deleted
+banned
+
+dateCreate
+dateOnline
+
+stat_count_chapters_normal
+stat_count_chapters_others
+
+is_adm is_mod is_vip is_upr
+
+  }
+
+  }
+
+  disqusId
+
+
+  }
+
+    }
+  }
+"###;
 
 enum Mode {
     Chapter { root: String, chapter_id: String },
@@ -151,14 +320,15 @@ async fn graphql(ctx: &Ctx<'_>, root: &str, op: &str, query: &str, variables: Va
 }
 
 fn join_strings(val: Option<&Value>) -> String {
-    val.and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .unwrap_or_default()
+    match val {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
+        _ => String::new(),
+    }
 }
 
 fn str_or_num(val: Option<&Value>) -> String {
@@ -327,6 +497,9 @@ impl Extractor for MangaparkExtractor {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
+                let language = crate::template::code_to_language(lang);
+                let language = if language.is_empty() { lang } else { language };
+                let date = timestamp_to_iso(chapter.get("dateCreate").unwrap_or(&Value::Null));
                 let count = urls.len();
 
                 let mut items = Vec::with_capacity(count);
@@ -347,6 +520,8 @@ impl Extractor for MangaparkExtractor {
                     fields.insert("id".into(), format!("{ch_id_str}_{num}"));
                     fields.insert("title".into(), title.clone());
                     fields.insert("lang".into(), lang.to_string());
+                    fields.insert("language".into(), language.to_string());
+                    fields.insert("date".into(), date.clone());
                     fields.insert("source".into(), source.to_string());
                     fields.insert("source_id".into(), source_id.clone());
                     fields.insert("num".into(), num.to_string());

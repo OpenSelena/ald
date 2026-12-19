@@ -9,8 +9,410 @@ use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem
 const ROOT: &str = "https://www.behance.net";
 const DEFAULT_BCP: &str = "4c34489d-914c-46cd-b44c-dfd0e661136d";
 
-const QUERY_PROFILE_PROJECTS: &str = "query GetProfileProjects($username: String, $after: String) { user(username: $username) { profileProjects(first: 12, after: $after) { pageInfo { endCursor hasNextPage } nodes { url } } } }";
-const QUERY_MOODBOARD: &str = "query GetMoodboardItemsAndRecommendations($id: Int!, $firstItem: Int!, $afterItem: String, $shouldGetRecommendations: Boolean!, $shouldGetItems: Boolean!, $shouldGetMoodboardFields: Boolean!) { moodboard(id: $id) { items(first: $firstItem, after: $afterItem) @include(if: $shouldGetItems) { pageInfo { endCursor hasNextPage } nodes { entity { ... on Project { url } ... on ImageModule { project { url } } ... on MediaCollectionComponent { project { url } } } } } } }";
+const QUERY_PROFILE_PROJECTS: &str = r###"query GetProfileProjects($username: String, $after: String) {
+  user(username: $username) {
+    profileProjects(first: 12, after: $after) {
+      pageInfo {
+        endCursor
+        hasNextPage
+      }
+      nodes {
+        __typename
+        adminFlags {
+          mature_lock
+          privacy_lock
+          dmca_lock
+          flagged_lock
+          privacy_violation_lock
+          trademark_lock
+          spam_lock
+          eu_ip_lock
+        }
+        colors {
+          r
+          g
+          b
+        }
+        covers {
+          size_202 {
+            url
+          }
+          size_404 {
+            url
+          }
+          size_808 {
+            url
+          }
+        }
+        features {
+          url
+          name
+          featuredOn
+          ribbon {
+            image
+            image2x
+            image3x
+          }
+        }
+        fields {
+          id
+          label
+          slug
+          url
+        }
+        hasMatureContent
+        id
+        isFeatured
+        isHiddenFromWorkTab
+        isMatureReviewSubmitted
+        isOwner
+        isFounder
+        isPinnedToSubscriptionOverview
+        isPrivate
+        linkedAssets {
+          ...sourceLinkFields
+        }
+        linkedAssetsCount
+        sourceFiles {
+          ...sourceFileFields
+        }
+        matureAccess
+        modifiedOn
+        name
+        owners {
+          ...OwnerFields
+          images {
+            size_50 {
+              url
+            }
+          }
+        }
+        premium
+        publishedOn
+        stats {
+          appreciations {
+            all
+          }
+          views {
+            all
+          }
+          comments {
+            all
+          }
+        }
+        slug
+        tools {
+          id
+          title
+          category
+          categoryLabel
+          categoryId
+          approved
+          url
+          backgroundColor
+        }
+        url
+      }
+    }
+  }
+}
+
+fragment sourceFileFields on SourceFile {
+  __typename
+  sourceFileId
+  projectId
+  userId
+  title
+  assetId
+  renditionUrl
+  mimeType
+  size
+  category
+  licenseType
+  unitAmount
+  currency
+  tier
+  hidden
+  extension
+  hasUserPurchased
+}
+
+fragment sourceLinkFields on LinkedAsset {
+  __typename
+  name
+  premium
+  url
+  category
+  licenseType
+}
+
+fragment OwnerFields on User {
+  displayName
+  hasPremiumAccess
+  id
+  isFollowing
+  isProfileOwner
+  location
+  locationUrl
+  url
+  username
+  availabilityInfo {
+    availabilityTimeline
+    isAvailableFullTime
+    isAvailableFreelance
+  }
+}
+"###;
+const QUERY_MOODBOARD: &str = r###"query GetMoodboardItemsAndRecommendations(
+  $id: Int!
+  $firstItem: Int!
+  $afterItem: String
+  $shouldGetRecommendations: Boolean!
+  $shouldGetItems: Boolean!
+  $shouldGetMoodboardFields: Boolean!
+) {
+  viewer @include(if: $shouldGetMoodboardFields) {
+    isOptedOutOfRecommendations
+    isAdmin
+  }
+  moodboard(id: $id) {
+    ...moodboardFields @include(if: $shouldGetMoodboardFields)
+
+    items(first: $firstItem, after: $afterItem) @include(if: $shouldGetItems) {
+      pageInfo {
+        endCursor
+        hasNextPage
+      }
+      nodes {
+        ...nodesFields
+      }
+    }
+
+    recommendedItems(first: 80) @include(if: $shouldGetRecommendations) {
+      nodes {
+        ...nodesFields
+        fetchSource
+      }
+    }
+  }
+}
+
+fragment moodboardFields on Moodboard {
+  id
+  label
+  privacy
+  followerCount
+  isFollowing
+  projectCount
+  url
+  isOwner
+  owners {
+    ...OwnerFields
+    images {
+      size_50 {
+        url
+      }
+      size_100 {
+        url
+      }
+      size_115 {
+        url
+      }
+      size_230 {
+        url
+      }
+      size_138 {
+        url
+      }
+      size_276 {
+        url
+      }
+    }
+  }
+}
+
+fragment projectFields on Project {
+  __typename
+  id
+  isOwner
+  publishedOn
+  matureAccess
+  hasMatureContent
+  modifiedOn
+  name
+  url
+  isPrivate
+  slug
+  license {
+    license
+    description
+    id
+    label
+    url
+    text
+    images
+  }
+  fields {
+    label
+  }
+  colors {
+    r
+    g
+    b
+  }
+  owners {
+    ...OwnerFields
+    images {
+      size_50 {
+        url
+      }
+      size_100 {
+        url
+      }
+      size_115 {
+        url
+      }
+      size_230 {
+        url
+      }
+      size_138 {
+        url
+      }
+      size_276 {
+        url
+      }
+    }
+  }
+  covers {
+    size_original {
+      url
+    }
+    size_max_808 {
+      url
+    }
+    size_808 {
+      url
+    }
+    size_404 {
+      url
+    }
+    size_202 {
+      url
+    }
+    size_230 {
+      url
+    }
+    size_115 {
+      url
+    }
+  }
+  stats {
+    views {
+      all
+    }
+    appreciations {
+      all
+    }
+    comments {
+      all
+    }
+  }
+}
+
+fragment exifDataValueFields on exifDataValue {
+  id
+  label
+  value
+  searchValue
+}
+
+fragment nodesFields on MoodboardItem {
+  id
+  entityType
+  width
+  height
+  flexWidth
+  flexHeight
+  images {
+    size
+    url
+  }
+
+  entity {
+    ... on Project {
+      ...projectFields
+    }
+
+    ... on ImageModule {
+      project {
+        ...projectFields
+      }
+
+      colors {
+        r
+        g
+        b
+      }
+
+      exifData {
+        lens {
+          ...exifDataValueFields
+        }
+        software {
+          ...exifDataValueFields
+        }
+        makeAndModel {
+          ...exifDataValueFields
+        }
+        focalLength {
+          ...exifDataValueFields
+        }
+        iso {
+          ...exifDataValueFields
+        }
+        location {
+          ...exifDataValueFields
+        }
+        flash {
+          ...exifDataValueFields
+        }
+        exposureMode {
+          ...exifDataValueFields
+        }
+        shutterSpeed {
+          ...exifDataValueFields
+        }
+        aperture {
+          ...exifDataValueFields
+        }
+      }
+    }
+
+    ... on MediaCollectionComponent {
+      project {
+        ...projectFields
+      }
+    }
+  }
+}
+
+fragment OwnerFields on User {
+  displayName
+  hasPremiumAccess
+  id
+  isFollowing
+  isProfileOwner
+  location
+  locationUrl
+  url
+  username
+  availabilityInfo {
+    availabilityTimeline
+    isAvailableFullTime
+    isAvailableFreelance
+  }
+}
+"###;
 
 enum Mode {
     Gallery { id: String },
@@ -83,55 +485,173 @@ fn pick_best_image(module: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn extract_gallery_items(gallery_id: &str, store_json: &Value) -> Result<Vec<MediaItem>> {
-    let project = store_json
-        .pointer("/project/project")
-        .ok_or_else(|| anyhow!("behance {gallery_id}: missing project payload"))?;
+fn default_modules() -> std::collections::BTreeSet<String> {
+    ["image", "video", "mediacollection", "embed"]
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+fn configured_modules(ctx: &Ctx<'_>) -> std::collections::BTreeSet<String> {
+    match ctx.config.extractor_value("behance", "modules") {
+        Some(Value::String(text)) => text
+            .split(',')
+            .map(|item| item.trim().to_ascii_lowercase())
+            .filter(|item| !item.is_empty())
+            .collect(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|item| item.trim().to_ascii_lowercase())
+            .filter(|item| !item.is_empty())
+            .collect(),
+        _ => default_modules(),
+    }
+}
+
+fn joined_strings(value: Option<&Value>, key: Option<&str>) -> String {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| match key {
+                    Some(key) => item
+                        .get(key)
+                        .or_else(|| item.get("name"))
+                        .and_then(Value::as_str),
+                    None => item.as_str(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
+fn project_metadata(
+    gallery_id: &str,
+    project: &Value,
+) -> BTreeMap<String, String> {
     let name = project
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let owner = project
-        .get("owners")
-        .and_then(Value::as_array)
-        .and_then(|a| a.first())
-        .and_then(|o| o.get("display_name").or_else(|| o.get("displayName")))
+    let owners = joined_strings(project.get("owners"), Some("display_name"));
+    let owners = if owners.is_empty() {
+        joined_strings(project.get("owners"), Some("displayName"))
+    } else {
+        owners
+    };
+    let date = project
+        .get("publishedOn")
+        .or_else(|| project.get("conceived_on"))
+        .map(crate::extractor::timestamp_to_iso)
+        .unwrap_or_default();
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "behance".into());
+    fields.insert("id".into(), gallery_id.to_string());
+    fields.insert("gallery_id".into(), gallery_id.to_string());
+    fields.insert("name".into(), name.clone());
+    fields.insert("title".into(), name);
+    fields.insert("owners".into(), owners.clone());
+    fields.insert("user".into(), owners);
+    fields.insert(
+        "fields".into(),
+        joined_strings(project.get("fields"), Some("label")),
+    );
+    fields.insert(
+        "tags".into(),
+        joined_strings(project.get("tags"), Some("title")),
+    );
+    for (field, source) in [
+        ("description", "description"),
+        ("url", "url"),
+        ("slug", "slug"),
+        ("mature_access", "matureAccess"),
+        ("has_mature_content", "hasMatureContent"),
+        ("published_on", "publishedOn"),
+        ("modified_on", "modifiedOn"),
+    ] {
+        if let Some(value) = project.get(source) {
+            let rendered = match value {
+                Value::String(text) => text.clone(),
+                Value::Number(number) => number.to_string(),
+                Value::Bool(flag) => flag.to_string(),
+                _ => continue,
+            };
+            if !rendered.is_empty() {
+                fields.insert(field.into(), rendered);
+            }
+        }
+    }
+    if !date.is_empty() {
+        fields.insert("date".into(), date);
+    }
+    if let Some(user) = project
+        .pointer("/creator/url")
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+        .and_then(|url| url.rsplit('/').next())
+    {
+        fields.insert("creator".into(), user.to_string());
+    }
+    fields
+}
+
+fn extract_gallery_items(
+    gallery_id: &str,
+    store_json: &Value,
+    allowed_modules: &std::collections::BTreeSet<String>,
+) -> Result<Vec<MediaItem>> {
+    let project = store_json
+        .pointer("/project/project")
+        .ok_or_else(|| anyhow!("behance {gallery_id}: missing project payload"))?;
     let modules = project
         .get("modules")
         .and_then(Value::as_array)
         .ok_or_else(|| anyhow!("behance {gallery_id}: missing modules (may be mature-gated)"))?;
 
-    let mut urls: Vec<(String, &'static str)> = Vec::new();
+    let metadata = project_metadata(gallery_id, project);
+    let mut urls: Vec<(String, &'static str, String)> = Vec::new();
     for m in modules {
         let tname = m
             .get("__typename")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_ascii_lowercase();
-        if tname.starts_with("image") {
+        let mtype = tname.strip_suffix("module").unwrap_or(&tname).to_string();
+        let base_type = match mtype.as_str() {
+            "image" | "video" | "mediacollection" | "embed" | "text" => mtype.clone(),
+            other if other.starts_with("image") => "image".to_string(),
+            other if other.starts_with("video") => "video".to_string(),
+            other if other.starts_with("mediacollection") => "mediacollection".to_string(),
+            other if other.starts_with("embed") => "embed".to_string(),
+            other if other.starts_with("text") => "text".to_string(),
+            _ => mtype,
+        };
+        if !allowed_modules.contains(&base_type) {
+            continue;
+        }
+        if base_type == "image" {
             if let Some(u) = pick_best_image(m) {
-                urls.push((u, "jpg"));
+                urls.push((u, "jpg", base_type));
             }
-        } else if tname.starts_with("video") {
+        } else if base_type == "video" {
             if let Some(renditions) = m.pointer("/videoData/renditions").and_then(Value::as_array) {
                 if let Some(mp4) = renditions.iter().rev().find_map(|r| {
                     let u = r.get("url").and_then(Value::as_str)?;
                     (extension_from_url(u).as_deref() != Some("m3u8")).then(|| u.to_string())
                 }) {
-                    urls.push((mp4, "mp4"));
+                    urls.push((mp4, "mp4", base_type));
                 } else if let Some(hls) = renditions
                     .last()
                     .and_then(|r| r.get("url"))
                     .and_then(Value::as_str)
                 {
-                    urls.push((format!("ytdl:{hls}"), "mp4"));
+                    urls.push((format!("ytdl:{hls}"), "mp4", base_type));
                 }
             }
-        } else if tname.starts_with("mediacollection") {
+        } else if base_type == "mediacollection" {
             if let Some(comps) = m.get("components").and_then(Value::as_array) {
                 for comp in comps {
                     if let Some(sizes) = comp.get("imageSizes").and_then(Value::as_object) {
@@ -144,12 +664,12 @@ fn extract_gallery_items(gallery_id: &str, store_json: &Value) -> Result<Vec<Med
                             if parts.len() > 4 {
                                 parts[4] = "source";
                             }
-                            urls.push((parts.join("/"), "jpg"));
+                            urls.push((parts.join("/"), "jpg", base_type));
                         }
                     }
                 }
             }
-        } else if tname.starts_with("embed") {
+        } else if base_type == "embed" {
             let embed = m
                 .get("originalEmbed")
                 .or_else(|| m.get("fluidEmbed"))
@@ -157,30 +677,30 @@ fn extract_gallery_items(gallery_id: &str, store_json: &Value) -> Result<Vec<Med
                 .unwrap_or("");
             let src = between(embed, "src=\"", "\"").replace("&amp;", "&");
             if !src.is_empty() {
-                urls.push((format!("ytdl:{src}"), "mp4"));
+                urls.push((format!("ytdl:{src}"), "mp4", base_type));
+            }
+        } else if base_type == "text" {
+            if let Some(text) = m.get("text").and_then(Value::as_str) {
+                urls.push((format!("text:{text}"), "txt", base_type));
             }
         }
     }
 
     let count = urls.len();
     let mut items = Vec::with_capacity(count);
-    for (idx, (media_url, def_ext)) in urls.into_iter().enumerate() {
+    for (idx, (media_url, def_ext, module_type)) in urls.into_iter().enumerate() {
         let num = idx + 1;
-        let ext = if media_url.starts_with("ytdl:") {
+        let ext = if media_url.starts_with("ytdl:") || media_url.starts_with("text:") {
             def_ext.to_string()
         } else {
             extension_from_url(&media_url).unwrap_or_else(|| def_ext.to_string())
         };
-        let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "behance".into());
-        fields.insert("id".into(), gallery_id.to_string());
-        fields.insert("name".into(), name.clone());
-        fields.insert("owners".into(), owner.clone());
-        fields.insert("user".into(), owner.clone());
+        let mut fields = metadata.clone();
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("behance_{gallery_id}_{num:02}"));
         fields.insert("extension".into(), ext);
+        fields.insert("module".into(), module_type);
         items.push(MediaItem {
             url: media_url,
             fields,
@@ -239,8 +759,36 @@ impl Extractor for BehanceExtractor {
                 let raw_json = between(&html, "id=\"beconfig-store_state\">", "</script>");
                 let store: Value = serde_json::from_str(raw_json)
                     .map_err(|e| anyhow!("behance {id}: invalid store_state JSON: {e}"))?;
+                let project = store
+                    .pointer("/project/project")
+                    .ok_or_else(|| anyhow!("behance {id}: missing project payload"))?;
+                let modules = project
+                    .get("modules")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                if modules == 0 {
+                    match project
+                        .get("matureAccess")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                    {
+                        "logged-out" => {
+                            return Err(anyhow!(
+                                "Mature content galleries require logged-in cookies"
+                            ))
+                        }
+                        "restricted-safe" => {
+                            return Err(anyhow!(
+                                "Mature content blocked in account settings"
+                            ))
+                        }
+                        "allowed" | "" => {}
+                        _ => return Err(anyhow!("mature content access denied")),
+                    }
+                }
                 Ok(Extraction {
-                    items: extract_gallery_items(&id, &store)?,
+                    items: extract_gallery_items(&id, &store, &configured_modules(ctx))?,
                     queue: Vec::new(),
                 })
             }
@@ -341,7 +889,7 @@ impl Extractor for BehanceExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 }
 
@@ -384,7 +932,7 @@ mod tests {
                 }
             }
         });
-        let items = extract_gallery_items("123", &store).unwrap();
+        let items = extract_gallery_items("123", &store, &default_modules()).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://mir.behance.net/project_modules/source/1.png");
     }
