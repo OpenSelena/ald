@@ -148,13 +148,19 @@ async fn extract_mangatown_impl(
                 .trim()
                 .to_string();
 
+            let (ch_major, ch_minor) = match chapter.split_once('.') {
+                Some((a, b)) => (a.to_string(), format!(".{b}")),
+                None => (chapter.clone(), String::new()),
+            };
             let build_item = |num: usize, media_url: String| {
                 let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "mangatown".into());
                 fields.insert("id".into(), chapter_id.clone());
                 fields.insert("manga".into(), manga.clone());
-                fields.insert("chapter".into(), chapter.clone());
+                fields.insert("chapter".into(), ch_major.clone());
+                fields.insert("chapter_minor".into(), ch_minor.clone());
+                fields.insert("page".into(), num.to_string());
                 fields.insert("num".into(), num.to_string());
                 if total > 0 {
                     fields.insert("count".into(), total.to_string());
@@ -220,6 +226,18 @@ async fn extract_mangatown_impl(
             })
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
+    }
+
 }
 
 #[cfg(test)]

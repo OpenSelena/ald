@@ -241,6 +241,14 @@ fn build_album_items(meta: &AlbumMeta, paths: Vec<String>, page_url: &str) -> Ve
         fields.insert("channel_id".into(), meta.channel_id.clone());
         fields.insert("channel_name".into(), meta.channel_name.clone());
         fields.insert("channel_cover".into(), meta.channel_cover.clone());
+        fields.insert(
+            "channel".into(),
+            serde_json::json!({"id": meta.channel_id.clone(), "name": meta.channel_name.clone()}).to_string(),
+        );
+        fields.insert(
+            "album".into(),
+            serde_json::json!({"id": meta.album_id.clone(), "name": meta.album_name.clone()}).to_string(),
+        );
         fields.insert("album_id".into(), meta.album_id.clone());
         fields.insert("album_name".into(), meta.album_name.clone());
         fields.insert("album_date".into(), meta.album_date.clone());
@@ -283,7 +291,11 @@ impl Extractor for MangoxoExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{channel_name}/{album_name}"
+        "{category}/{channel[name]}/{album[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{album[id]}_{num:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

@@ -518,6 +518,7 @@ impl Extractor for MangaparkExtractor {
                     fields.insert("chapter_minor".into(), minor.clone());
                     fields.insert("chapter_id".into(), ch_id_str.clone());
                     fields.insert("id".into(), format!("{ch_id_str}_{num}"));
+                    fields.insert("page".into(), num.to_string());
                     fields.insert("title".into(), title.clone());
                     fields.insert("lang".into(), lang.to_string());
                     fields.insert("language".into(), language.to_string());
@@ -546,15 +547,15 @@ impl Extractor for MangaparkExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "c{chapter:>03}{chapter_minor}_{num:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{chapter_id}_{num}"
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 }
 

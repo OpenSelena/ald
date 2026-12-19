@@ -66,6 +66,13 @@ fn parse_mode(url: &Url) -> Option<Mode> {
 
 fn parse_chapter_html(root: &str, slug: &str, ch_str: &str, html: &str) -> Vec<MediaItem> {
     let manga = unescape_html(between(html, "<title>Read ", " Chapter ").trim());
+    let raw_title = unescape_html(between(html, "selected=\"selected\">", "<"));
+    let title = raw_title
+        .split_once(": ")
+        .map(|(_, t)| t.to_string())
+        .unwrap_or_default();
+    let digit_len = ch_str.chars().take_while(|c| c.is_ascii_digit()).count();
+    let (chapter_no, chapter_minor) = ch_str.split_at(digit_len);
     let urls: Vec<String> = img_cdn_re()
         .captures_iter(html)
         .map(|c| c[1].to_string())
@@ -79,7 +86,10 @@ fn parse_chapter_html(root: &str, slug: &str, ch_str: &str, html: &str) -> Vec<M
         fields.insert("category".into(), "mangafreak".into());
         fields.insert("id".into(), format!("{slug}_{ch_str}"));
         fields.insert("manga".into(), manga.clone());
-        fields.insert("chapter".into(), ch_str.to_string());
+        fields.insert("title".into(), title.clone());
+        fields.insert("chapter".into(), chapter_no.to_string());
+        fields.insert("chapter_minor".into(), chapter_minor.to_string());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert(
@@ -147,6 +157,18 @@ impl Extractor for MangafreakExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
+    }
+
 }
 
 #[cfg(test)]

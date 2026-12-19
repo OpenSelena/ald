@@ -196,16 +196,17 @@ impl Extractor for ManganeloExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{num:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{chapter_slug}_{num}"
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
+
 }
 
 fn parse_bookmark_urls(html: &str, root: &str) -> Vec<String> {

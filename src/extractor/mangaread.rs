@@ -20,7 +20,7 @@ pub struct MangareadExtractor;
 
 fn chap_heading_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?:(.+?)\s*-\s*)?[Cc]hapter\s*(\d+(?:\.\d+)?)").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?:(.+?)\s*-\s*)?[Cc]hapter\s*(\d+)(\.\d+)?(?:\s*-\s*(.+))?").unwrap())
 }
 
 fn wp_chap_href_re() -> &'static Regex {
@@ -62,16 +62,19 @@ fn parse_chapter_html(slug: &str, ch: &str, html: &str) -> Result<Vec<MediaItem>
     if heading.is_empty() && html.contains("error404") {
         return Err(anyhow!("mangaread {slug}/{ch}: chapter not found"));
     }
-    let (manga, chap_num) = if let Some(caps) = chap_heading_re().captures(&heading) {
-        (
-            caps.get(1)
-                .map(|m| m.as_str().trim().to_string())
-                .unwrap_or_else(|| slug.to_string()),
-            caps[2].to_string(),
-        )
-    } else {
-        (slug.to_string(), ch.to_string())
-    };
+    let (manga, chap_num, chap_minor, chap_title) =
+        if let Some(caps) = chap_heading_re().captures(&heading) {
+            (
+                caps.get(1)
+                    .map(|m| m.as_str().trim().to_string())
+                    .unwrap_or_else(|| slug.to_string()),
+                caps[2].to_string(),
+                caps.get(3).map(|m| m.as_str().to_string()).unwrap_or_default(),
+                caps.get(4).map(|m| m.as_str().to_string()).unwrap_or_default(),
+            )
+        } else {
+            (slug.to_string(), ch.to_string(), String::new(), String::new())
+        };
 
     let scope = {
         let rc = between(html, "<div class=\"reading-content\">", "<div class=\"entry-header");
@@ -100,7 +103,10 @@ fn parse_chapter_html(slug: &str, ch: &str, html: &str) -> Result<Vec<MediaItem>
         fields.insert("category".into(), "mangaread".into());
         fields.insert("id".into(), format!("{slug}_{ch}"));
         fields.insert("manga".into(), manga.clone());
+        fields.insert("title".into(), chap_title.clone());
         fields.insert("chapter".into(), chap_num.clone());
+        fields.insert("chapter_minor".into(), chap_minor.clone());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("mangaread_{slug}_{ch}_{num:03}"));
@@ -168,6 +174,18 @@ impl Extractor for MangareadExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
+    }
+
 }
 
 #[cfg(test)]

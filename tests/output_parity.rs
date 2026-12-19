@@ -136,6 +136,17 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("aryion", "{category}/{user!l}/{path:I}", "{id} {title}.{extension}", "{id}"),
         ("iwara", "{category}/{user[name]}", "{date} {id} {title[:200]} {filename}.{extension}", "{type} {user[name]} {id} {file_id}"),
         ("weasyl", "{category}/{owner_login}", "{submitid} {title}.{extension}", "{submitid}"),
+        // Continuation batch C3 (manga ChapterExtractor family + Mangoxo album)
+        ("manganelo", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangafreak", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangahere", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangapark", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangaread", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangataro", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangatown", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("comick", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_hid}_{page}"),
+        ("dynastyscans", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangoxo", "{category}/{channel[name]}/{album[name]}", "{album[id]}_{num:>03}.{extension}", "{album_id}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -211,6 +222,18 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("iwara", vec![("category", "iwara"), ("user", r#"{"name":"Alice","username":"alice"}"#), ("date", "2026-01-01"), ("id", "img1"), ("title", "Hat"), ("filename", "file1"), ("extension", "jpg"), ("type", "image"), ("file_id", "f1")], "iwara/Alice", "2026-01-01 img1 Hat file1.jpg", "image Alice img1 f1"),
         ("weasyl", vec![("category", "weasyl"), ("owner_login", "alice"), ("submitid", "5555"), ("title", "Forest Dragon"), ("extension", "png")], "weasyl/alice", "5555 Forest Dragon.png", "5555"),
         ("weasyl", vec![("category", "weasyl"), ("owner_login", "alice"), ("journalid", "777"), ("title", "Notes"), ("extension", "jpg"), ("_filename_format", "{journalid} {title}.{extension}"), ("_archive_format", "{journalid}")], "weasyl/alice", "777 Notes.jpg", "777"),
+        ("manganelo", vec![("category", "manganelo"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "manganelo/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("mangafreak", vec![("category", "mangafreak"), ("manga", "Manga"), ("chapter", "1"), ("chapter_minor", "a"), ("page", "3"), ("extension", "jpg")], "mangafreak/Manga/c001a", "Manga_c001a_003.jpg", "Manga_1a_3"),
+        ("mangahere", vec![("category", "mangahere"), ("manga", "Manga"), ("volume", "2"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangahere/Manga/v02 c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("mangapark", vec![("category", "mangapark"), ("manga", "Manga"), ("volume", "0"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangapark/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("mangaread", vec![("category", "mangaread"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangaread/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("mangataro", vec![("category", "mangataro"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangataro/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("mangatown", vec![("category", "mangatown"), ("manga", "Manga"), ("chapter", "5"), ("chapter_minor", ""), ("page", "1"), ("extension", "jpg")], "mangatown/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("comick", vec![("category", "comick"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("chapter_hid", "hid1"), ("extension", "jpg")], "comick/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "hid1_3"),
+        ("comick", vec![("category", "comick"), ("manga", "Manga"), ("volume", "1"), ("lang", "en"), ("id", "cov1"), ("extension", "jpg"), ("_directory_format", "{category}/{manga}/Covers"), ("_filename_format", "{volume:>02}_{lang}.{extension}"), ("_archive_format", "c_{id}")], "comick/Manga/Covers", "01_en.jpg", "c_cov1"),
+        ("dynastyscans", vec![("category", "dynastyscans"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "dynastyscans/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("dynastyscans", vec![("category", "dynastyscans"), ("image_id", "55"), ("extension", "jpg"), ("_directory_format", "{category}/Images"), ("_filename_format", "{image_id}.{extension}"), ("_archive_format", "i_{image_id}")], "dynastyscans/Images", "55.jpg", "i_55"),
+        ("mangoxo", vec![("category", "mangoxo"), ("channel", r#"{"name":"Chan"}"#), ("album", r#"{"id":"alb1","name":"Album"}"#), ("album_id", "alb1"), ("num", "3"), ("extension", "jpg")], "mangoxo/Chan/Album", "alb1_003.jpg", "alb1_3"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

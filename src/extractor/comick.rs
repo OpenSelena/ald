@@ -260,11 +260,11 @@ impl Extractor for ComickExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{num:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
@@ -317,6 +317,9 @@ fn parse_cover_items(data: &Value, slug: &str) -> Vec<MediaItem> {
         fields.insert("id".into(), str_val(cover.get("id")));
         fields.insert("volume".into(), str_val(cover.get("vol")));
         fields.insert("lang".into(), str_val(cover.get("locale")));
+        fields.insert("_directory_format".into(), "{category}/{manga}/Covers".into());
+        fields.insert("_filename_format".into(), "{volume:>02}_{lang}.{extension}".into());
+        fields.insert("_archive_format".into(), "c_{id}".into());
         fields.insert("size".into(), str_val(cover.get("s")));
         fields.insert("width".into(), str_val(cover.get("w")));
         fields.insert("height".into(), str_val(cover.get("h")));

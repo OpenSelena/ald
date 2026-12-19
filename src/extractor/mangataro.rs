@@ -366,6 +366,7 @@ impl Extractor for MangataroExtractor {
                     let num = idx + 1;
                     let mut fields = base_fields.clone();
                     fields.insert("num".into(), num.to_string());
+                    fields.insert("page".into(), num.to_string());
                     fields.insert("count".into(), count.to_string());
                     fields.insert(
                         "filename".into(),
@@ -387,11 +388,15 @@ impl Extractor for MangataroExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 }
 

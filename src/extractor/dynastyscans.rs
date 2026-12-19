@@ -139,6 +139,16 @@ async fn chapter_items(ctx: &Ctx<'_>, slug: &str) -> Result<Vec<MediaItem>> {
     let page_url = format!("{ROOT}/chapters/{slug}");
     let html = ctx.client.get_text(&page_url, &[]).await?;
     let mut fields = chapter_metadata(&html);
+    let chapter_raw = fields.get("chapter").cloned().unwrap_or_default();
+    let (ch_major, ch_minor) = match chapter_raw.split_once('.') {
+        Some((a, b)) => (a.to_string(), format!(".{b}")),
+        None => (chapter_raw.clone(), String::new()),
+    };
+    fields.insert(
+        "chapter".into(),
+        if ch_major.is_empty() { "0".to_string() } else { ch_major },
+    );
+    fields.insert("chapter_minor".into(), ch_minor);
     fields.insert("category".into(), "dynastyscans".into());
     fields.insert("chapter_slug".into(), slug.to_string());
     fields.insert("id".into(), slug.to_string());
@@ -197,6 +207,10 @@ impl Extractor for DynastyscansExtractor {
                 for image_url in parse_pages(&html) {
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "dynastyscans".into());
+                    fields.insert("image_id".into(), id.clone());
+                    fields.insert("_directory_format".into(), "{category}/Images".into());
+                    fields.insert("_filename_format".into(), "{image_id}.{extension}".into());
+                    fields.insert("_archive_format".into(), "i_{image_id}".into());
                     fields.insert("id".into(), id.clone());
                     let stem = image_url
                         .rsplit('/')
@@ -265,15 +279,15 @@ impl Extractor for DynastyscansExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{chapter}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{num:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{chapter_slug}_{num}"
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 }
 
