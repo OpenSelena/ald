@@ -211,7 +211,10 @@ async fn recursive_defaults_missing_scheme_to_https_and_dedupes_links() {
         .extract(&ctx, resolved.url)
         .await
         .expect("recursive extraction");
-    assert_eq!(extraction.queue, vec![target, "https://example.com/b.png"]);
+    assert_eq!(
+        extraction.queue,
+        vec!["https://example.com/a.jpg", "https://example.com/b.png"]
+    );
     let requests = observed.requests();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].url(), target);
