@@ -192,7 +192,7 @@ fn parse_single_image(id_hint: &str, html: &str) -> Result<MediaItem> {
     fields.insert("extension".into(), ext);
     let album_raw = between(html, "Added to <a", "</a>");
     if !album_raw.is_empty() {
-        let album_id = between(&album_raw, "/album/", "\"");
+        let album_id = between(album_raw, "/album/", "\"");
         let album_title = unescape_html(
             album_raw
                 .rsplit_once('>')
@@ -240,27 +240,31 @@ fn emit_item_batch(
     false
 }
 
+struct ListingMeta<'a> {
+    album_title: &'a str,
+    album_json: Option<&'a str>,
+    user_json: Option<&'a str>,
+    user_hint: &'a str,
+    directory_override: Option<&'a str>,
+}
+
 async fn paginate_chevereto_listing(
     ctx: &Ctx<'_>,
     root: &str,
     initial_html: &str,
     pathname: &str,
-    album_title: &str,
-    album_json: Option<&str>,
-    user_json: Option<&str>,
-    user_hint: &str,
-    directory_override: Option<&str>,
+    meta: &ListingMeta<'_>,
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     if emit_item_batch(
         parse_data_objects(
             initial_html,
-            album_title,
-            album_json,
-            user_json,
-            user_hint,
-            directory_override,
+            meta.album_title,
+            meta.album_json,
+            meta.user_json,
+            meta.user_hint,
+            meta.directory_override,
         ),
         tx,
         &mut items,
@@ -299,11 +303,11 @@ async fn paginate_chevereto_listing(
         if emit_item_batch(
             parse_data_objects(
                 html_chunk,
-                album_title,
-                album_json,
-                user_json,
-                user_hint,
-                directory_override,
+                meta.album_title,
+                meta.album_json,
+                meta.user_json,
+                meta.user_hint,
+                meta.directory_override,
             ),
             tx,
             &mut items,
@@ -335,7 +339,7 @@ async fn extract_impl(
             let item = parse_single_image(&id, &html)?;
             emit_item_batch(vec![item], tx, &mut items);
         }
-        Mode::Album { id, pathname } => {
+        Mode::Album { id, pathname: _ } => {
             let html = ctx
                 .client
                 .get_text(&format!("{IBB_ROOT}/album/{id}"), &[])
@@ -365,19 +369,15 @@ async fn extract_impl(
             }
             let album_json = Value::Object(album_obj).to_string();
             let user_json = parse_user_json(&html);
-            items = paginate_chevereto_listing(
-                ctx,
-                IBB_ROOT,
-                &html,
-                &actual_path,
-                &title,
-                Some(&album_json),
-                user_json.as_deref(),
-                "",
-                None,
-                tx,
-            )
-            .await?;
+            let meta = ListingMeta {
+                album_title: &title,
+                album_json: Some(&album_json),
+                user_json: user_json.as_deref(),
+                user_hint: "",
+                directory_override: None,
+            };
+            items = paginate_chevereto_listing(ctx, IBB_ROOT, &html, &actual_path, &meta, tx)
+                .await?;
         }
         Mode::User { user } => {
             let root = format!("https://{user}.imgbb.com");
@@ -385,19 +385,14 @@ async fn extract_impl(
             let user_json = parse_user_json(&html).unwrap_or_else(|| {
                 serde_json::json!({"name": user, "username": user}).to_string()
             });
-            items = paginate_chevereto_listing(
-                ctx,
-                &root,
-                &html,
-                "/",
-                "",
-                None,
-                Some(&user_json),
-                &user,
-                Some("{category}/{user[name]} ({user[id]})"),
-                tx,
-            )
-            .await?;
+            let meta = ListingMeta {
+                album_title: "",
+                album_json: None,
+                user_json: Some(&user_json),
+                user_hint: &user,
+                directory_override: Some("{category}/{user[name]} ({user[id]})"),
+            };
+            items = paginate_chevereto_listing(ctx, &root, &html, "/", &meta, tx).await?;
         }
     }
     Ok(Extraction {
