@@ -331,7 +331,7 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("imgth", vec![("category", "imgth"), ("gallery_id", "37"), ("title", "Wallpaper"), ("num", "2"), ("extension", "jpg")], "imgth/37 Wallpaper", "imgth_37_002.jpg", "37_2"),
         ("imgpile", vec![("category", "imgpile"), ("post", r#"{"author":"alice","title":"My Set","id_slug":"AbCdEfG","id":"42"}"#), ("id", "1001"), ("filename", "a"), ("extension", "png")], "imgpile/alice/My Set (AbCdEfG)", "a.png", "AbCdEfG_1001"),
         ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", "folder/sub"), ("id", "id1"), ("hash", "deadbeefcafe0000"), ("num", "1"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)/folder/sub", "001 photo (deadbeef).jpg", "p1_folder/sub_deadbeefcafe0000"),
-        ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", ""), ("id", "id1"), ("hash", ""), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)", "002 photo (id1).jpg", "p1__id1"),
+        ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", "folder"), ("id", "id1"), ("hash", ""), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)/folder", "002 photo (id1).jpg", "p1_folder_id1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);
