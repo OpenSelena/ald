@@ -219,15 +219,19 @@ async fn push_gif_items(
     }
 }
 
+struct GifOptions<'a> {
+    formats: &'a [&'a str],
+    user_hint: &'a str,
+    directory_override: Option<&'a str>,
+}
+
 async fn paginate_gifs(
     ctx: &Ctx<'_>,
     auth: &str,
     base_url: &str,
     start_page: u32,
     extra_params: &[(&str, &str)],
-    formats: &[&str],
-    user_hint: &str,
-    directory_override: Option<&str>,
+    opts: &GifOptions<'_>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     for page in (start_page..).take(100) {
@@ -249,9 +253,9 @@ async fn paginate_gifs(
                     ctx,
                     auth,
                     gif,
-                    formats,
-                    user_hint,
-                    directory_override,
+                    opts.formats,
+                    opts.user_hint,
+                    opts.directory_override,
                     &mut items,
                 )
                 .await;
@@ -326,9 +330,11 @@ impl Extractor for RedgifsExtractor {
                     &format!("{API_ROOT}/v2/users/{}/search", user.to_ascii_lowercase()),
                     page,
                     &params,
-                    &formats,
-                    &user,
-                    Some("{category}/{userName}"),
+                    &GifOptions {
+                        formats: &formats,
+                        user_hint: &user,
+                        directory_override: Some("{category}/{userName}"),
+                    },
                 )
                 .await?;
                 Ok(Extraction {
@@ -343,9 +349,11 @@ impl Extractor for RedgifsExtractor {
                     &format!("{API_ROOT}/v2/users/{user}/collections/{id}/gifs"),
                     1,
                     &[],
-                    &formats,
-                    &user,
-                    None,
+                    &GifOptions {
+                        formats: &formats,
+                        user_hint: &user,
+                        directory_override: None,
+                    },
                 )
                 .await?;
                 Ok(Extraction {
@@ -386,9 +394,11 @@ impl Extractor for RedgifsExtractor {
                     &format!("{API_ROOT}/v2/niches/{niche}/gifs"),
                     1,
                     &[("order", order.as_str())],
-                    &formats,
-                    "",
-                    None,
+                    &GifOptions {
+                        formats: &formats,
+                        user_hint: "",
+                        directory_override: None,
+                    },
                 )
                 .await?;
                 Ok(Extraction {
@@ -413,9 +423,11 @@ impl Extractor for RedgifsExtractor {
                     &endpoint,
                     1,
                     &[(key, query.as_str())],
-                    &formats,
-                    "",
-                    Some("{category}/Search/{search}"),
+                    &GifOptions {
+                        formats: &formats,
+                        user_hint: "",
+                        directory_override: Some("{category}/Search/{search}"),
+                    },
                 )
                 .await?;
                 for item in &mut items {
