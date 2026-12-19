@@ -253,6 +253,13 @@ fn parse_profile_page(data: &serde_json::Value, username: &str) -> (Vec<MediaIte
 }
 
 async fn fetch_profile_api(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+    let csrf = ctx
+        .client
+        .cookie_value(ROOT, "csrftoken")
+        .unwrap_or_default();
+    let claim = claim_for(ctx);
+    let headers = rest_headers(&csrf, &claim);
+    let refs = header_refs(&headers);
     let mut items = Vec::new();
     let mut after: Option<String> = None;
     for _page in 0..100 {
@@ -267,14 +274,10 @@ async fn fetch_profile_api(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaIte
         }
         let data = ctx
             .client
-            .get_json(
-                &endpoint,
-                &[
-                    ("Accept", "application/json"),
-                    ("X-IG-App-ID", "936619743392459"),
-                ],
-            )
-            .await?;
+            .get_json(&endpoint, &refs)
+            .await
+            .map_err(instagram_auth_error)?;
+        check_instagram_payload(&data, "web_profile_info")?;
         let (mut page_items, next) = parse_profile_page(&data, username);
         if page_items.is_empty() {
             break;
@@ -374,6 +377,66 @@ fn claim_for(ctx: &Ctx<'_>) -> String {
     ctx.client
         .ig_www_claim()
         .unwrap_or_else(|| "0".to_string())
+}
+
+fn instagram_auth_error(err: anyhow::Error) -> anyhow::Error {
+    let message = format!("{err:#}");
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("login")
+        || lower.contains("challenge")
+        || lower.contains("checkpoint")
+        || lower.contains("authentication")
+        || lower.contains("require_login")
+        || lower.contains("not logged in")
+    {
+        anyhow::anyhow!(
+            "instagram authentication required: pass --cookies-from-browser firefox/chrome or --cookies with sessionid/ds_user_id ({message})"
+        )
+    } else {
+        err
+    }
+}
+
+fn auth_required_error(detail: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "instagram authentication required: {detail}; pass --cookies-from-browser firefox/chrome or --cookies with sessionid/ds_user_id"
+    )
+}
+
+fn check_instagram_payload(data: &Value, action: &str) -> Result<()> {
+    if data
+        .get("require_login")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err(auth_required_error(&format!(
+            "{action} returned require_login"
+        )));
+    }
+    if let Some(message) = data.get("message").and_then(Value::as_str) {
+        let lower = message.to_ascii_lowercase();
+        if lower.contains("login_required")
+            || lower.contains("checkpoint_required")
+            || lower.contains("login required")
+            || lower.contains("not logged in")
+            || lower.contains("useragent mismatch")
+        {
+            return Err(auth_required_error(&format!(
+                "{action} returned {message}"
+            )));
+        }
+    }
+    if data.get("status").and_then(Value::as_str) == Some("fail")
+        && data.get("message").and_then(Value::as_str).is_some_and(|m| {
+            let lower = m.to_ascii_lowercase();
+            lower.contains("login") || lower.contains("checkpoint")
+        })
+    {
+        return Err(auth_required_error(&format!("{action} returned fail")));
+    }
+    Ok(())
 }
 
 
@@ -526,8 +589,27 @@ struct PolarisSession {
 
 impl PolarisSession {
     async fn load(ctx: &Ctx<'_>, page_url: &str, needed_ops: &[&str]) -> Result<Self> {
-        let html = ctx.client.get_text(page_url, &doc_headers()).await?;
+        let (html, final_url) = ctx
+            .client
+            .get_text_final(page_url, &doc_headers())
+            .await
+            .map_err(instagram_auth_error)?;
+        let final_path = final_url.path().to_ascii_lowercase();
+        if final_path.contains("/accounts/login")
+            || final_path.contains("/challenge")
+            || final_path.contains("/checkpoint")
+            || final_path.contains("/login")
+        {
+            return Err(auth_required_error(&format!(
+                "redirected to login/challenge page {final_url}"
+            )));
+        }
         let parsed = parse_polaris_page(&html);
+        if parsed.lsd.is_empty() {
+            return Err(auth_required_error(&format!(
+                "page {page_url} is missing an lsd token (login or challenge page)"
+            )));
+        }
 
         let sessionid = ctx.client.cookie_value(ROOT, "sessionid").unwrap_or_default();
         let cookie_csrf = ctx.client.cookie_value(ROOT, "csrftoken").unwrap_or_default();
@@ -634,9 +716,7 @@ impl PolarisSession {
             })
             .ok_or_else(|| anyhow!("instagram Relay doc_id not found for {op}"))?;
         if self.lsd.is_empty() {
-            return Err(anyhow!(
-                "instagram page missing lsd token (login or challenge may be blocking access)"
-            ));
+            return Err(auth_required_error("page missing lsd token"));
         }
 
         self.apply_pvs(op, &mut vars);
@@ -677,7 +757,9 @@ impl PolarisSession {
         let data = ctx
             .client
             .post_form_json(&format!("{ROOT}/graphql/query"), &form, &hdrs)
-            .await?;
+            .await
+            .map_err(instagram_auth_error)?;
+        check_instagram_payload(&data, op)?;
 
         let has_data = data.get("data").is_some_and(|d| !d.is_null());
         if has_data {
@@ -693,13 +775,13 @@ impl PolarisSession {
                 .and_then(|e| e.get("code"))
                 .and_then(Value::as_u64)
                 .map_or_else(String::new, |c| format!(" code={c}"));
-            let auth_hint = if !self.logged_in {
-                " (instagram requires authenticated cookies; pass --cookies-from-browser firefox/chrome or --cookies)"
-            } else {
-                ""
-            };
+            if !self.logged_in {
+                return Err(auth_required_error(&format!(
+                    "graphql {op} failed ({msg}{code})"
+                )));
+            }
             return Err(anyhow!(
-                "instagram graphql {op} failed ({msg}{code}){auth_hint}"
+                "instagram graphql {op} failed ({msg}{code})"
             ));
         }
         Ok(data)
@@ -1000,7 +1082,14 @@ async fn api_get_json(ctx: &Ctx<'_>, endpoint: &str) -> Result<Value> {
     };
     let claim = claim_for(ctx);
     let headers = rest_headers(&csrf, &claim);
-    ctx.client.get_json(&url, &header_refs(&headers)).await
+    let refs = header_refs(&headers);
+    let data = ctx
+        .client
+        .get_json(&url, &refs)
+        .await
+        .map_err(instagram_auth_error)?;
+    check_instagram_payload(&data, endpoint)?;
+    Ok(data)
 }
 
 async fn api_post_form_json(
@@ -1015,9 +1104,14 @@ async fn api_post_form_json(
     let url = format!("{ROOT}/api{endpoint}");
     let claim = claim_for(ctx);
     let headers = rest_headers(&csrf, &claim);
-    ctx.client
-        .post_form_json(&url, form, &header_refs(&headers))
+    let refs = header_refs(&headers);
+    let data = ctx
+        .client
+        .post_form_json(&url, form, &refs)
         .await
+        .map_err(instagram_auth_error)?;
+    check_instagram_payload(&data, endpoint)?;
+    Ok(data)
 }
 
 async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
@@ -1027,15 +1121,28 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
         return Ok((uid.to_string(), user_obj));
     }
     let encoded = url::form_urlencoded::byte_serialize(user.as_bytes()).collect::<String>();
-    if let Ok(data) = api_get_json(ctx, &format!("/v1/users/web_profile_info/?username={encoded}")).await {
-        if let Some(uobj) = data.pointer("/data/user") {
-            if let Some(id) = uobj.get("id").and_then(Value::as_str) {
-                return Ok((id.to_string(), uobj.clone()));
+    let mut auth_err: Option<anyhow::Error> = None;
+    match api_get_json(ctx, &format!("/v1/users/web_profile_info/?username={encoded}")).await {
+        Ok(data) => {
+            if let Some(uobj) = data.pointer("/data/user") {
+                if let Some(id) = uobj.get("id").and_then(Value::as_str) {
+                    return Ok((id.to_string(), uobj.clone()));
+                }
+            }
+        }
+        Err(err) => {
+            if err.to_string().contains("authentication required") {
+                auth_err = Some(err);
             }
         }
     }
-    if let Ok((uid, uobj)) = polaris_resolve_user(ctx, user).await {
-        return Ok((uid, uobj));
+    match polaris_resolve_user(ctx, user).await {
+        Ok((uid, uobj)) => return Ok((uid, uobj)),
+        Err(err) => {
+            if err.to_string().contains("authentication required") && auth_err.is_none() {
+                auth_err = Some(err);
+            }
+        }
     }
     let csrf = ctx
         .client
@@ -1043,23 +1150,36 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
         .unwrap_or_default();
     let claim = claim_for(ctx);
     let headers = rest_headers(&csrf, &claim);
-    let top = ctx
+    let refs = header_refs(&headers);
+    match ctx
         .client
         .get_json(
             &format!("{ROOT}/web/search/topsearch/?query={encoded}"),
-            &header_refs(&headers),
+            &refs,
         )
-        .await?;
-    if let Some(users) = top.get("users").and_then(Value::as_array) {
-        for entry in users {
-            if let Some(uobj) = entry.get("user") {
-                if uobj.get("username").and_then(Value::as_str) == Some(user) {
-                    if let Some(pk) = uobj.get("pk").and_then(Value::as_str) {
-                        return Ok((pk.to_string(), uobj.clone()));
+        .await
+    {
+        Ok(top) => {
+            if let Some(users) = top.get("users").and_then(Value::as_array) {
+                for entry in users {
+                    if let Some(uobj) = entry.get("user") {
+                        if uobj.get("username").and_then(Value::as_str) == Some(user) {
+                            if let Some(pk) = uobj.get("pk").and_then(Value::as_str) {
+                                return Ok((pk.to_string(), uobj.clone()));
+                            }
+                        }
                     }
                 }
             }
         }
+        Err(err) => {
+            if auth_err.is_none() && err.to_string().contains("authentication required") {
+                auth_err = Some(err);
+            }
+        }
+    }
+    if let Some(err) = auth_err {
+        return Err(err);
     }
     Err(anyhow!("instagram user {user} not found"))
 }
@@ -1421,13 +1541,17 @@ impl Extractor for InstagramExtractor {
                         Err(_) => {}
                     }
                 }
-                if let Some(mut items) = fetch_profile_api(ctx, &username)
-                    .await
-                    .ok()
-                    .filter(|v| !v.is_empty())
-                {
-                    qualify_carousel_ids(&mut items);
-                    return Ok(Extraction { items, queue: Vec::new() });
+                match fetch_profile_api(ctx, &username).await {
+                    Ok(mut items) if !items.is_empty() => {
+                        qualify_carousel_ids(&mut items);
+                        return Ok(Extraction { items, queue: Vec::new() });
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        if last_err.is_none() {
+                            last_err = Some(err);
+                        }
+                    }
                 }
                 let html = ctx
                     .client
@@ -1790,7 +1914,18 @@ impl Extractor for InstagramExtractor {
                     }
                 }
                 let embed_url = format!("{ROOT}/p/{shortcode}/embed/captioned/");
-                let html = ctx.client.get_text(&embed_url, &doc_headers()).await?;
+                let (html, final_url) = ctx
+                    .client
+                    .get_text_final(&embed_url, &doc_headers())
+                    .await
+                    .map_err(instagram_auth_error)?;
+                let final_path = final_url.path().to_ascii_lowercase();
+                if final_path.contains("/accounts/login") || final_path.contains("/challenge") {
+                    if let Some(err) = api_err {
+                        return Err(err);
+                    }
+                    return Err(auth_required_error("post embed redirected to login"));
+                }
                 let media_url = og_value(&html, "og:video")
                     .or_else(|| og_value(&html, "og:image"));
                 let Some(media_url) = media_url else {

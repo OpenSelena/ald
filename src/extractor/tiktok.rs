@@ -1,9 +1,10 @@
-use anyhow::Result;
+use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 use url::form_urlencoded::Serializer;
 use url::Url;
 
@@ -407,18 +408,25 @@ fn build_api_url(endpoint: &str, extra: &[(&str, &str)]) -> String {
             .append_pair("browser_name", "Mozilla")
             .append_pair("browser_online", "true")
             .append_pair("browser_platform", "Win32")
+            .append_pair("browser_version", "5.0 (Windows)")
             .append_pair("channel", "tiktok_web")
             .append_pair("cookie_enabled", "true")
             .append_pair("device_id", "7285432198765432101")
             .append_pair("device_platform", "web_pc")
             .append_pair("focus_state", "true")
             .append_pair("from_page", "user")
+            .append_pair("history_len", "2")
+            .append_pair("is_fullscreen", "false")
+            .append_pair("is_page_visible", "true")
             .append_pair("language", "en")
             .append_pair("os", "windows")
+            .append_pair("priority_region", "")
+            .append_pair("referer", "")
             .append_pair("region", "US")
             .append_pair("screen_height", "1080")
             .append_pair("screen_width", "1920")
             .append_pair("tz_name", "UTC")
+            .append_pair("verifyFp", "verify_0000000")
             .append_pair("webcast_language", "en");
         for (k, v) in extra {
             ser.append_pair(k, v);
@@ -429,12 +437,95 @@ fn build_api_url(endpoint: &str, extra: &[(&str, &str)]) -> String {
 }
 
 #[derive(Clone, Copy)]
+enum FallbackCursor {
+    ItemTime,
+    Popular,
+    Story,
+}
+
+#[derive(Clone, Copy)]
 enum CursorKind {
     ItemOffset,
+    Time {
+        cursor_key: &'static str,
+        has_more_key: &'static str,
+        reverse: bool,
+        fallback: FallbackCursor,
+    },
+    LegacyTime,
     FieldCursor {
         cursor_key: &'static str,
         has_more_key: &'static str,
     },
+}
+
+fn check_tiktok_api_error(data: &Value, endpoint: &str) -> Result<()> {
+    for key in ["statusCode", "status_code"] {
+        if let Some(code) = data.get(key).and_then(|value| {
+            value
+                .as_i64()
+                .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
+        }) {
+            if code != 0 {
+                let message = data
+                    .get("statusMsg")
+                    .or_else(|| data.get("status_msg"))
+                    .or_else(|| data.get("message"))
+                    .or_else(|| data.get("msg"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                bail!("tiktok {endpoint} API error {code}: {message}");
+            }
+        }
+    }
+    if let Some(error) = data
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+    {
+        bail!("tiktok {endpoint} API error: {error}");
+    }
+    Ok(())
+}
+
+fn json_int(value: Option<&Value>) -> Option<i64> {
+    match value? {
+        Value::Number(number) => number.as_i64(),
+        Value::String(text) => text.parse::<i64>().ok(),
+        _ => None,
+    }
+}
+
+fn last_item_time_ms(data: &Value) -> i64 {
+    data.get("itemList")
+        .and_then(Value::as_array)
+        .and_then(|items| items.last())
+        .and_then(|item| json_int(item.get("createTime")))
+        .map(|timestamp| timestamp.saturating_mul(1000))
+        .unwrap_or(0)
+}
+
+fn fallback_time_cursor(data: &Value, reverse: bool, kind: FallbackCursor) -> i64 {
+    match kind {
+        FallbackCursor::Popular => -50_000,
+        FallbackCursor::ItemTime | FallbackCursor::Story => {
+            let timestamp = last_item_time_ms(data);
+            if timestamp > 0 {
+                timestamp
+            } else if reverse {
+                -7 * 86_400_000
+            } else {
+                7 * 86_400_000
+            }
+        }
+    }
+}
+
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 async fn fetch_item_list_api(
@@ -446,7 +537,14 @@ async fn fetch_item_list_api(
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     let mut seen_ids = HashSet::new();
-    let mut cursor: i64 = 0;
+    let mut cursor: i64 = match cursor_kind {
+        CursorKind::LegacyTime => ctx
+            .config
+            .extractor_value("tiktok", "cursor-start")
+            .and_then(Value::as_i64)
+            .unwrap_or_else(now_millis),
+        _ => 0,
+    };
     for _ in 0..100 {
         let cursor_str = cursor.to_string();
         let mut params = Vec::with_capacity(extra.len() + 1);
@@ -457,6 +555,7 @@ async fn fetch_item_list_api(
             .client
             .get_json(&url, &[("Accept", "application/json")])
             .await?;
+        check_tiktok_api_error(&data, endpoint)?;
         let raw_count = data
             .get("itemList")
             .or_else(|| data.get("items"))
@@ -482,15 +581,62 @@ async fn fetch_item_list_api(
         }
         match cursor_kind {
             CursorKind::ItemOffset => {
-                let has_more = data
-                    .get("hasMore")
-                    .and_then(Value::as_bool)
-                    .or_else(|| data.get("HasMoreAfter").and_then(Value::as_bool))
-                    .unwrap_or(false);
+                let has_more = if let Some(value) = data.get("hasMore").and_then(Value::as_bool) {
+                    value
+                } else {
+                    data.get("HasMoreAfter")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                };
                 if !has_more {
                     break;
                 }
-                cursor = cursor.saturating_add(raw_count as i64);
+                let next = cursor.saturating_add(raw_count as i64);
+                if next == cursor {
+                    break;
+                }
+                cursor = next;
+            }
+            CursorKind::LegacyTime => {
+                let old_cursor = cursor;
+                let mut next = last_item_time_ms(&data);
+                if next == 0 || next == old_cursor {
+                    next = old_cursor.saturating_sub(7 * 86_400_000);
+                }
+                let has_more_previous = data
+                    .get("hasMorePrevious")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if next < 1_472_706_000_000 || !has_more_previous || next == old_cursor {
+                    break;
+                }
+                cursor = next;
+            }
+            CursorKind::Time {
+                cursor_key,
+                has_more_key,
+                reverse,
+                fallback,
+            } => {
+                let old_cursor = cursor;
+                let mut new_cursor = json_int(data.get(cursor_key)).unwrap_or(0);
+                if old_cursor != 0 {
+                    if (reverse && (new_cursor > old_cursor || new_cursor == 0))
+                        || (!reverse && (new_cursor < old_cursor || new_cursor == 0))
+                    {
+                        new_cursor = fallback_time_cursor(&data, reverse, fallback);
+                    }
+                } else if new_cursor == 0 {
+                    bail!("tiktok {endpoint}: could not extract next cursor");
+                }
+                let has_more = data
+                    .get(has_more_key)
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if !has_more || new_cursor == old_cursor {
+                    break;
+                }
+                cursor = new_cursor;
             }
             CursorKind::FieldCursor {
                 cursor_key,
@@ -500,14 +646,7 @@ async fn fetch_item_list_api(
                     .get(has_more_key)
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let next_cursor = data
-                    .get(cursor_key)
-                    .and_then(Value::as_i64)
-                    .or_else(|| {
-                        data.get(cursor_key)
-                            .and_then(Value::as_str)
-                            .and_then(|s| s.parse::<i64>().ok())
-                    });
+                let next_cursor = json_int(data.get(cursor_key));
                 match next_cursor {
                     Some(next) if has_more && next != cursor => cursor = next,
                     _ => break,
@@ -581,6 +720,7 @@ async fn fetch_following_stories(ctx: &Ctx<'_>) -> Result<Vec<MediaItem>> {
             .client
             .get_json(&url, &[("Accept", "application/json")])
             .await?;
+        check_tiktok_api_error(&data, "story/user_list")?;
         let Some(users) = data.get("storyUsers").and_then(Value::as_array) else {
             break;
         };
@@ -616,6 +756,7 @@ async fn fetch_following_stories(ctx: &Ctx<'_>) -> Result<Vec<MediaItem>> {
             .client
             .get_json(&url, &[("Accept", "application/json")])
             .await?;
+        check_tiktok_api_error(&data, "story/batch/item_list")?;
         for item in parse_batch_stories(&data) {
             let key = (
                 item.fields.get("id").cloned().unwrap_or_default(),
@@ -631,21 +772,74 @@ async fn fetch_following_stories(ctx: &Ctx<'_>) -> Result<Vec<MediaItem>> {
 
 async fn fetch_user_api(ctx: &Ctx<'_>, user: &str) -> Result<Vec<MediaItem>> {
     let sec_uid = fetch_sec_uid(ctx, user).await?;
+    let order = ctx
+        .config
+        .extractor_value("tiktok", "order-posts")
+        .and_then(Value::as_str)
+        .unwrap_or("desc");
+    let has_cookies = ctx
+        .client
+        .cookie_value("https://www.tiktok.com", "sessionid")
+        .is_some()
+        || ctx
+            .client
+            .cookie_value("https://www.tiktok.com", "sessionid_ss")
+            .is_some();
+    if order == "desc" || !has_cookies {
+        return fetch_item_list_api(
+            ctx,
+            "creator/item_list",
+            &[("secUid", &sec_uid), ("type", "1"), ("count", "15")],
+            CursorKind::LegacyTime,
+            user,
+        )
+        .await;
+    }
+    let request_type = match order {
+        "asc" | "reverse" => "2",
+        "popular" => "1",
+        _ => "0",
+    };
+    let (reverse, fallback) = if request_type == "2" {
+        (false, FallbackCursor::ItemTime)
+    } else if request_type == "1" {
+        (true, FallbackCursor::Popular)
+    } else {
+        (true, FallbackCursor::ItemTime)
+    };
     fetch_item_list_api(
         ctx,
         "post/item_list",
         &[
             ("secUid", &sec_uid),
-            ("count", "35"),
-            ("publish_video_strategy_type", "2"),
+            ("post_item_list_request_type", request_type),
+            ("needPinnedItemIds", "false"),
+            ("count", "15"),
         ],
-        CursorKind::FieldCursor {
+        CursorKind::Time {
             cursor_key: "cursor",
             has_more_key: "hasMore",
+            reverse,
+            fallback,
         },
         user,
     )
     .await
+}
+
+fn profile_video_count(html: &str) -> Option<u64> {
+    let scope = extract_rehydration_scope(html)?;
+    let detail = scope.get("webapp.user-detail")?;
+    let stats = detail
+        .pointer("/userInfo/stats")
+        .or_else(|| detail.pointer("/userInfo/statsV2"))
+        .or_else(|| detail.pointer("/user/stats"))
+        .or_else(|| detail.pointer("/user/statsV2"))?;
+    match stats.get("videoCount")? {
+        Value::Number(number) => number.as_u64(),
+        Value::String(text) => text.parse::<u64>().ok(),
+        _ => None,
+    }
 }
 
 fn extract_media(html: &str) -> Vec<String> {
@@ -753,9 +947,11 @@ impl Extractor for TiktokExtractor {
                         ("needPinnedItemIds", "false"),
                         ("count", "15"),
                     ],
-                    CursorKind::FieldCursor {
+                    CursorKind::Time {
                         cursor_key: "cursor",
                         has_more_key: "hasMore",
+                        reverse: true,
+                        fallback: FallbackCursor::Popular,
                     },
                     user,
                 )
@@ -776,9 +972,11 @@ impl Extractor for TiktokExtractor {
                         ("needPinnedItemIds", "false"),
                         ("count", "15"),
                     ],
-                    CursorKind::FieldCursor {
+                    CursorKind::Time {
                         cursor_key: "cursor",
                         has_more_key: "hasMore",
+                        reverse: true,
+                        fallback: FallbackCursor::Popular,
                     },
                     user,
                 )
@@ -798,9 +996,11 @@ impl Extractor for TiktokExtractor {
                         ("loadBackward", "false"),
                         ("count", "5"),
                     ],
-                    CursorKind::FieldCursor {
+                    CursorKind::Time {
                         cursor_key: "MaxCursor",
                         has_more_key: "HasMoreAfter",
+                        reverse: false,
+                        fallback: FallbackCursor::Story,
                     },
                     user,
                 )
@@ -820,11 +1020,14 @@ impl Extractor for TiktokExtractor {
             Mode::User { user } => (user.clone(), String::new()),
             Mode::Post { user, id } => (user.clone(), id.clone()),
         };
+        let mut api_err: Option<anyhow::Error> = None;
         if let Mode::User { user } = &mode {
-            if let Ok(items) = fetch_user_api(ctx, user).await {
-                if !items.is_empty() {
+            match fetch_user_api(ctx, user).await {
+                Ok(items) if !items.is_empty() => {
                     return Ok(Extraction { items, queue: Vec::new() });
                 }
+                Ok(_) => {}
+                Err(err) => api_err = Some(err),
             }
         }
         let page_url = match &mode {
@@ -879,6 +1082,22 @@ impl Extractor for TiktokExtractor {
                 referer: Some(page_url.clone()),
             });
         }
+        if !items.is_empty() {
+            return Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            });
+        }
+        if let Some(err) = api_err {
+            return Err(err);
+        }
+        if let Mode::User { user } = &mode {
+            if let Some(count) = profile_video_count(&html).filter(|count| *count > 0) {
+                return Err(anyhow!(
+                    "tiktok @{user}: profile reports {count} post(s) but extraction returned zero items"
+                ));
+            }
+        }
         Ok(Extraction { items, queue: Vec::new() })
     }
 
@@ -898,6 +1117,10 @@ impl Extractor for TiktokExtractor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Cli;
+    use crate::config::RuntimeConfig;
+    use crate::http::{Client, HttpOptions, ReplayResponse, ReplayTransport};
+    use clap::Parser;
 
     #[test]
     fn matches_post_urls() {
@@ -1041,4 +1264,256 @@ mod tests {
         assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("jpeg"));
         assert_eq!(items[1].fields.get("num").map(String::as_str), Some("2"));
     }
+    const TEST_SEC_UID: &str = "MS4wLjABAAAAabcdefghijklmnopqrstuvwxyz1234567890";
+
+    fn replay_test_client(transport: ReplayTransport) -> Client {
+        Client::with_replay(
+            HttpOptions {
+                retries: 0,
+                ..Default::default()
+            },
+            transport,
+        )
+        .expect("replay client")
+    }
+
+    fn replay_test_config() -> RuntimeConfig {
+        let mut config = RuntimeConfig::from_cli(&Cli::parse_from([
+            "ald",
+            "--ignore-config",
+            "--no-input",
+            "-d",
+            "/tmp/ald-tiktok-test",
+        ]))
+        .expect("test configuration");
+        config.file = serde_json::json!({
+            "extractor": {
+                "tiktok": {
+                    "cursor-start": 1700000000000i64
+                }
+            }
+        });
+        config
+    }
+
+    fn profile_rehydration_html(video_count: u64) -> String {
+        let data = serde_json::json!({
+            "__DEFAULT_SCOPE__": {
+                "webapp.user-detail": {
+                    "userInfo": {
+                        "user": {
+                            "id": "998877",
+                            "uniqueId": "alice",
+                            "secUid": TEST_SEC_UID
+                        },
+                        "stats": {"videoCount": video_count}
+                    }
+                }
+            }
+        });
+        format!(
+            r#"<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">{data}</script></html>"#
+        )
+    }
+
+    fn item_list_url(endpoint: &str, extra: &[(&str, &str)], cursor: &str) -> String {
+        let mut params = extra.to_vec();
+        params.push(("cursor", cursor));
+        build_api_url(endpoint, &params)
+    }
+
+    #[tokio::test]
+    async fn profile_uses_creator_item_list_endpoint_and_legacy_cursor() {
+        let profile_url = "https://www.tiktok.com/@alice";
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            profile_url,
+            ReplayResponse::new(200, profile_rehydration_html(2)),
+        );
+        let api_url = item_list_url(
+            "creator/item_list",
+            &[("secUid", TEST_SEC_UID), ("type", "1"), ("count", "15")],
+            "1700000000000",
+        );
+        transport.insert(
+            "GET",
+            &api_url,
+            ReplayResponse::new(
+                200,
+                serde_json::json!({
+                    "itemList": [{
+                        "id": "111",
+                        "createTime": "1700000001",
+                        "desc": "hello",
+                        "author": {"uniqueId": "alice"},
+                        "video": {"playAddr": "https://v16.example/video.mp4"}
+                    }],
+                    "hasMorePrevious": false
+                })
+                .to_string(),
+            ),
+        );
+        let observed = transport.clone();
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let extraction = TiktokExtractor
+            .extract(&ctx, Url::parse("https://www.tiktok.com/@alice").unwrap())
+            .await
+            .expect("profile extraction");
+        assert_eq!(extraction.items.len(), 1);
+        assert_eq!(extraction.items[0].url, "https://v16.example/video.mp4");
+        assert_eq!(extraction.items[0].fields.get("id").map(String::as_str), Some("111"));
+        let requests = observed.requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1].url(), api_url);
+        let parsed = Url::parse(requests[1].url()).unwrap();
+        let query: std::collections::BTreeMap<String, String> =
+            parsed.query_pairs().into_owned().collect();
+        assert_eq!(query.get("secUid").map(String::as_str), Some(TEST_SEC_UID));
+        assert_eq!(query.get("type").map(String::as_str), Some("1"));
+        assert_eq!(query.get("count").map(String::as_str), Some("15"));
+        assert_eq!(query.get("cursor").map(String::as_str), Some("1700000000000"));
+    }
+
+    #[tokio::test]
+    async fn populated_profile_with_zero_api_items_fails_instead_of_silent_success() {
+        let profile_url = "https://www.tiktok.com/@alice";
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            profile_url,
+            ReplayResponse::new(200, profile_rehydration_html(2)),
+        );
+        let api_url = item_list_url(
+            "creator/item_list",
+            &[("secUid", TEST_SEC_UID), ("type", "1"), ("count", "15")],
+            "1700000000000",
+        );
+        transport.insert(
+            "GET",
+            &api_url,
+            ReplayResponse::new(
+                200,
+                serde_json::json!({"itemList": [], "hasMorePrevious": false}).to_string(),
+            ),
+        );
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let err = TiktokExtractor
+            .extract(&ctx, Url::parse("https://www.tiktok.com/@alice").unwrap())
+            .await
+            .expect_err("populated profile zero items must fail");
+        let message = err.to_string();
+        assert!(message.contains("profile reports 2 post(s)"), "{message}");
+        assert!(message.contains("zero items"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn api_error_codes_are_propagated_not_swallowed() {
+        let profile_url = "https://www.tiktok.com/@alice";
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            profile_url,
+            ReplayResponse::new(200, profile_rehydration_html(1)),
+        );
+        let api_url = item_list_url(
+            "creator/item_list",
+            &[("secUid", TEST_SEC_UID), ("type", "1"), ("count", "15")],
+            "1700000000000",
+        );
+        transport.insert(
+            "GET",
+            &api_url,
+            ReplayResponse::new(
+                200,
+                serde_json::json!({"statusCode": 10222, "statusMsg": "private"}).to_string(),
+            ),
+        );
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config,
+        };
+        let err = TiktokExtractor
+            .extract(&ctx, Url::parse("https://www.tiktok.com/@alice").unwrap())
+            .await
+            .expect_err("API error must propagate");
+        let message = err.to_string();
+        assert!(message.contains("API error 10222"), "{message}");
+        assert!(message.contains("private"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn repost_feed_progresses_cursor_and_deduplicates_items() {
+        let profile_url = "https://www.tiktok.com/@alice";
+        let extra = [
+            ("secUid", TEST_SEC_UID),
+            ("post_item_list_request_type", "0"),
+            ("needPinnedItemIds", "false"),
+            ("count", "15"),
+        ];
+        let url0 = item_list_url("repost/item_list", &extra, "0");
+        let url1 = item_list_url("repost/item_list", &extra, "1");
+        let item = |id: &str| {
+            serde_json::json!({
+                "id": id,
+                "createTime": "1700000001",
+                "author": {"uniqueId": "alice"},
+                "video": {"playAddr": format!("https://v16.example/{id}.mp4")}
+            })
+        };
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            profile_url,
+            ReplayResponse::new(200, profile_rehydration_html(1)),
+        );
+        transport.insert(
+            "GET",
+            &url0,
+            ReplayResponse::new(
+                200,
+                serde_json::json!({"itemList": [item("111")], "hasMore": true}).to_string(),
+            ),
+        );
+        transport.insert(
+            "GET",
+            &url1,
+            ReplayResponse::new(
+                200,
+                serde_json::json!({"itemList": [item("111"), item("222")], "hasMore": false})
+                    .to_string(),
+            ),
+        );
+        let observed = transport.clone();
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let extraction = TiktokExtractor
+            .extract(&ctx, Url::parse("https://www.tiktok.com/@alice/reposts").unwrap())
+            .await
+            .expect("repost feed extraction");
+        assert_eq!(extraction.items.len(), 2);
+        assert_eq!(extraction.items[0].url, "https://v16.example/111.mp4");
+        assert_eq!(extraction.items[1].url, "https://v16.example/222.mp4");
+        let requests = observed.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[1].url(), url0);
+        assert_eq!(requests[2].url(), url1);
+    }
+
 }

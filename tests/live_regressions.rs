@@ -678,3 +678,242 @@ async fn vsco_avatar_resolves_location_and_collection_and_space_state() {
     assert_eq!(extraction.items[0].url, "https://image-aws-us-west-2.vsco.co/s1.jpg");
     assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("space1"));
 }
+
+fn replay_client_with_instagram_cookies(transport: ReplayTransport) -> Client {
+    let client = replay_client(transport);
+    client.set_cookie("https://www.instagram.com", "sessionid=session-1");
+    client.set_cookie("https://www.instagram.com", "csrftoken=csrf-1");
+    client.set_cookie("https://www.instagram.com", "ds_user_id=42");
+    client
+}
+
+#[tokio::test]
+async fn instagram_cookie_post_uses_rest_headers_and_extracts_media() {
+    let page_url = "https://www.instagram.com/api/v1/media/0/info/";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        page_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "items": [{
+                    "code": "A",
+                    "pk": "1",
+                    "taken_at": 1700000000i64,
+                    "caption": {"text": "hello"},
+                    "user": {"username": "alice"},
+                    "image_versions2": {
+                        "candidates": [{"url": "https://cdn.instagram.com/a.jpg"}]
+                    }
+                }]
+            })
+            .to_string(),
+        ),
+    );
+    let observed = transport.clone();
+    let client = replay_client_with_instagram_cookies(transport);
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.instagram.com/p/A/")
+        .unwrap()
+        .unwrap();
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let extraction = resolved.extractor.extract(&ctx, resolved.url).await.unwrap();
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, "https://cdn.instagram.com/a.jpg");
+    assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("alice"));
+    assert_eq!(extraction.items[0].fields.get("description").map(String::as_str), Some("hello"));
+    let requests = observed.requests();
+    assert_eq!(requests[0].url(), page_url);
+    assert_eq!(requests[0].header("X-CSRFToken"), Some("csrf-1"));
+    assert_eq!(requests[0].header("X-IG-App-ID"), Some("936619743392459"));
+    assert_eq!(requests[0].header("X-IG-WWW-Claim"), Some("0"));
+    assert!(requests[0].header("Cookie").unwrap_or("").contains("sessionid=session-1"));
+}
+
+#[tokio::test]
+async fn instagram_unauthenticated_post_reports_auth_required() {
+    let api_url = "https://www.instagram.com/api/v1/media/0/info/";
+    let embed_url = "https://www.instagram.com/p/A/embed/captioned/";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        api_url,
+        ReplayResponse::new(
+            401,
+            json!({"message": "login_required", "require_login": true}).to_string(),
+        ),
+    );
+    transport.insert(
+        "GET",
+        embed_url,
+        ReplayResponse::new(200, "<html><body>login required</body></html>"),
+    );
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.instagram.com/p/A/")
+        .unwrap()
+        .unwrap();
+    let client = replay_client(transport);
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let err = resolved
+        .extractor
+        .extract(&ctx, resolved.url)
+        .await
+        .expect_err("unauthenticated post must fail clearly");
+    let message = err.to_string();
+    assert!(message.contains("authentication required"), "{message}");
+    assert!(message.contains("--cookies"), "{message}");
+}
+
+#[tokio::test]
+async fn instagram_profile_uses_dynamic_polaris_doc_id_and_cookie_session() {
+    let page_url = "https://www.instagram.com/alice/";
+    let html = r#"<html><head>
+        ["LSD",[],{"token":"lsdTok123"}]
+        ["DTSGInitialData",[],{"token":"dtsgTok456"}]
+        "profile_id":"52148654650"
+        <script>
+        __d("PolarisProfilePostsTabContentQuery_connection_instagramRelayOperation",[],(function(a,b,c,d,e,f){e.exports="99001122"}),null);
+        var q={params:{id:n("PolarisProfilePostsTabContentQuery_connection_instagramRelayOperation"),metadata:{is_fully_www_executable:!0},name:"PolarisProfilePostsTabContentQuery_connection",operationKind:"query",text:null,providedVariables:{__relay_internal__pv__PolarisIsLoggedInrelayprovider:n("x"),__relay_internal__pv__PolarisShortDramaEnabledrelayprovider:n("y")}}};
+        </script></head><body></body></html>"#;
+    let graphql_url = "https://www.instagram.com/graphql/query";
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", page_url, ReplayResponse::new(200, html));
+    transport.insert(
+        "POST",
+        graphql_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "data": {
+                    "xdt_api__v1__feed__user_timeline_graphql_connection": {
+                        "edges": [{
+                            "node": {
+                                "pk": "4053457689850304014",
+                                "code": "DhAxkrzmlYO",
+                                "taken_at": 1700000000i64,
+                                "caption": {"text": "polaris post"},
+                                "user": {"username": "alice"},
+                                "image_versions2": {
+                                    "candidates": [{"url": "https://cdn.instagram.com/polaris.jpg"}]
+                                }
+                            }
+                        }],
+                        "page_info": {"has_next_page": false, "end_cursor": null}
+                    }
+                }
+            })
+            .to_string(),
+        ),
+    );
+    let observed = transport.clone();
+    let client = replay_client_with_instagram_cookies(transport);
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.instagram.com/alice/")
+        .unwrap()
+        .unwrap();
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let extraction = resolved.extractor.extract(&ctx, resolved.url).await.unwrap();
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, "https://cdn.instagram.com/polaris.jpg");
+    assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("alice"));
+    let requests = observed.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].url(), page_url);
+    assert_eq!(requests[0].header("Sec-Fetch-Dest"), Some("document"));
+    assert_eq!(requests[1].url(), graphql_url);
+    assert_eq!(requests[1].method(), "POST");
+    let body = requests[1].body_text();
+    assert!(body.contains("doc_id=99001122"), "{body}");
+    assert!(
+        body.contains("fb_api_req_friendly_name=PolarisProfilePostsTabContentQuery_connection"),
+        "{body}"
+    );
+    assert!(body.contains("variables="), "{body}");
+    assert!(body.contains("alice"), "{body}");
+    assert_eq!(requests[1].header("X-CSRFToken"), Some("csrf-1"));
+    assert_eq!(requests[1].header("X-FB-LSD"), Some("lsdTok123"));
+}
+
+#[tokio::test]
+async fn instagram_unauthenticated_profile_reports_auth_required() {
+    let page_url = "https://www.instagram.com/alice/";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        page_url,
+        ReplayResponse::new(
+            200,
+            r#"<html><body><form action="/accounts/login/">Log in to Instagram</form></body></html>"#,
+        ),
+    );
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.instagram.com/alice/")
+        .unwrap()
+        .unwrap();
+    let client = replay_client(transport);
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let err = resolved
+        .extractor
+        .extract(&ctx, resolved.url)
+        .await
+        .expect_err("unauthenticated profile must fail clearly");
+    let message = err.to_string();
+    assert!(message.contains("authentication required"), "{message}");
+    assert!(message.contains("--cookies"), "{message}");
+}
+
+#[tokio::test]
+async fn instagram_cookie_avatar_extracts_profile_picture() {
+    let api_url =
+        "https://www.instagram.com/api/v1/users/web_profile_info/?username=alice";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        api_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "data": {
+                    "user": {
+                        "id": "42",
+                        "username": "alice",
+                        "hd_profile_pic_url_info": {
+                            "url": "https://cdn.instagram.com/avatar.jpg"
+                        }
+                    }
+                }
+            })
+            .to_string(),
+        ),
+    );
+    let observed = transport.clone();
+    let client = replay_client_with_instagram_cookies(transport);
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.instagram.com/alice/avatar/")
+        .unwrap()
+        .unwrap();
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let extraction = resolved.extractor.extract(&ctx, resolved.url).await.unwrap();
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, "https://cdn.instagram.com/avatar.jpg");
+    assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("alice"));
+    let requests = observed.requests();
+    assert_eq!(requests[0].url(), api_url);
+    assert_eq!(requests[0].header("X-IG-App-ID"), Some("936619743392459"));
+}

@@ -2,6 +2,8 @@ use anyhow::Result;
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
 use crate::extractor::{between, extension_from_url, Ctx, Extraction, Extractor, MediaItem};
@@ -273,37 +275,234 @@ async fn scrape_timeline(ctx: &Ctx<'_>, page_url: &str, user_label: &str) -> Vec
     items
 }
 
-const WEB_BEARER: &str = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAANR-WzUxiJikw1-2L14B0ZHIThfKQ%3D1Zv7ttfq8cRvsRcUbupnSASxhcaKj3eGiqJDeF2GbxuMa7kyTQ6k";
+const WEB_BEARER: &str = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 
-fn graphql_features() -> String {
+fn graphql_features_value() -> Value {
     serde_json::json!({
         "rweb_video_screen_enabled": false,
         "payments_enabled": false,
+        "rweb_xchat_enabled": false,
+        "profile_label_improvements_pcf_label_in_post_enabled": true,
         "rweb_tipjar_consumption_enabled": true,
         "verified_phone_label_enabled": false,
-        "creator_subscriptions_tweet_previews_api_enabled": true,
+        "creator_subscriptions_tweet_preview_api_enabled": true,
         "responsive_web_graphql_timeline_navigation_enabled": true,
-        "responsive_web_graphql_skip_user_profile_image_extension_enabled": false,
+        "responsive_web_graphql_skip_user_profile_image_extensions_enabled": false,
         "premium_content_api_read_enabled": false,
         "communities_web_enable_tweet_community_results_fetch": true,
         "c9s_tweet_anatomy_moderator_badge_enabled": true,
+        "responsive_web_grok_analyze_button_fetch_trends_enabled": false,
+        "responsive_web_grok_analyze_post_followups_enabled": true,
+        "responsive_web_jetfuel_frame": true,
+        "responsive_web_grok_share_attachment_enabled": true,
+        "articles_preview_enabled": true,
         "responsive_web_edit_tweet_api_enabled": true,
         "graphql_is_translatable_rweb_tweet_is_translatable_enabled": true,
         "view_counts_everywhere_api_enabled": true,
         "longform_notetweets_consumption_enabled": true,
         "responsive_web_twitter_article_tweet_consumption_enabled": true,
         "tweet_awards_web_tipping_enabled": false,
+        "responsive_web_grok_show_grok_translated_post": false,
+        "responsive_web_grok_analysis_button_from_backend": true,
+        "creator_subscriptions_quote_tweet_preview_enabled": false,
+        "freedom_of_speech_not_reach_fetch_enabled": true,
+        "standardized_nudges_misinfo": true,
+        "tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled": true,
         "longform_notetweets_rich_text_read_enabled": true,
-        "longform_notetweets_inline_media_regular_media_enabled": true,
-        "rweb_limit_line_reader_enabled": true,
-        "highlights_tweets_tab_ui_enabled": true,
-        "responsive_web_home_timeline_navigation_enabled": true,
-        "freedom_of_speech_not_reach_footer_page_enabled": false,
-        "articles_preview_enabled": true,
-        "graphql_timeline_v2_bookmark_timeline": true,
+        "longform_notetweets_inline_media_enabled": true,
+        "responsive_web_grok_image_annotation_enabled": true,
+        "responsive_web_grok_imagine_annotation_enabled": true,
+        "responsive_web_grok_community_note_auto_translation_is_enabled": false,
         "responsive_web_enhance_cards_enabled": false
     })
-    .to_string()
+}
+
+fn graphql_features() -> String {
+    graphql_features_value().to_string()
+}
+
+fn tweet_result_features() -> String {
+    let mut features = graphql_features_value();
+    if let Some(obj) = features.as_object_mut() {
+        obj.remove("rweb_video_screen_enabled");
+    }
+    features.to_string()
+}
+
+fn generate_twitter_token(len: usize) -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    const HEX: &[u8] = b"0123456789abcdef";
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut state = nanos ^ COUNTER.fetch_add(0x9e3779b97f4a7c15, Ordering::Relaxed);
+    let mut out = String::with_capacity(len);
+    for _ in 0..len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        out.push(HEX[(state as usize) % HEX.len()] as char);
+    }
+    out
+}
+
+fn twitter_cookie_value(ctx: &Ctx<'_>, name: &str) -> Option<String> {
+    ctx.client
+        .cookie_value("https://twitter.com", name)
+        .or_else(|| ctx.client.cookie_value("https://x.com", name))
+        .filter(|value| !value.is_empty())
+}
+
+fn ensure_twitter_csrf(ctx: &Ctx<'_>) -> String {
+    if let Some(ct0) = twitter_cookie_value(ctx, "ct0") {
+        return ct0;
+    }
+    let token = generate_twitter_token(32);
+    ctx.client
+        .set_cookie("https://twitter.com", &format!("ct0={token}"));
+    token
+}
+
+fn header_refs(headers: &[(String, String)]) -> Vec<(&str, &str)> {
+    headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect()
+}
+
+struct TwitterAuth {
+    csrf: String,
+    guest: Option<String>,
+    authenticated: bool,
+}
+
+fn map_twitter_error(err: anyhow::Error) -> anyhow::Error {
+    let message = format!("{err:#}");
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("404")
+        || lower.contains("unauthorized")
+        || lower.contains("could not authenticate")
+        || lower.contains("login required")
+        || lower.contains("authentication")
+    {
+        anyhow::anyhow!(
+            "twitter authentication required: pass --cookies-from-browser or --cookies with auth_token/ct0 ({message})"
+        )
+    } else {
+        err
+    }
+}
+
+fn check_twitter_errors(data: &Value) -> Result<()> {
+    if let Some(errors) = data.get("errors").and_then(Value::as_array) {
+        if errors.is_empty() {
+            return Ok(());
+        }
+        let messages: Vec<&str> = errors
+            .iter()
+            .filter_map(|error| error.get("message").and_then(Value::as_str))
+            .collect();
+        let joined = messages.join("; ");
+        let lower = joined.to_ascii_lowercase();
+        if lower.contains("temporarily locked") {
+            return Err(anyhow::anyhow!(
+                "twitter authentication required: account temporarily locked ({joined})"
+            ));
+        }
+        if lower.contains("could not authenticate")
+            || lower.contains("login required")
+            || lower.contains("authorization")
+            || lower.contains("unauthorized")
+        {
+            return Err(anyhow::anyhow!(
+                "twitter authentication required: {joined} (pass --cookies-from-browser or --cookies with auth_token/ct0)"
+            ));
+        }
+        if !joined.is_empty() {
+            return Err(anyhow::anyhow!("twitter API error: {joined}"));
+        }
+    }
+    Ok(())
+}
+
+async fn twitter_auth(ctx: &Ctx<'_>) -> Result<TwitterAuth> {
+    let csrf = ensure_twitter_csrf(ctx);
+    let authenticated = twitter_cookie_value(ctx, "auth_token").is_some();
+    if authenticated {
+        return Ok(TwitterAuth {
+            csrf,
+            guest: None,
+            authenticated: true,
+        });
+    }
+    if let Some(guest) = twitter_cookie_value(ctx, "gt") {
+        return Ok(TwitterAuth {
+            csrf,
+            guest: Some(guest),
+            authenticated: false,
+        });
+    }
+    let bearer = format!("Bearer {WEB_BEARER}");
+    let headers = [
+        ("Accept", "*/*"),
+        ("Referer", "https://x.com/"),
+        ("content-type", "application/json"),
+        ("x-csrf-token", csrf.as_str()),
+        ("x-twitter-client-language", "en"),
+        ("x-twitter-active-user", "yes"),
+        ("Sec-Fetch-Dest", "empty"),
+        ("Sec-Fetch-Mode", "cors"),
+        ("Sec-Fetch-Site", "same-origin"),
+        ("authorization", bearer.as_str()),
+    ];
+    let data = ctx
+        .client
+        .post_json(
+            "https://api.x.com/1.1/guest/activate.json",
+            &serde_json::json!({}),
+            &headers,
+        )
+        .await
+        .map_err(map_twitter_error)?;
+    check_twitter_errors(&data)?;
+    let guest = data
+        .get("guest_token")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("twitter guest token activation failed: {data}"))?
+        .to_string();
+    ctx.client
+        .set_cookie("https://twitter.com", &format!("gt={guest}"));
+    Ok(TwitterAuth {
+        csrf,
+        guest: Some(guest),
+        authenticated: false,
+    })
+}
+
+fn twitter_headers(auth: &TwitterAuth, referer: &str) -> Vec<(String, String)> {
+    let bearer = format!("Bearer {WEB_BEARER}");
+    let mut headers: Vec<(String, String)> = vec![
+        ("Accept".into(), "*/*".into()),
+        ("Referer".into(), referer.into()),
+        ("content-type".into(), "application/json".into()),
+        ("x-csrf-token".into(), auth.csrf.clone()),
+        ("x-twitter-client-language".into(), "en".into()),
+        ("x-twitter-active-user".into(), "yes".into()),
+        ("Sec-Fetch-Dest".into(), "empty".into()),
+        ("Sec-Fetch-Mode".into(), "cors".into()),
+        ("Sec-Fetch-Site".into(), "same-origin".into()),
+        ("authorization".into(), bearer),
+    ];
+    if auth.authenticated {
+        headers.push(("x-twitter-auth-type".into(), "OAuth2Session".into()));
+    } else if let Some(guest) = &auth.guest {
+        headers.push(("x-guest-token".into(), guest.clone()));
+    }
+    headers
 }
 
 fn extract_query_id_from(text: &str, operation: &str) -> Option<String> {
@@ -697,6 +896,7 @@ async fn graphql_paginate(
     let query_id = find_query_id(ctx, page_html, operation)
         .await
         .ok_or_else(|| anyhow::anyhow!("{operation} queryId not found"))?;
+    let auth = twitter_auth(ctx).await?;
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
     let features = graphql_features();
@@ -710,20 +910,15 @@ async fn graphql_paginate(
             .append_pair("variables", &variables_text)
             .append_pair("features", &features)
             .finish();
-        let endpoint =
-            format!("https://twitter.com/i/api/graphql/{query_id}/{operation}?{query}");
-        let bearer = format!("Bearer {WEB_BEARER}");
-        let mut headers: Vec<(&str, &str)> = vec![
-            ("Authorization", bearer.as_str()),
-            ("Referer", referer),
-            ("Accept", "application/json"),
-        ];
-        let csrf;
-        if let Some(ct0) = ctx.client.cookie_value("https://twitter.com", "ct0") {
-            csrf = ct0;
-            headers.push(("X-CSRF-Token", csrf.as_str()));
-        }
-        let data = ctx.client.get_json(&endpoint, &headers).await?;
+        let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
+        let headers = twitter_headers(&auth, referer);
+        let refs = header_refs(&headers);
+        let data = ctx
+            .client
+            .get_json(&endpoint, &refs)
+            .await
+            .map_err(map_twitter_error)?;
+        check_twitter_errors(&data)?;
         let (mut page_items, next_cursor, tp_batches) =
             parse_timeline_with_twitpic(&data, user_label);
         items.append(&mut page_items);
@@ -796,19 +991,8 @@ async fn graphql_user_timeline(
     graphql_paginate(ctx, operation, variables, username, &page_url, &html).await
 }
 
-fn graphql_headers<'a>(bearer: &'a str, referer: &'a str, csrf: &'a Option<String>) -> Vec<(&'a str, &'a str)> {
-    let mut headers = vec![
-        ("Authorization", bearer),
-        ("Referer", referer),
-        ("Accept", "application/json"),
-    ];
-    if let Some(ct0) = csrf {
-        headers.push(("X-CSRF-Token", ct0.as_str()));
-    }
-    headers
-}
-
 async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
+    let auth = twitter_auth(ctx).await?;
     let (operation, variables) = if let Some(rest_id) = username.strip_prefix("id:") {
         ("UserByRestId", serde_json::json!({ "userId": rest_id }))
     } else {
@@ -818,15 +1002,26 @@ async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
         )
     };
     let query_id = default_query_id(operation).unwrap_or("ck5KkZ8t5cOmoLssopN99Q");
-    let query = url::form_urlencoded::Serializer::new(String::new())
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    serializer
         .append_pair("variables", &variables.to_string())
-        .append_pair("features", &graphql_features())
-        .finish();
-    let endpoint = format!("https://twitter.com/i/api/graphql/{query_id}/{operation}?{query}");
-    let bearer = format!("Bearer {WEB_BEARER}");
-    let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
-    let headers = graphql_headers(&bearer, "https://x.com/", &csrf);
-    let data = ctx.client.get_json(&endpoint, &headers).await?;
+        .append_pair("features", &graphql_features());
+    if operation == "UserByScreenName" {
+        serializer.append_pair(
+            "fieldToggles",
+            &serde_json::json!({ "withAuxiliaryUserLabels": true }).to_string(),
+        );
+    }
+    let query = serializer.finish();
+    let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
+    let headers = twitter_headers(&auth, "https://x.com/");
+    let refs = header_refs(&headers);
+    let data = ctx
+        .client
+        .get_json(&endpoint, &refs)
+        .await
+        .map_err(map_twitter_error)?;
+    check_twitter_errors(&data)?;
     data.pointer("/data/user/result")
         .cloned()
         .ok_or_else(|| anyhow::anyhow!("twitter user {username} not found"))
@@ -840,12 +1035,10 @@ async fn graphql_paginate_users(
 ) -> Result<Vec<String>> {
     let query_id = default_query_id(operation)
         .ok_or_else(|| anyhow::anyhow!("{operation} queryId not found"))?;
+    let auth = twitter_auth(ctx).await?;
     let mut users = Vec::new();
     let mut cursor: Option<String> = None;
     let features = graphql_features();
-    let bearer = format!("Bearer {WEB_BEARER}");
-    let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
-    let headers = graphql_headers(&bearer, referer, &csrf);
 
     for _ in 0..50 {
         let mut variables = base_variables.clone();
@@ -856,8 +1049,15 @@ async fn graphql_paginate_users(
             .append_pair("variables", &variables.to_string())
             .append_pair("features", &features)
             .finish();
-        let endpoint = format!("https://twitter.com/i/api/graphql/{query_id}/{operation}?{query}");
-        let data = ctx.client.get_json(&endpoint, &headers).await?;
+        let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
+        let headers = twitter_headers(&auth, referer);
+        let refs = header_refs(&headers);
+        let data = ctx
+            .client
+            .get_json(&endpoint, &refs)
+            .await
+            .map_err(map_twitter_error)?;
+        check_twitter_errors(&data)?;
         let (batch, next_cursor) = parse_user_entries(&data);
         for u in batch {
             if !users.contains(&u) {
@@ -926,6 +1126,55 @@ fn best_video_variant(media: &Value) -> Option<String> {
         }
     }
     best.map(|(_, url)| url)
+}
+
+async fn fetch_tweet_result(ctx: &Ctx<'_>, tweet_id: &str) -> Result<Value> {
+    let auth = twitter_auth(ctx).await?;
+    let variables = serde_json::json!({
+        "tweetId": tweet_id,
+        "withCommunity": false,
+        "includePromotedContent": false,
+        "withVoice": false,
+    });
+    let field_toggles = serde_json::json!({
+        "withArticleRichContentState": true,
+        "withArticlePlainText": false,
+        "withGrokAnalyze": false,
+        "withDisallowedReplyControls": false,
+    });
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("variables", &variables.to_string())
+        .append_pair("features", &tweet_result_features())
+        .append_pair("fieldToggles", &field_toggles.to_string())
+        .finish();
+    let query_id = default_query_id("TweetResultByRestId").unwrap_or("qxWQxcMLiTPcavz9Qy5hwQ");
+    let endpoint =
+        format!("https://x.com/i/api/graphql/{query_id}/TweetResultByRestId?{query}");
+    let headers = twitter_headers(&auth, "https://x.com/");
+    let refs = header_refs(&headers);
+    let data = ctx
+        .client
+        .get_json(&endpoint, &refs)
+        .await
+        .map_err(map_twitter_error)?;
+    check_twitter_errors(&data)?;
+    let result = data
+        .pointer("/data/tweetResult/result")
+        .ok_or_else(|| anyhow::anyhow!("twitter tweet {tweet_id}: missing tweetResult"))?;
+    let result = result.get("tweet").unwrap_or(result);
+    if result.get("__typename").and_then(Value::as_str) == Some("TweetUnavailable") {
+        let reason = result.get("reason").and_then(Value::as_str).unwrap_or("");
+        return match reason {
+            "NsfwViewerHasNoStatedAge" | "NsfwLoggedOut" => Err(anyhow::anyhow!(
+                "twitter authentication required: NSFW Tweet ({reason}); pass --cookies-from-browser or --cookies with auth_token/ct0"
+            )),
+            "Protected" => Err(anyhow::anyhow!(
+                "twitter authentication required: Protected Tweet; pass --cookies-from-browser or --cookies with auth_token/ct0"
+            )),
+            _ => Err(anyhow::anyhow!("twitter tweet unavailable ({reason})")),
+        };
+    }
+    Ok(result.clone())
 }
 
 #[async_trait]
@@ -1036,13 +1285,18 @@ impl Extractor for TwitterExtractor {
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Notifications => {
-                let bearer = format!("Bearer {WEB_BEARER}");
-                let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
-                let headers = graphql_headers(&bearer, "https://x.com/notifications", &csrf);
+                let auth = twitter_auth(ctx).await?;
+                let headers = twitter_headers(&auth, "https://x.com/notifications");
+                let refs = header_refs(&headers);
                 let data = ctx
                     .client
-                    .get_json("https://twitter.com/i/api/2/notifications/device_follow.json?count=50", &headers)
-                    .await?;
+                    .get_json(
+                        "https://x.com/i/api/2/notifications/device_follow.json?count=50",
+                        &refs,
+                    )
+                    .await
+                    .map_err(map_twitter_error)?;
+                check_twitter_errors(&data)?;
                 let mut queue = Vec::new();
                 if let Some(tweets) = data.pointer("/globalObjects/tweets").and_then(Value::as_object) {
                     for tid in tweets.keys() {
@@ -1110,14 +1364,19 @@ impl Extractor for TwitterExtractor {
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Event { id } => {
-                let bearer = format!("Bearer {WEB_BEARER}");
-                let csrf = ctx.client.cookie_value("https://twitter.com", "ct0");
+                let auth = twitter_auth(ctx).await?;
                 let referer = format!("https://x.com/i/events/{id}");
-                let headers = graphql_headers(&bearer, &referer, &csrf);
+                let headers = twitter_headers(&auth, &referer);
+                let refs = header_refs(&headers);
                 let data = ctx
                     .client
-                    .get_json(&format!("https://twitter.com/i/api/2/live_event/timeline/{id}.json?count=50"), &headers)
-                    .await?;
+                    .get_json(
+                        &format!("https://x.com/i/api/2/live_event/timeline/{id}.json?count=50"),
+                        &refs,
+                    )
+                    .await
+                    .map_err(map_twitter_error)?;
+                check_twitter_errors(&data)?;
                 let mut queue = Vec::new();
                 if let Some(tweets) = data.pointer("/globalObjects/tweets").and_then(Value::as_object) {
                     for tid in tweets.keys() {
@@ -1243,72 +1502,32 @@ impl Extractor for TwitterExtractor {
             Mode::Status { username, id } => (username, id),
             _ => unreachable!(),
         };
-        let endpoint = format!(
-            "https://cdn.syndication.twimg.com/tweet-result?id={id}&lang=en&token=ald"
-        );
-        let tweet = ctx.client.get_json(&endpoint, &[]).await?;
-        let urls = media_urls(&tweet);
-        let screen_name = tweet
-            .pointer("/user/screen_name")
-            .and_then(Value::as_str)
-            .unwrap_or(&username)
-            .to_string();
-        let created = tweet.get("created_at").and_then(Value::as_str).unwrap_or("").to_string();
-        let text = tweet.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-
+        let tweet = fetch_tweet_result(ctx, &id).await?;
         let mut items = Vec::new();
-        for (index, media_url) in urls.iter().enumerate() {
-            let stem = media_url
-                .split('?')
-                .next()
-                .unwrap_or(media_url)
-                .rsplit('/')
-                .next()
-                .and_then(|name| name.rsplit_once('.'))
-                .map(|(stem, _)| stem.to_string())
-                .unwrap_or_else(|| id.clone());
-            let mut fields = BTreeMap::new();
-            fields.insert("category".into(), "twitter".into());
-            fields.insert("id".into(), id.clone());
-            fields.insert("tweet_id".into(), id.clone());
-            fields.insert("user".into(), screen_name.clone());
-            fields.insert("username".into(), screen_name.clone());
-            fields.insert("date".into(), created.clone());
-            fields.insert("created_at".into(), created.clone());
-            fields.insert("text".into(), text.clone());
-            fields.insert("num".into(), (index + 1).to_string());
-            fields.insert("filename".into(), stem);
-            fields.insert(
-                "extension".into(),
-                extension_from_url(media_url).unwrap_or_else(|| "jpg".into()),
-            );
-            items.push(MediaItem {
-                url: media_url.clone(),
-                fields,
-                referer: Some(url.to_string()),
-            });
-        }
+        let mut twitpic_batches = Vec::new();
+        push_tweet_result_inner(&tweet, &username, &mut items, &mut twitpic_batches);
         if ctx.config.extractor_bool("twitter", "twitpic", false) {
-            let tp_urls = collect_twitpic_urls(&tweet, &text);
-            if !tp_urls.is_empty() {
-                let mut base = BTreeMap::new();
-                base.insert("category".into(), "twitter".into());
-                base.insert("id".into(), id.clone());
-                base.insert("tweet_id".into(), id);
-                base.insert("user".into(), screen_name.clone());
-                base.insert("username".into(), screen_name);
-                base.insert("date".into(), created.clone());
-                base.insert("created_at".into(), created);
-                base.insert("text".into(), text);
+            for batch in twitpic_batches {
                 append_twitpic_items(
                     ctx,
-                    &tp_urls,
-                    &base,
-                    url.as_str(),
-                    urls.len() + 1,
+                    &batch.urls,
+                    &batch.fields,
+                    &batch.referer,
+                    batch.start_num,
                     &mut items,
                 )
                 .await;
+            }
+        }
+        if !ctx.config.extractor_bool("twitter", "text-tweets", false) && items.is_empty() {
+            let has_text = tweet
+                .pointer("/legacy/full_text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty());
+            if has_text {
+                return Err(anyhow::anyhow!(
+                    "twitter tweet {id}: no downloadable media found"
+                ));
             }
         }
         Ok(Extraction { items, queue: Vec::new() })
@@ -1351,6 +1570,10 @@ fn direct_image_item(id: &str, fmt: &str) -> MediaItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::Cli;
+    use crate::config::RuntimeConfig;
+    use crate::http::{Client, HttpOptions, ReplayResponse, ReplayTransport};
+    use clap::Parser;
     use serde_json::json;
 
     #[test]
@@ -1529,4 +1752,300 @@ mod tests {
         assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpg"));
         assert!(item.fields.get("_fallback").is_some_and(|f| f.contains("name=4096x4096")));
     }
+    fn replay_test_client(transport: ReplayTransport) -> Client {
+        Client::with_replay(
+            HttpOptions {
+                retries: 0,
+                ..Default::default()
+            },
+            transport,
+        )
+        .expect("replay client")
+    }
+
+    fn replay_test_config() -> RuntimeConfig {
+        RuntimeConfig::from_cli(&Cli::parse_from([
+            "ald",
+            "--ignore-config",
+            "--no-input",
+            "-d",
+            "/tmp/ald-twitter-test",
+        ]))
+        .expect("test configuration")
+    }
+
+    fn single_tweet_url(tweet_id: &str) -> String {
+        let variables = json!({
+            "tweetId": tweet_id,
+            "withCommunity": false,
+            "includePromotedContent": false,
+            "withVoice": false,
+        });
+        let field_toggles = json!({
+            "withArticleRichContentState": true,
+            "withArticlePlainText": false,
+            "withGrokAnalyze": false,
+            "withDisallowedReplyControls": false,
+        });
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("variables", &variables.to_string())
+            .append_pair("features", &tweet_result_features())
+            .append_pair("fieldToggles", &field_toggles.to_string())
+            .finish();
+        format!(
+            "https://x.com/i/api/graphql/qxWQxcMLiTPcavz9Qy5hwQ/TweetResultByRestId?{query}"
+        )
+    }
+
+    fn tweet_result_fixture(tweet_id: &str, screen_name: &str, media_url: &str) -> Value {
+        json!({
+            "data": {
+                "tweetResult": {
+                    "result": {
+                        "__typename": "Tweet",
+                        "rest_id": tweet_id,
+                        "legacy": {
+                            "id_str": tweet_id,
+                            "created_at": "Wed Dec 16 00:00:00 +0000 2026",
+                            "full_text": "hello wolf",
+                            "extended_entities": {
+                                "media": [{
+                                    "type": "photo",
+                                    "media_url_https": media_url
+                                }]
+                            }
+                        },
+                        "core": {
+                            "user_results": {
+                                "result": {
+                                    "legacy": {"screen_name": screen_name}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn guest_graphql_single_tweet_uses_pinned_bearer_and_guest_token() {
+        let expected_url = single_tweet_url("12345");
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "POST",
+            "https://api.x.com/1.1/guest/activate.json",
+            ReplayResponse::new(200, json!({"guest_token": "gt-123"}).to_string()),
+        );
+        transport.insert(
+            "GET",
+            &expected_url,
+            ReplayResponse::new(
+                200,
+                tweet_result_fixture("12345", "alice", "https://pbs.twimg.com/media/XYZ.jpg")
+                    .to_string(),
+            ),
+        );
+        let observed = transport.clone();
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let extraction = TwitterExtractor
+            .extract(&ctx, Url::parse("https://x.com/alice/status/12345").unwrap())
+            .await
+            .expect("single tweet extraction");
+        assert_eq!(extraction.items.len(), 1);
+        assert_eq!(
+            extraction.items[0].url,
+            "https://pbs.twimg.com/media/XYZ.jpg?name=orig"
+        );
+        assert_eq!(
+            extraction.items[0].fields.get("id").map(String::as_str),
+            Some("12345")
+        );
+        assert_eq!(
+            extraction.items[0].fields.get("user").map(String::as_str),
+            Some("alice")
+        );
+        let requests = observed.requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].method(), "POST");
+        assert_eq!(requests[0].url(), "https://api.x.com/1.1/guest/activate.json");
+        let expected_auth = format!("Bearer {WEB_BEARER}");
+        assert_eq!(
+            requests[0].header("authorization"),
+            Some(expected_auth.as_str())
+        );
+        assert!(requests[0].header("x-csrf-token").is_some());
+        assert_eq!(requests[1].url(), expected_url);
+        assert_eq!(requests[1].header("x-guest-token"), Some("gt-123"));
+        assert_eq!(requests[1].header("x-twitter-auth-type"), None);
+        assert_eq!(
+            requests[1].header("authorization"),
+            Some(expected_auth.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn authenticated_session_tweet_skips_guest_activation() {
+        let expected_url = single_tweet_url("12345");
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            &expected_url,
+            ReplayResponse::new(
+                200,
+                tweet_result_fixture("12345", "alice", "https://pbs.twimg.com/media/XYZ.jpg")
+                    .to_string(),
+            ),
+        );
+        let observed = transport.clone();
+        let client = replay_test_client(transport);
+        client.set_cookie("https://twitter.com", "auth_token=abc");
+        client.set_cookie("https://twitter.com", "ct0=csrf123");
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let extraction = TwitterExtractor
+            .extract(&ctx, Url::parse("https://x.com/alice/status/12345").unwrap())
+            .await
+            .expect("session tweet extraction");
+        assert_eq!(extraction.items.len(), 1);
+        let requests = observed.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].header("x-twitter-auth-type"), Some("OAuth2Session"));
+        assert_eq!(requests[0].header("x-csrf-token"), Some("csrf123"));
+        assert_eq!(requests[0].header("x-guest-token"), None);
+    }
+
+    #[tokio::test]
+    async fn guest_graphql_profile_timeline_extracts_media() {
+        let variables = json!({
+            "userId": "42",
+            "count": 50,
+            "includePromotedContent": false,
+            "withVoice": true,
+        });
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("variables", &variables.to_string())
+            .append_pair("features", &graphql_features())
+            .finish();
+        let expected_url =
+            format!("https://x.com/i/api/graphql/jCRhbOzdgOHp6u9H4g2tEg/UserMedia?{query}");
+        let timeline = json!({
+            "data": {
+                "user": {
+                    "result": {
+                        "timeline_v2": {
+                            "timeline": {
+                                "instructions": [{
+                                    "type": "TimelineAddEntries",
+                                    "entries": [{
+                                        "entryId": "tweet-123",
+                                        "content": {
+                                            "itemContent": {
+                                                "tweet_results": {
+                                                    "result": {
+                                                        "__typename": "Tweet",
+                                                        "legacy": {
+                                                            "id_str": "123",
+                                                            "created_at": "Wed Dec 16 00:00:00 +0000 2026",
+                                                            "full_text": "profile wolf",
+                                                            "extended_entities": {
+                                                                "media": [{
+                                                                    "type": "photo",
+                                                                    "media_url_https": "https://pbs.twimg.com/media/PROFILE.jpg"
+                                                                }]
+                                                            }
+                                                        },
+                                                        "core": {
+                                                            "user_results": {
+                                                                "result": {
+                                                                    "legacy": {"screen_name": "alice"}
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }]
+                                }]
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "GET",
+            "https://x.com/alice",
+            ReplayResponse::new(200, r#"<html>"rest_id":"42"</html>"#),
+        );
+        transport.insert(
+            "POST",
+            "https://api.x.com/1.1/guest/activate.json",
+            ReplayResponse::new(200, json!({"guest_token": "gt-profile"}).to_string()),
+        );
+        transport.insert(
+            "GET",
+            &expected_url,
+            ReplayResponse::new(200, timeline.to_string()),
+        );
+        let observed = transport.clone();
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let extraction = TwitterExtractor
+            .extract(&ctx, Url::parse("https://x.com/alice/media").unwrap())
+            .await
+            .expect("profile timeline extraction");
+        assert_eq!(extraction.items.len(), 1);
+        assert_eq!(
+            extraction.items[0].url,
+            "https://pbs.twimg.com/media/PROFILE.jpg?name=orig"
+        );
+        let requests = observed.requests();
+        assert!(requests.iter().any(|request| request.url() == expected_url
+            && request.header("x-guest-token") == Some("gt-profile")));
+    }
+
+    #[tokio::test]
+    async fn twitter_auth_failures_map_to_actionable_errors() {
+        let expected_url = single_tweet_url("12345");
+        let mut transport = ReplayTransport::new();
+        transport.insert(
+            "POST",
+            "https://api.x.com/1.1/guest/activate.json",
+            ReplayResponse::new(200, json!({"guest_token": "gt-123"}).to_string()),
+        );
+        transport.insert(
+            "GET",
+            &expected_url,
+            ReplayResponse::new(403, r#"{"errors":[{"message":"Could not authenticate you"}]}"#),
+        );
+        let client = replay_test_client(transport);
+        let config = replay_test_config();
+        let ctx = Ctx {
+            client: &client,
+            config: &config,
+        };
+        let err = TwitterExtractor
+            .extract(&ctx, Url::parse("https://x.com/alice/status/12345").unwrap())
+            .await
+            .expect_err("403 must fail");
+        let message = err.to_string();
+        assert!(message.contains("authentication required"), "{message}");
+        assert!(message.contains("--cookies"), "{message}");
+    }
+
 }
