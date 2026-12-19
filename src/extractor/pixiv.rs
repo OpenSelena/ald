@@ -92,7 +92,7 @@ fn is_pixiv_media_host(host: &str) -> bool {
 fn parse_mode(url: &Url) -> Option<Mode> {
     let host = url.host_str()?.to_ascii_lowercase();
     if is_pixiv_media_host(&host) {
-        let last = url.path_segments()?.filter(|s| !s.is_empty()).next_back()?;
+        let last = url.path_segments()?.rfind(|s| !s.is_empty())?;
         let stem = last.split('.').next().unwrap_or(last);
         let id: String = stem.chars().take_while(|c| c.is_ascii_digit()).collect();
         if id.is_empty() {
