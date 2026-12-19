@@ -521,7 +521,10 @@ mod tests {
             parse_mode(&Url::parse("https://i.imgur.com/abc1234.gifv").unwrap()),
             Some(Mode::Image { key }) if key == "abc1234"
         ));
-        assert!(parse_mode(&Url::parse("https://i.imgur.com/abc1234.png").unwrap()).is_none());
+        assert!(matches!(
+            parse_mode(&Url::parse("https://i.imgur.com/abc1234.png").unwrap()),
+            Some(Mode::Image { key }) if key == "abc1234"
+        ));
         assert!(matches!(
             parse_mode(&Url::parse("https://imgur.com/user/alice/favorites/folder/9876/cool").unwrap()),
             Some(Mode::FavoriteFolder { user, folder_id }) if user == "alice" && folder_id == "9876"

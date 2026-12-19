@@ -326,7 +326,10 @@ mod tests {
                 prefix: "myportfolio:"
             })
         );
-        assert!(parse_target(&Url::parse("https://cdn.myportfolio.com/x.jpg").unwrap()).is_none());
+        assert!(matches!(
+            parse_target(&Url::parse("https://cdn.myportfolio.com/x.jpg").unwrap()),
+            Some(Target { domain, .. }) if domain == "cdn.myportfolio.com"
+        ));
     }
 
     #[test]
