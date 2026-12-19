@@ -113,6 +113,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Lightroom and WikiFeet to `working`; the other seven observed
     failed/403/empty/reset/inconsistent results and stay `upstream-blocked`
     with run-specific rationales.
+  - Continuation batch C12 (misc galleries): SlideShare, SpeakerDeck,
+    Keenspot, Madokami, Nijie, Everia, Xasiat, and Yourlesbians already matched
+    their pinned formats (with Nijie favorite/nuita overrides) and are adopted
+    with golden tests. Live smoke (GitHub runs 50549567852, 50549987941) flipped
+    Everia, SpeakerDeck, and Yourlesbians to `working`; the other five observed
+    connection/auth/layout/403 failures and stay `upstream-blocked` with
+    run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -128,8 +135,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50543260179` on commit
-`510af60` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50549762496` on commit
+`6055025` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
