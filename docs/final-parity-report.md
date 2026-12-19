@@ -50,6 +50,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     `working`; Comick/MangaPark/Mangoxo observed GitHub-runner 403/405/network
     failures and MangaFreak/Manganelo empty results, so they stay
     `upstream-blocked` with run-specific rationales.
+  - Continuation batch C4 (image hosts): Imgur, Pixeldrain, Gofile, Bunkr,
+    Chevereto sites, and ImageChest adopt their pinned formats (including
+    Imgur album and Pixeldrain album/folder overrides, Chevereto
+    `{user}/{album}` directory, and ImageChest gallery formats) with golden
+    tests. Live smoke (GitHub runs 50523267332, 50523922307) flipped Imgur,
+    Pixeldrain, and ImageChest to `working`; Bunkr/Gofile/Chevereto observed
+    GitHub-runner 403/API/empty results and stay `upstream-blocked` with
+    run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -65,8 +73,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50521983688` on commit
-`50e2804` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50523969447` on commit
+`b7c48ed` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

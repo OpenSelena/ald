@@ -152,7 +152,7 @@
       "status": "upstream-blocked"
     },
     "bunkr": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50523267332/50523922307 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://bunkr.ac/a/Lktg9Keq",
       "status": "upstream-blocked"
     },
@@ -167,7 +167,7 @@
       "status": "upstream-blocked"
     },
     "chevereto": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50523267332/50523922307 observed empty success (no listing links scraped by the runner).",
       "smoke_url": "https://imglike.com/albertthomas9",
       "status": "upstream-blocked"
     },
@@ -372,7 +372,7 @@
       "status": "upstream-blocked"
     },
     "gofile": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50523267332/50523922307 observed API request failure from the runner.",
       "smoke_url": "https://gofile.io/d/7fd4a36a-c1dd-49ff-9223-d93f7d24093f",
       "status": "upstream-blocked"
     },
@@ -412,9 +412,9 @@
       "status": "upstream-blocked"
     },
     "imagechest": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: gallery smoke URL extracted 3 items in GitHub smoke runs 50523267332 and 50523922307.",
       "smoke_url": "https://imgchest.com/p/3na7kr3by8d",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imagefap": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -457,9 +457,9 @@
       "status": "upstream-blocked"
     },
     "imgur": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: single-image smoke URL extracted 1 item in GitHub smoke runs 50523267332 and 50523922307.",
       "smoke_url": "http://imgur.com/0gybAXR",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imhentai": {
       "rationale": "Offline regressions cover gallery metadata parsing, MirHentai/Mirror hosts, fallback image extension chains, and listing pagination; live status pending smoke.",
@@ -817,9 +817,9 @@
       "status": "upstream-blocked"
     },
     "pixeldrain": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: folder smoke URL extracted 1 item in GitHub smoke runs 50523267332 and 50523922307.",
       "smoke_url": "https://pixeldrain.com/api/filesystem/8xz8hcYJ",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pixiv": {
       "rationale": "Live-verified 2026-12-19: artworks smoke URL extracted 1 item unauthenticated in GitHub smoke run 50473420331.",
