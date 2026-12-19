@@ -209,6 +209,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("myportfolio", "{category}/{user}/{title}", "{num:>02}.{extension}", "{user}_{filename}"),
         ("lightroom", "{category}/{user}/{title}", "{num:>04}_{id}.{extension}", "{id}"),
         ("desktopography", "{category}", "{filename}.{extension}", "{filename}"),
+        // Continuation batch C12 (misc galleries)
+        ("slideshare", "{category}/{user}", "{presentation}-{num:>02}.{extension}", "{presentation}_{num}"),
+        ("speakerdeck", "{category}/{user}", "{presentation}-{num:>02}.{extension}", "{presentation}_{num}"),
+        ("keenspot", "{category}/{comic}", "{filename}.{extension}", "{comic}_{filename}"),
+        ("madokami", "{category}/{manga}", "{filename}.{extension}", "{chapter_id}"),
+        ("nijie", "{category}/{user_id}", "{image_id}_p{num}.{extension}", "{image_id}_{num}"),
+        ("everia", "{category}/{title}", "{filename}.{extension}", "{post_url}_{num}"),
+        ("xasiat", "{category}/{title}", "{filename}.{extension}", "{album_url}_{num}"),
+        ("yourlesbians", "{category}/{title}", "{num:>03} {filename}.{extension}", "{title}/{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -371,6 +380,15 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("myportfolio", vec![("category", "myportfolio"), ("user", "andrew"), ("title", "Project"), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "myportfolio/andrew/Project", "02.jpg", "andrew_photo"),
         ("lightroom", vec![("category", "lightroom"), ("user", "user1"), ("title", "Album"), ("num", "12"), ("id", "asset1"), ("extension", "jpg")], "lightroom/user1/Album", "0012_asset1.jpg", "asset1"),
         ("desktopography", vec![("category", "desktopography"), ("filename", "wallpaper"), ("extension", "jpg")], "desktopography", "wallpaper.jpg", "wallpaper"),
+        ("slideshare", vec![("category", "slideshare"), ("user", "alice"), ("presentation", "123"), ("num", "2"), ("extension", "jpg")], "slideshare/alice", "123-02.jpg", "123_2"),
+        ("speakerdeck", vec![("category", "speakerdeck"), ("user", "alice"), ("presentation", "123"), ("num", "2"), ("extension", "jpg")], "speakerdeck/alice", "123-02.jpg", "123_2"),
+        ("keenspot", vec![("category", "keenspot"), ("comic", "Comic"), ("filename", "strip1"), ("extension", "jpg")], "keenspot/Comic", "strip1.jpg", "Comic_strip1"),
+        ("madokami", vec![("category", "madokami"), ("manga", "Manga"), ("chapter_id", "ch1"), ("filename", "file"), ("extension", "zip")], "madokami/Manga", "file.zip", "ch1"),
+        ("nijie", vec![("category", "nijie"), ("user_id", "123"), ("image_id", "999"), ("num", "0"), ("extension", "jpg")], "nijie/123", "999_p0.jpg", "999_0"),
+        ("nijie", vec![("category", "nijie"), ("user_id", "123"), ("image_id", "999"), ("num", "0"), ("extension", "jpg"), ("_directory_format", "{category}/bookmarks/{user_id}"), ("_archive_format", "f_{user_id}_{image_id}_{num}")], "nijie/bookmarks/123", "999_p0.jpg", "f_123_999_0"),
+        ("everia", vec![("category", "everia"), ("title", "Post"), ("post_url", "https://example.com/post"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "everia/Post", "img.jpg", "https://example.com/post_2"),
+        ("xasiat", vec![("category", "xasiat"), ("title", "Album"), ("album_url", "https://example.com/a"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "xasiat/Album", "img.jpg", "https://example.com/a_2"),
+        ("yourlesbians", vec![("category", "yourlesbians"), ("title", "Album"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "yourlesbians/Album", "002 img.jpg", "Album/2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

@@ -465,6 +465,36 @@ impl Extractor for NijieExtractor {
                     )
                     .await
                     {
+                        if let Some(uid) = user_id.as_deref() {
+                            match kind {
+                                ListingKind::Favorite => {
+                                    for item in &mut work_items {
+                                        item.fields.insert(
+                                            "_directory_format".into(),
+                                            "{category}/bookmarks/{user_id}".into(),
+                                        );
+                                        item.fields.insert(
+                                            "_archive_format".into(),
+                                            "f_{user_id}_{image_id}_{num}".into(),
+                                        );
+                                    }
+                                }
+                                ListingKind::Nuita => {
+                                    for item in &mut work_items {
+                                        item.fields.insert(
+                                            "_directory_format".into(),
+                                            "{category}/nuita/{user_id}".into(),
+                                        );
+                                        item.fields.insert(
+                                            "_archive_format".into(),
+                                            "n_{user_id}_{image_id}_{num}".into(),
+                                        );
+                                    }
+                                }
+                                _ => {}
+                            }
+                            let _ = uid;
+                        }
                         items.append(&mut work_items);
                     }
                 }
