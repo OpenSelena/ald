@@ -1,6 +1,6 @@
 use ald::cli::Cli;
 use ald::config::RuntimeConfig;
-use ald::extractor::{self, Ctx, Extractor};
+use ald::extractor::{self, Ctx};
 use ald::http::{Client, HttpOptions, ReplayResponse, ReplayTransport};
 use clap::Parser;
 use std::time::{SystemTime, UNIX_EPOCH};
