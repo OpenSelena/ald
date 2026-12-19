@@ -441,38 +441,56 @@ async fn scrolller_contract_uses_admin_headers_and_is_nsfw_variables() {
 
     let subreddit_url = "https://scrolller.com/r/Landscapes?filter=pictures";
     let mut transport = ReplayTransport::new();
-    transport.insert(
+    transport.insert_sequence(
         "POST",
         admin,
-        ReplayResponse::new(
-            200,
-            json!({
-                "data": {
-                    "getSubreddit": {
-                        "id": 7,
-                        "isNsfw": false,
-                        "children": {
-                            "iterator": "",
-                            "items": [{
-                                "id": 42,
-                                "title": "Post",
-                                "subredditTitle": "Landscapes",
-                                "mediaSources": [
-                                    {"url": "https://cdn.scrolller.com/a.jpg", "width": 100, "isOptimized": false}
-                                ]
-                            }]
+        [
+            ReplayResponse::new(
+                200,
+                json!({
+                    "data": {
+                        "getSubreddit": {
+                            "id": 7,
+                            "isNsfw": false,
+                            "children": {
+                                "iterator": "next-page",
+                                "items": [{
+                                    "id": 42,
+                                    "title": "Post",
+                                    "subredditTitle": "Landscapes",
+                                    "mediaSources": [
+                                        {"url": "https://cdn.scrolller.com/a.jpg", "width": 100, "isOptimized": false}
+                                    ]
+                                }]
+                            }
                         }
                     }
-                }
-            })
-            .to_string(),
-        ),
+                })
+                .to_string(),
+            ),
+            ReplayResponse::new(
+                200,
+                json!({
+                    "data": {
+                        "getSubredditChildren": {
+                            "iterator": "",
+                            "items": []
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+        ],
     );
     let (extraction, requests) = extract(subreddit_url, &config, transport).await;
     assert_eq!(extraction.items.len(), 1);
-    let body: Value = serde_json::from_str(&requests[0].body_text()).unwrap();
-    assert_eq!(body["variables"]["url"], "/r/Landscapes");
-    assert_eq!(body["variables"]["filter"], "PICTURE");
+    assert_eq!(requests.len(), 2);
+    let first_body: Value = serde_json::from_str(&requests[0].body_text()).unwrap();
+    assert_eq!(first_body["variables"]["url"], "/r/Landscapes");
+    assert_eq!(first_body["variables"]["filter"], "PICTURE");
+    assert_eq!(first_body["variables"]["limit"], 50);
+    let body: Value = serde_json::from_str(&requests[1].body_text()).unwrap();
+    assert_eq!(body["variables"]["iterator"], "next-page");
     assert_eq!(body["variables"]["isNsfw"], false);
     assert_eq!(body["variables"]["limit"], 50);
     let query = body["query"].as_str().unwrap();
@@ -491,8 +509,8 @@ async fn mangapark_contract_and_chapter_metadata() {
             200,
             json!({
                 "data": {
-                    "get_comicChapterList": {
-                        "data": [{
+                    "get_comicChapterList": [{
+                        "data": {
                             "id": "98765",
                             "dname": "Ch. 1",
                             "title": "",
@@ -501,8 +519,8 @@ async fn mangapark_contract_and_chapter_metadata() {
                             "srcTitle": "src",
                             "sourceId": 1,
                             "dateCreate": 1700000000000u64
-                        }]
-                    }
+                        }
+                    }]
                 }
             })
             .to_string(),
