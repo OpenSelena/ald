@@ -502,25 +502,27 @@ async fn refresh_app_token(ctx: &Ctx<'_>, refresh_token: &str) -> Result<(String
         "{:x}",
         Md5::digest(format!("{time_str}{PIXIV_HASH_SECRET}").as_bytes())
     );
-    let resp = ctx
+    let headers = [
+        ("User-Agent", PIXIV_IOS_UA),
+        ("Referer", "https://app-api.pixiv.net/"),
+        ("X-Client-Time", time_str.as_str()),
+        ("X-Client-Hash", hash_hex.as_str()),
+    ];
+    let (status, bytes) = ctx
         .client
-        .raw()
-        .post("https://oauth.secure.pixiv.net/auth/token")
-        .header(reqwest::header::USER_AGENT, PIXIV_IOS_UA)
-        .header(reqwest::header::REFERER, "https://app-api.pixiv.net/")
-        .header("X-Client-Time", time_str)
-        .header("X-Client-Hash", hash_hex)
-        .form(&[
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("grant_type", "refresh_token"),
-            ("refresh_token", refresh_token),
-            ("get_secure_url", "1"),
-        ])
-        .send()
+        .post_form_status(
+            "https://oauth.secure.pixiv.net/auth/token",
+            &[
+                ("client_id", client_id),
+                ("client_secret", client_secret),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh_token),
+                ("get_secure_url", "1"),
+            ],
+            &headers,
+        )
         .await?;
-    let status = resp.status().as_u16();
-    let data: Value = resp.json().await?;
+    let data: Value = serde_json::from_slice(&bytes)?;
     if status >= 400 || data.get("has_error").and_then(Value::as_bool) == Some(true) {
         return Err(anyhow!("pixiv OAuth refresh failed: {data}"));
     }

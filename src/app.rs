@@ -19,7 +19,7 @@ use crate::filter::{
     check_date_bounds, eval_expr, parse_date_epoch, CategoryFilter, DateVerdict, RangeDecision,
     RangeMatcher, TagFilter,
 };
-use crate::http::{sleep_range_ms, Client, HttpOptions};
+use crate::http::{sleep_range_ms, Client, HttpOptions, ReplayTransport};
 use crate::postprocess::{
     self, ActionControl, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
 };
@@ -454,7 +454,54 @@ fn update_input_files(tracked: &[TrackedInputFile], failed_inputs: &HashSet<Stri
     }
 }
 
+fn build_http_client(
+    opts: &HttpOptions,
+    replay: Option<&ReplayTransport>,
+) -> Result<Client> {
+    match replay {
+        Some(replay) => Client::with_replay(opts.clone(), replay.clone()),
+        None => Client::with_options(opts.clone()),
+    }
+}
+
+fn run_exit_status(
+    action_status: i32,
+    exit_override: Option<i32>,
+    failed_downloads: usize,
+) -> i32 {
+    if let Some(ec) = exit_override {
+        ec
+    } else if failed_downloads > 0 {
+        action_status | 1
+    } else {
+        action_status
+    }
+}
+
+fn finish_run(
+    action_status: i32,
+    exit_override: Option<i32>,
+    failed_downloads: usize,
+) -> Result<()> {
+    let exit_code = run_exit_status(action_status, exit_override, failed_downloads);
+    if exit_code != 0 {
+        return Err(ExitCodeError(exit_code).into());
+    }
+    Ok(())
+}
+
 pub async fn run(args: Cli) -> Result<()> {
+    run_inner(args, None).await
+}
+
+/// Offline-test seam: run the CLI with recorded HTTP responses in place of
+/// network requests.
+#[doc(hidden)]
+pub async fn run_with_replay(args: Cli, replay: ReplayTransport) -> Result<()> {
+    run_inner(args, Some(replay)).await
+}
+
+async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
     if args.list_extractors {
         for (category, name) in extractor::list() {
             println!("{category}\t{name}");
@@ -483,21 +530,24 @@ pub async fn run(args: Cli) -> Result<()> {
         return Ok(());
     }
     if let Some(mode) = parse_update_mode(args.update_check, args.update, args.update_to.as_deref()) {
-        let client = Client::with_options(HttpOptions {
-            user_agent: config.user_agent.clone(),
-            proxy: config.proxy.clone(),
-            proxy_env: config.proxy_env,
-            xff: config.xff.clone(),
-            timeout_secs: config.timeout_secs,
-            verify_tls: config.verify_tls,
-            tls12: config.tls12,
-            truststore: config.truststore.clone(),
-            ip_family: config.ip_family,
-            default_headers: config.default_headers.clone(),
-            retry_codes: config.retry_codes.clone(),
-            print_traffic: config.print_traffic,
-            ..Default::default()
-        })?;
+        let client = build_http_client(
+            &HttpOptions {
+                user_agent: config.user_agent.clone(),
+                proxy: config.proxy.clone(),
+                proxy_env: config.proxy_env,
+                xff: config.xff.clone(),
+                timeout_secs: config.timeout_secs,
+                verify_tls: config.verify_tls,
+                tls12: config.tls12,
+                truststore: config.truststore.clone(),
+                ip_family: config.ip_family,
+                default_headers: config.default_headers.clone(),
+                retry_codes: config.retry_codes.clone(),
+                print_traffic: config.print_traffic,
+                ..Default::default()
+            },
+            replay.as_ref(),
+        )?;
         return run_update(&client, mode).await;
     }
 
@@ -612,7 +662,8 @@ pub async fn run(args: Cli) -> Result<()> {
         write_pages: config.write_pages,
         print_traffic: config.print_traffic,
     };
-    let client = Client::with_options(http_opts.clone()).context("failed to initialize HTTP client")?;
+    let client = build_http_client(&http_opts, replay.as_ref())
+        .context("failed to initialize HTTP client")?;
 
     if let Some(ref expr) = config.init_expr {
         let _ = eval_expr(expr, &BTreeMap::new())
@@ -844,7 +895,7 @@ pub async fn run(args: Cli) -> Result<()> {
                 .or(config.parent_session)
                 == Some(false)
         {
-            Some(Client::with_options(http_opts.clone())?)
+            Some(build_http_client(&http_opts, replay.as_ref())?)
         } else {
             None
         };
@@ -1042,14 +1093,14 @@ pub async fn run(args: Cli) -> Result<()> {
 
     if print_only || config.get_urls || config.list_keywords {
         update_input_files(&tracked_inputs, &failed_inputs);
-        return Ok(());
+        return finish_run(action_status, exit_override, dl_state.failed);
     }
     if config.dump_json {
         if !config.jsonl {
             println!("{}", serde_json::to_string_pretty(&dump_records)?);
         }
         update_input_files(&tracked_inputs, &failed_inputs);
-        return Ok(());
+        return finish_run(action_status, exit_override, dl_state.failed);
     }
 
     if !dl_state.any_tasks {
@@ -1057,7 +1108,7 @@ pub async fn run(args: Cli) -> Result<()> {
             eprintln!("nothing to download");
         }
         update_input_files(&tracked_inputs, &failed_inputs);
-        return Ok(());
+        return finish_run(action_status, exit_override, dl_state.failed);
     }
 
     if !config.simulate {
@@ -1092,17 +1143,7 @@ pub async fn run(args: Cli) -> Result<()> {
     if config.verbose || failed > 0 {
         eprintln!("done: {downloaded} downloaded, {skipped} skipped, {failed} failed");
     }
-    let exit_code = if let Some(ec) = exit_override {
-        ec
-    } else if failed > 0 {
-        action_status | 1
-    } else {
-        action_status
-    };
-    if exit_code != 0 {
-        return Err(ExitCodeError(exit_code).into());
-    }
-    Ok(())
+    finish_run(action_status, exit_override, failed)
 }
 
 struct DownloadLoopState {

@@ -1,5 +1,6 @@
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::cookie::{CookieStore, Jar};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
@@ -67,6 +68,7 @@ impl Default for HttpOptions {
 
 pub struct Client {
     http: reqwest::Client,
+    replay: Option<ReplayTransport>,
     jar: Arc<Jar>,
     tracked_cookies: Mutex<Vec<TrackedCookie>>,
     pub user_agent: String,
@@ -112,6 +114,106 @@ impl HeadResponse {
             .iter()
             .find(|(key, _)| key.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
+    }
+}
+
+/// A recorded HTTP response used by the offline replay transport.
+#[derive(Debug, Clone)]
+pub struct ReplayResponse {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl ReplayResponse {
+    pub fn new(status: u16, body: impl Into<Vec<u8>>) -> Self {
+        Self {
+            status,
+            headers: Vec::new(),
+            body: body.into(),
+        }
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+}
+
+/// In-memory HTTP responses keyed by request method and URL.
+#[derive(Debug, Clone, Default)]
+pub struct ReplayTransport {
+    responses: BTreeMap<(String, String), ReplayResponse>,
+}
+
+impl ReplayTransport {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(
+        &mut self,
+        method: &str,
+        url: &str,
+        response: ReplayResponse,
+    ) -> Option<ReplayResponse> {
+        self.responses.insert(
+            (method.to_ascii_uppercase(), url.to_string()),
+            response,
+        )
+    }
+
+    fn lookup(&self, method: &str, url: &str) -> Option<&ReplayResponse> {
+        self.responses
+            .get(&(method.to_ascii_uppercase(), url.to_string()))
+    }
+
+}
+
+enum ClientResponse {
+    Network(reqwest::Response),
+    Replay {
+        status: reqwest::StatusCode,
+        headers: reqwest::header::HeaderMap,
+        body: Vec<u8>,
+        url: Url,
+    },
+}
+
+impl ClientResponse {
+    fn status(&self) -> reqwest::StatusCode {
+        match self {
+            Self::Network(resp) => resp.status(),
+            Self::Replay { status, .. } => *status,
+        }
+    }
+
+    fn headers(&self) -> &reqwest::header::HeaderMap {
+        match self {
+            Self::Network(resp) => resp.headers(),
+            Self::Replay { headers, .. } => headers,
+        }
+    }
+
+    fn url(&self) -> &Url {
+        match self {
+            Self::Network(resp) => resp.url(),
+            Self::Replay { url, .. } => url,
+        }
+    }
+
+    async fn bytes(self) -> Result<Vec<u8>> {
+        match self {
+            Self::Network(resp) => Ok(resp.bytes().await?.to_vec()),
+            Self::Replay { body, .. } => Ok(body),
+        }
+    }
+
+    async fn text(self) -> Result<String> {
+        match self {
+            Self::Network(resp) => Ok(resp.text().await?),
+            Self::Replay { body, .. } => Ok(String::from_utf8_lossy(&body).into_owned()),
+        }
     }
 }
 
@@ -178,6 +280,7 @@ impl Client {
         })?;
         Ok(Self {
             http,
+            replay: None,
             jar,
             tracked_cookies: Mutex::new(tracked),
             user_agent: ua,
@@ -202,8 +305,66 @@ impl Client {
         })
     }
 
-    pub fn raw(&self) -> &reqwest::Client {
-        &self.http
+    pub fn with_replay(opts: HttpOptions, replay: ReplayTransport) -> Result<Self> {
+        let mut client = Self::with_options(opts)?;
+        client.replay = Some(replay);
+        Ok(client)
+    }
+
+    fn replay_response_opt(&self, method: &str, url: &str) -> Result<Option<ClientResponse>> {
+        let replay = self
+            .replay
+            .as_ref()
+            .ok_or_else(|| anyhow!("HTTP replay transport is not configured"))?;
+        let Some(recorded) = replay.lookup(method, url) else {
+            return Ok(None);
+        };
+        let status = reqwest::StatusCode::from_u16(recorded.status)
+            .with_context(|| {
+                format!(
+                    "invalid recorded HTTP status {} for {method} {url}",
+                    recorded.status
+                )
+            })?;
+        let mut headers = reqwest::header::HeaderMap::new();
+        for (name, value) in &recorded.headers {
+            let header_name =
+                reqwest::header::HeaderName::from_bytes(name.as_bytes()).with_context(|| {
+                    format!("invalid recorded header name '{name}' for {method} {url}")
+                })?;
+            let header_value = reqwest::header::HeaderValue::from_str(value).with_context(|| {
+                format!("invalid recorded header value for '{name}' on {method} {url}")
+            })?;
+            headers.append(header_name, header_value);
+        }
+        let request_url = Url::parse(url).with_context(|| format!("invalid request URL {url}"))?;
+        self.record_response_cookies(url, &headers);
+        for value in headers.get_all(reqwest::header::SET_COOKIE) {
+            if let Ok(cookie) = value.to_str() {
+                self.jar.add_cookie_str(cookie, &request_url);
+            }
+        }
+        let status_display = status.as_u16();
+        let response = ClientResponse::Replay {
+            status,
+            headers,
+            body: recorded.body.clone(),
+            url: request_url,
+        };
+        self.log_traffic(&format!("{status_display} {method} {url} (replay)"));
+        Ok(Some(response))
+    }
+
+    fn replay_response(&self, method: &str, url: &str) -> Result<ClientResponse> {
+        self.replay_response_opt(method, url)?
+            .ok_or_else(|| anyhow!("no recorded HTTP response for {method} {url}"))
+    }
+
+    pub fn raw(&self) -> Result<&reqwest::Client> {
+        if self.replay.is_some() {
+            bail!("network access is disabled in HTTP replay mode");
+        }
+        Ok(&self.http)
     }
 
     pub fn verify_tls_enabled(&self) -> bool {
@@ -215,6 +376,9 @@ impl Client {
     }
 
     pub fn client_with_verify(&self, verify_tls: bool) -> Result<reqwest::Client> {
+        if self.replay.is_some() {
+            bail!("network access is disabled in HTTP replay mode");
+        }
         if verify_tls == self.verify_tls {
             return Ok(self.http.clone());
         }
@@ -422,6 +586,24 @@ impl Client {
 
     /// HEAD request returning status and headers without failing on 4xx.
     pub async fn head(&self, url: &str, headers: &[(&str, &str)]) -> Result<HeadResponse> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("HEAD", url)?;
+            let status = resp.status();
+            let response_headers: Vec<(String, String)> = resp
+                .headers()
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.as_str().to_string(),
+                        value.to_str().unwrap_or("").to_string(),
+                    )
+                })
+                .collect();
+            return Ok(HeadResponse {
+                status: status.as_u16(),
+                headers: response_headers,
+            });
+        }
         let mut last_err = None;
         for attempt in 0..=self.retries {
             self.pace_request().await;
@@ -483,6 +665,27 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>)> {
+        if self.replay.is_some() {
+            for method in ["HEAD", "GET"] {
+                let Some(resp) = self.replay_response_opt(method, url)? else {
+                    if method == "HEAD" {
+                        continue;
+                    }
+                    bail!("no recorded HTTP response for {method} {url}");
+                };
+                let status = resp.status().as_u16();
+                if status == 405 && method == "HEAD" {
+                    continue;
+                }
+                let location = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                return Ok((status, location));
+            }
+            bail!("redirect check failed for {url}");
+        }
         let client = self.no_redirect_client()?;
         for method in [reqwest::Method::HEAD, reqwest::Method::GET] {
             self.pace_request().await;
@@ -515,6 +718,24 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<HeadResponse> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("HEAD", url)?;
+            let status = resp.status().as_u16();
+            let response_headers = resp
+                .headers()
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.as_str().to_string(),
+                        value.to_str().unwrap_or("").to_string(),
+                    )
+                })
+                .collect();
+            return Ok(HeadResponse {
+                status,
+                headers: response_headers,
+            });
+        }
         let client = self.no_redirect_client()?;
         self.pace_request().await;
         let mut req = client.head(url);
@@ -543,6 +764,16 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, String)> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("GET", url)?;
+            let status = resp.status().as_u16();
+            let body = resp
+                .text()
+                .await
+                .with_context(|| format!("failed to read body of {url}"))?;
+            self.maybe_dump_page(url, "html", body.as_bytes());
+            return Ok((status, body));
+        }
         self.pace_request().await;
         self.log_traffic(&format!("GET {url}"));
         let mut req = self.http.get(url);
@@ -567,7 +798,7 @@ impl Client {
             .bytes()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
-        Ok(bytes.to_vec())
+        Ok(bytes)
     }
 
     pub async fn get_text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String> {
@@ -640,6 +871,19 @@ impl Client {
         body: &serde_json::Value,
         headers: &[(&str, &str)],
     ) -> Result<serde_json::Value> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("POST", url)?;
+            let status = resp.status();
+            let bytes = resp
+                .bytes()
+                .await
+                .with_context(|| format!("failed to read body of {url}"))?;
+            if !status.is_success() {
+                let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+                bail!("POST {url} failed with {status}: {snippet}");
+            }
+            return serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"));
+        }
         self.pace_request().await;
         let mut req = self.http.post(url).json(body);
         for (name, value) in headers {
@@ -659,13 +903,23 @@ impl Client {
         serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))
     }
 
-    /// POST form-urlencoded key-value pairs and return the raw response body.
-    pub async fn post_form(
+    /// POST form-urlencoded key-value pairs and return status and raw body
+    /// without failing on non-success responses.
+    pub async fn post_form_status(
         &self,
         url: &str,
         form: &[(&str, &str)],
         headers: &[(&str, &str)],
-    ) -> Result<Vec<u8>> {
+    ) -> Result<(u16, Vec<u8>)> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("POST", url)?;
+            let status = resp.status().as_u16();
+            let bytes = resp
+                .bytes()
+                .await
+                .with_context(|| format!("failed to read body of {url}"))?;
+            return Ok((status, bytes));
+        }
         self.pace_request().await;
         let mut req = self.http.post(url).form(form);
         for (name, value) in headers {
@@ -673,16 +927,29 @@ impl Client {
         }
         let resp = req.send().await.with_context(|| format!("POST {url}"))?;
         self.record_response_cookies(url, resp.headers());
-        let status = resp.status();
+        let status = resp.status().as_u16();
         let bytes = resp
             .bytes()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
+        Ok((status, bytes.to_vec()))
+    }
+
+    /// POST form-urlencoded key-value pairs and return the raw response body.
+    pub async fn post_form(
+        &self,
+        url: &str,
+        form: &[(&str, &str)],
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        let (status, bytes) = self.post_form_status(url, form, headers).await?;
+        let status = reqwest::StatusCode::from_u16(status)
+            .unwrap_or(reqwest::StatusCode::INTERNAL_SERVER_ERROR);
         if !status.is_success() {
             let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
             bail!("POST {url} failed with {status}: {snippet}");
         }
-        Ok(bytes.to_vec())
+        Ok(bytes)
     }
 
     /// POST form-urlencoded key-value pairs and parse the JSON response.
@@ -702,6 +969,20 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>, String)> {
+        if self.replay.is_some() {
+            let resp = self.replay_response("POST", url)?;
+            let status = resp.status().as_u16();
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
+            let body = resp
+                .text()
+                .await
+                .with_context(|| format!("failed to read body of {url}"))?;
+            return Ok((status, location, body));
+        }
         let client = self.no_redirect_client()?;
         self.pace_request().await;
         let mut req = client.post(url);
@@ -723,7 +1004,33 @@ impl Client {
         Ok((status, location, body))
     }
 
-    async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<reqwest::Response> {
+    async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<ClientResponse> {
+        if self.replay.is_some() {
+            let mut last_err = None;
+            for attempt in 0..=self.retries {
+                let resp = self.replay_response("GET", url)?;
+                let status = resp.status();
+                if status.is_success() {
+                    return Ok(resp);
+                }
+                let wait_ms =
+                    self.retry_wait_ms(Some(status.as_u16()), attempt, Some(resp.headers()));
+                let retryable =
+                    status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+                let body = resp.text().await.unwrap_or_default();
+                self.maybe_dump_page(url, "err.html", body.as_bytes());
+                let snippet: String = body.chars().take(200).collect();
+                if !retryable {
+                    bail!("GET {url} failed with {status}: {snippet}");
+                }
+                last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
+                if attempt < self.retries {
+                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                    continue;
+                }
+            }
+            return Err(last_err.unwrap_or_else(|| anyhow!("GET {url} failed")));
+        }
         let mut last_err = None;
         for attempt in 0..=self.retries {
             self.pace_request().await;
@@ -733,12 +1040,13 @@ impl Client {
                 req = req.header(*name, *value);
             }
             match req.send().await {
-                Ok(resp) if resp.status().is_success() => {
-                    self.record_response_cookies(url, resp.headers());
-                    self.log_traffic(&format!("{} GET {url}", resp.status()));
-                    return Ok(resp);
-                }
                 Ok(resp) => {
+                    let resp = ClientResponse::Network(resp);
+                    if resp.status().is_success() {
+                        self.record_response_cookies(url, resp.headers());
+                        self.log_traffic(&format!("{} GET {url}", resp.status()));
+                        return Ok(resp);
+                    }
                     self.record_response_cookies(url, resp.headers());
                     let status = resp.status();
                     self.log_traffic(&format!("{status} GET {url}"));

@@ -49,3 +49,40 @@ URL resolution follows one shared order:
 
 Host-agnostic `lolisafe` is never auto-selected because its upstream domains are
 user-configured; use the explicit `lolisafe:<url>` prefix when needed.
+
+## Offline HTTP replay
+
+`tests/fixtures/http_replay.json` contains recorded public HTTP responses from
+`e621.net` (populated post, legitimately empty tag search, missing-post error,
+and a queued artist lookup), plus one explicitly marked synthetic `404` for the
+queued artist feed to exercise queued-child failure. Responses store only
+method, URL, status, `content-type` header, and body; no cookies, tokens, or
+credentials are present.
+
+`tests/http_replay.rs` exercises the production extraction path offline:
+
+1. `resolve_input` resolves the raw input to an extractor and category.
+2. `Extractor::extract_stream` runs the real extractor through the streaming
+   entry point used by the CLI.
+3. `http::Client::with_replay` serves recorded responses at the HTTP-client
+   boundary. Unrecorded requests return an error immediately and never fall
+   back to the network. The network escape hatches (`raw()` and
+   `client_with_verify()`) also return errors in replay mode. No extractor has
+   replay-specific hooks.
+
+The replay harness enforces failure semantics:
+
+- A case marked `populated` fails if extraction errors or yields zero items.
+- A wrong category or fallback selection fails before extraction.
+- A case marked `error` fails if extraction succeeds, catching swallowed
+  errors.
+- A case marked `empty` must return an explicit empty outcome (no items and no
+  queued URLs) and remains a valid result.
+- Queued-child extraction failures mark the command as failed in normal,
+  simulate, and URL-printing modes, while legitimately empty resources exit
+  successfully in those modes.
+
+Responses are replayed by exact request method and URL, so refreshed fixtures
+also document the exact request URLs ALD sends. Add new responses with
+provenance notes, mark synthetic responses explicitly, and review the diff
+before committing.

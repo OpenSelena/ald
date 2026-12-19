@@ -8,7 +8,7 @@ use url::Url;
 
 use crate::extractor::oauth::{DEVIANTART_DEFAULT_CLIENT_ID, DEVIANTART_DEFAULT_CLIENT_SECRET};
 use crate::extractor::{extension_from_url, join_url, Ctx, Extractor, Extraction, MediaItem};
-use crate::oauth::{oauth2_refresh_bearer, resolve_token_value};
+use crate::oauth::{basic_auth_header, oauth2_refresh_bearer, resolve_token_value};
 
 const ROOT: &str = "https://www.deviantart.com";
 const DEFAULT_AVATAR: &str = "https://a.deviantart.net/avatars/default.gif";
@@ -447,7 +447,7 @@ async fn api_bearer_header(ctx: &Ctx<'_>, allow_public: bool) -> Result<Option<S
             return Ok(Some(cached));
         }
         let bearer = oauth2_refresh_bearer(
-            ctx.client.raw(),
+            ctx.client,
             "https://www.deviantart.com/oauth2/token",
             &client_id,
             &client_secret,
@@ -465,18 +465,19 @@ async fn api_bearer_header(ctx: &Ctx<'_>, allow_public: bool) -> Result<Option<S
     if let Some(cached) = ctx.cache_get(&cache_key) {
         return Ok(Some(cached));
     }
-    let resp = ctx
+    let auth = basic_auth_header(&client_id, &client_secret);
+    let (status, bytes) = ctx
         .client
-        .raw()
-        .post("https://www.deviantart.com/oauth2/token")
-        .basic_auth(&client_id, Some(&client_secret))
-        .form(&[("grant_type", "client_credentials")])
-        .send()
+        .post_form_status(
+            "https://www.deviantart.com/oauth2/token",
+            &[("grant_type", "client_credentials")],
+            &[("Authorization", auth.as_str())],
+        )
         .await?;
-    if !resp.status().is_success() {
+    if !(200..300).contains(&status) {
         return Ok(None);
     }
-    let json: Value = resp.json().await?;
+    let json: Value = serde_json::from_slice(&bytes)?;
     let Some(token) = json
         .get("access_token")
         .and_then(Value::as_str)

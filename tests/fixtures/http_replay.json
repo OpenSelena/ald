@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "description": "Public e621 API responses recorded live on 2026-12-19 plus one explicitly synthetic 404 response for the queued-child failure scenario. Headers are reduced to content-type; no cookies, tokens, or credentials are stored.",
+    "source": "https://e621.net",
+    "recorded_at": "2026-12-19"
+  },
+  "responses": [
+    {
+      "method": "GET",
+      "url": "https://e621.net/artists/54632.json",
+      "status": 200,
+      "headers": [
+        {
+          "name": "content-type",
+          "value": "application/json; charset=utf-8"
+        }
+      ],
+      "body": "{\"id\":54632,\"name\":\"emsibap\",\"creator_id\":338533,\"is_active\":true,\"group_name\":\"\",\"created_at\":\"2021-05-01T11:28:56.483-04:00\",\"updated_at\":\"2021-05-01T11:28:56.488-04:00\",\"other_names\":[],\"linked_user_id\":null,\"is_locked\":false,\"notes\":null,\"urls\":[{\"id\":217681,\"artist_id\":54632,\"url\":\"https://www.furaffinity.net/user/emsibap\",\"normalized_url\":\"http://www.furaffinity.net/user/emsibap/\",\"created_at\":\"2021-05-01T11:28:56.486-04:00\",\"updated_at\":\"2021-05-01T11:28:56.486-04:00\",\"is_active\":true}],\"domains\":[[\"furaffinity.net\",10]]}"
+    },
+    {
+      "method": "GET",
+      "url": "https://e621.net/posts/1.json",
+      "status": 404,
+      "headers": [
+        {
+          "name": "content-type",
+          "value": "application/json; charset=utf-8"
+        }
+      ],
+      "body": "{\"success\":false,\"reason\":\"not found\"}"
+    },
+    {
+      "method": "GET",
+      "url": "https://e621.net/posts/6933322.json",
+      "status": 200,
+      "headers": [
+        {
+          "name": "content-type",
+          "value": "application/json; charset=utf-8"
+        }
+      ],
+      "body": "{\"id\":6933322,\"created_at\":\"2026-12-15T23:24:02.533-05:00\",\"updated_at\":\"2026-12-17T04:32:17.255-05:00\",\"change_seq\":84288575,\"files\":{\"meta\":{\"md5\":\"1517d432fedcd82421170f538b4a8679\",\"ext\":\"jpg\",\"size\":1696090,\"duration\":null,\"has_sample\":true},\"original\":{\"width\":1377,\"height\":2039,\"url\":\"https://static1.e621.net/data/15/17/1517d432fedcd82421170f538b4a8679.jpg\"},\"preview\":{\"width\":256,\"height\":379,\"jpg\":\"https://static1.e621.net/data/preview/15/17/1517d432fedcd82421170f538b4a8679.jpg\",\"webp\":\"https://static1.e621.net/data/preview/15/17/1517d432fedcd82421170f538b4a8679.webp\"},\"sample\":{\"width\":850,\"height\":1259,\"jpg\":\"https://static1.e621.net/data/sample/15/17/1517d432fedcd82421170f538b4a8679.jpg\",\"webp\":\"https://static1.e621.net/data/sample/15/17/1517d432fedcd82421170f538b4a8679.webp\"}},\"uploader_id\":1612135,\"uploader_name\":\"SkyWater\",\"approver_id\":null,\"stats\":{\"score\":{\"up\":2,\"down\":-2,\"total\":0},\"fav_count\":1,\"is_favorited\":false,\"vote\":0,\"comment_count\":0,\"hotness\":4160.636672530171},\"flags\":{\"pending\":false,\"flagged\":false,\"note_locked\":false,\"status_locked\":false,\"rating_locked\":false,\"deleted\":false},\"has\":{\"parent\":false,\"children\":false,\"active_children\":false,\"notes\":false,\"sample\":true},\"relationships\":{\"parent_id\":null,\"children\":[]},\"pools\":[],\"rating\":\"s\",\"locked_tags\":[],\"sources\":[\"https://www.pixiv.net/artworks/60713455\",\"https://i.pximg.net/img-original/img/2017/01/02/01/10/14/60713455_p0.jpg\"],\"description\":\"[b][u]謹賀新年[/u][/b]\\n\\n圧倒的酉年。\\nあけました、おめでとうございます。\\nそんな感じ。\",\"tags\":[\"2017\",\"4_fingers\",\"ambiguous_anthro\",\"ambiguous_feral\",\"ambiguous_gender\",\"anthro\",\"arms_bent\",\"artist_name\",\"avian\",\"beak\",\"beak_closed\",\"bird\",\"black_body\",\"black_feathers\",\"blue_body\",\"blue_tail\",\"blue_wings\",\"bucerotiform\",\"charisuke\",\"chinese_zodiac\",\"closed_smile\",\"colored\",\"digital_drawing_(artwork)\",\"digital_media_(artwork)\",\"feathered_wings\",\"feathers\",\"featureless_crotch\",\"feral\",\"finch\",\"fingers\",\"folded_wings\",\"furrowed_eyebrows\",\"green_body\",\"green_feathers\",\"green_wings\",\"group\",\"hi_res\",\"holidays\",\"hornbill\",\"hybrid\",\"japanese_description\",\"japanese_text\",\"light\",\"lighting\",\"looking_at_viewer\",\"mouth_closed\",\"new_year\",\"no_eyebrows\",\"nude\",\"nude_ambiguous\",\"nude_anthro\",\"origami\",\"oscine\",\"paper_creature\",\"papercraft\",\"passerine\",\"post\",\"pupils\",\"purple_body\",\"purple_eyes\",\"purple_feathers\",\"red_sun\",\"round_eyes\",\"shaded\",\"smile\",\"smiling_at_viewer\",\"society_finch\",\"standing\",\"sun\",\"tail\",\"text\",\"translation_request\",\"white_beak\",\"white_sclera\",\"wings\",\"year_of_the_rooster\",\"yellow_beak\",\"yellow_eyes\"]}"
+    },
+    {
+      "method": "GET",
+      "url": "https://e621.net/posts.json?tags=ald_nonexistent_tag_zzzz&limit=320&page=1",
+      "status": 200,
+      "headers": [
+        {
+          "name": "content-type",
+          "value": "application/json; charset=utf-8"
+        }
+      ],
+      "body": "[]"
+    },
+    {
+      "method": "GET",
+      "url": "https://e621.net/posts.json?tags=emsibap&limit=320&page=1",
+      "status": 404,
+      "headers": [
+        {
+          "name": "content-type",
+          "value": "application/json; charset=utf-8"
+        }
+      ],
+      "body": "{\"success\":false,\"reason\":\"not found\"}",
+      "synthetic": true,
+      "note": "Synthetic 404 recorded to force the queued child failure path; not captured from upstream."
+    }
+  ],
+  "cases": [
+    {
+      "name": "populated e621 post",
+      "input": "https://e621.net/posts/6933322",
+      "expected_category": "e621",
+      "expectation": "populated"
+    },
+    {
+      "name": "legitimately empty e621 tag search",
+      "input": "https://e621.net/posts?tags=ald_nonexistent_tag_zzzz",
+      "expected_category": "e621",
+      "expectation": "empty"
+    },
+    {
+      "name": "missing e621 post fails extraction",
+      "input": "https://e621.net/posts/1",
+      "expected_category": "e621",
+      "expectation": "error",
+      "error_contains": "404"
+    }
+  ]
+}

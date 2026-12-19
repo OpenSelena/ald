@@ -767,7 +767,13 @@ async fn try_once(
         },
         _ => None,
     };
-    let raw_client = override_client.as_ref().unwrap_or_else(|| client.raw());
+    let raw_client = match override_client.as_ref() {
+        Some(client) => client,
+        None => match client.raw() {
+            Ok(client) => client,
+            Err(err) => return AttemptResult::Fatal(format!("{err:#}")),
+        },
+    };
 
     let mut req = if let Some(form_json) = task.fields.get("_http_post_form") {
         let pairs: Vec<(String, String)> = match serde_json::from_str(form_json) {

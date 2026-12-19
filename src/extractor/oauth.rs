@@ -248,13 +248,10 @@ async fn run_oauth1(ctx: &Ctx<'_>, flow: OAuth1Flow<'_>) -> Result<()> {
 
     let req_resp = ctx
         .client
-        .raw()
-        .get(flow.request_token_url)
-        .header(reqwest::header::AUTHORIZATION, auth_header)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
+        .get_text(
+            flow.request_token_url,
+            &[("Authorization", auth_header.as_str())],
+        )
         .await?;
     let req_params = url::form_urlencoded::parse(req_resp.as_bytes())
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -297,13 +294,10 @@ async fn run_oauth1(ctx: &Ctx<'_>, flow: OAuth1Flow<'_>) -> Result<()> {
     )?;
     let access_resp = ctx
         .client
-        .raw()
-        .get(flow.access_token_url)
-        .header(reqwest::header::AUTHORIZATION, access_header)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
+        .get_text(
+            flow.access_token_url,
+            &[("Authorization", access_header.as_str())],
+        )
         .await?;
     let access_params = url::form_urlencoded::parse(access_resp.as_bytes())
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -365,7 +359,7 @@ async fn run_oauth2(ctx: &Ctx<'_>, flow: OAuth2Flow<'_>) -> Result<()> {
         .ok_or_else(|| anyhow!("oauth:{category}: missing authorization code"))?;
 
     let (status, data) = post_form_json(
-        ctx.client.raw(),
+        ctx.client,
         flow.token_url,
         &[
             ("grant_type", "authorization_code"),
@@ -438,7 +432,7 @@ async fn run_pixiv(ctx: &Ctx<'_>) -> Result<()> {
         .ok_or_else(|| anyhow!("oauth:pixiv: no authorization code entered"))?;
 
     let (status, data) = post_form_json(
-        ctx.client.raw(),
+        ctx.client,
         "https://oauth.secure.pixiv.net/auth/token",
         &[
             ("client_id", client_id),
@@ -511,7 +505,7 @@ async fn resolve_mastodon_app(
     eprintln!("Registering OAuth application for Mastodon instance '{instance}'...");
     let client_name = format!("ald:{}", random_token(8));
     let (status, data) = post_form_json(
-        ctx.client.raw(),
+        ctx.client,
         &format!("https://{instance}/api/v1/apps"),
         &[
             ("client_name", client_name.as_str()),

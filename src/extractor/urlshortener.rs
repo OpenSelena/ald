@@ -1,7 +1,6 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use regex::Regex;
-use reqwest::redirect::Policy;
 use std::sync::OnceLock;
 use url::Url;
 
@@ -66,36 +65,8 @@ impl Extractor for UrlshortenerExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let host = shortener_host(&url)
-            .ok_or_else(|| anyhow!("unsupported shortener URL: {url}"))?;
-
-        if host == "t.co" {
-            // t.co responds with HTTP 301/302 Location when no browser User-Agent is sent,
-            // and 200 HTML meta-refresh when a browser User-Agent is present.
-            let bare = reqwest::Client::builder()
-                .redirect(Policy::none())
-                .build()?;
-            let resp = bare.get(url.as_str()).send().await?;
-            if let Some(loc) = resp
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|loc| resolve_target(&url, loc))
-            {
-                return Ok(Extraction {
-                    items: Vec::new(),
-                    queue: vec![loc],
-                });
-            }
-            let body = resp.text().await.unwrap_or_default();
-            if let Some(target) = extract_html_redirect(&body).and_then(|t| resolve_target(&url, &t))
-            {
-                return Ok(Extraction {
-                    items: Vec::new(),
-                    queue: vec![target],
-                });
-            }
-            return Err(anyhow!("urlshortener: unable to resolve t.co link {url}"));
+        if shortener_host(&url).is_none() {
+            return Err(anyhow!("unsupported shortener URL: {url}"));
         }
 
         let (_status, location) = ctx.client.redirect_location(url.as_str(), &[]).await?;

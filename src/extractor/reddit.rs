@@ -332,7 +332,7 @@ impl Extractor for RedditExtractor {
                 Some(cached)
             } else {
                 let fresh = oauth2_refresh_bearer(
-                    ctx.client.raw(),
+                    ctx.client,
                     "https://www.reddit.com/api/v1/access_token",
                     client_id,
                     "",

@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::{form_urlencoded, Url};
 
 use crate::config::RuntimeConfig;
+use crate::http::Client;
 
 pub const REDIRECT_URI_LOCALHOST: &str = "http://localhost:6414/";
 pub const REDIRECT_URI_HTTPS: &str = "https://mikf.github.io/gallery-dl/oauth-redirect.html";
@@ -479,33 +480,38 @@ pub async fn recv_localhost_callback(host: &str, port: u16) -> Result<BTreeMap<S
     .await?
 }
 
+pub fn basic_auth_header(user: &str, pass: &str) -> String {
+    format!("Basic {}", STANDARD.encode(format!("{user}:{pass}")))
+}
+
 pub async fn post_form_json(
-    client: &reqwest::Client,
+    client: &Client,
     url: &str,
     form: &[(&str, &str)],
     basic_auth: Option<(&str, &str)>,
     user_agent: Option<&str>,
 ) -> Result<(u16, Value)> {
-    let mut req = client
-        .post(url)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .form(form);
+    let mut owned_headers: Vec<(String, String)> =
+        vec![("Accept".into(), "application/json".into())];
     if let Some((user, pass)) = basic_auth {
-        req = req.basic_auth(user, Some(pass));
+        owned_headers.push(("Authorization".into(), basic_auth_header(user, pass)));
     }
     if let Some(ua) = user_agent {
-        req = req.header(reqwest::header::USER_AGENT, ua);
+        owned_headers.push(("User-Agent".into(), ua.to_string()));
     }
-    let resp = req.send().await?;
-    let status = resp.status().as_u16();
-    let text = resp.text().await?;
+    let headers: Vec<(&str, &str)> = owned_headers
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    let (status, bytes) = client.post_form_status(url, form, &headers).await?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
     let json = serde_json::from_str::<Value>(&text)
         .with_context(|| format!("expected JSON from {url} (HTTP {status}): {text}"))?;
     Ok((status, json))
 }
 
 pub async fn oauth2_refresh_bearer(
-    client: &reqwest::Client,
+    client: &Client,
     token_url: &str,
     client_id: &str,
     client_secret: &str,
