@@ -157,9 +157,9 @@
       "status": "upstream-blocked"
     },
     "catbox": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19/20: album smoke URL extracted 3 items in GitHub smoke runs 50528489290, 50530909344, and 50532074955.",
       "smoke_url": "https://catbox.moe/c/1igcbe",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "cfake": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -407,7 +407,7 @@
       "status": "upstream-blocked"
     },
     "imagebam": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50530909344/50532074955 observed empty success on the gallery URL (current pages emit apex imagebam.com thumb links and no www links).",
       "smoke_url": "https://www.imagebam.com/gallery/adz2y0f9574bjpmonaismyrhtjgvey4o",
       "status": "upstream-blocked"
     },
@@ -417,7 +417,7 @@
       "status": "working"
     },
     "imagefap": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50528489290/50530909344/50532074955 observed 404/failed requests for the fixture gallery URLs from the runner.",
       "smoke_url": "https://www.imagefap.com/gallery/7102714",
       "status": "upstream-blocked"
     },
@@ -437,14 +437,14 @@
       "status": "upstream-blocked"
     },
     "imgbb": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 1 item in GitHub smoke runs 50530909344 and 50532074955.",
       "smoke_url": "https://ibb.co/album/jyYWqL",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imgbox": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: gallery smoke URL extracted 2 items in GitHub smoke runs 50530909344 and 50532074955.",
       "smoke_url": "https://imgbox.com/g/JaX5V5HX7g",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imgpile": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -547,7 +547,7 @@
       "status": "upstream-blocked"
     },
     "lensdump": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50530909344/50532074955 observed \"image not found\" because the pinned 1.32.22 extractor expects og:image while the current image page omits it.",
       "smoke_url": "https://lensdump.com/i/tyoAyM",
       "status": "upstream-blocked"
     },
@@ -1042,9 +1042,9 @@
       "status": "upstream-blocked"
     },
     "telegraph": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19/20: article smoke URL extracted 89 items in GitHub smoke runs 50528489290, 50530909344, and 50532074955.",
       "smoke_url": "https://telegra.ph/Disharmonica---Saber-Nero-02-21",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "tenor": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",

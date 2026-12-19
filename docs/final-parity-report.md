@@ -66,6 +66,15 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     `working`; Boosty's homepage smoke URL returned 401 and was switched to a
     real post URL, which extracted 1 item in run 50526510124 and flipped Boosty
     to `working`.
+  - Continuation batch C6 (image hosts part 2): Catbox, ImageBam, ImageFap,
+    ImgBB, ImgBox, Lensdump, and Telegraph adopt their pinned formats
+    (including Catbox file overrides, ImageBam single-image overrides, ImageFap
+    numbered filenames, ImgBB nested user/album directories, ImgBox and
+    Lensdump single-image overrides, and Telegraph `num_formatted` filenames)
+    with golden tests. Live smoke (GitHub runs 50530909344, 50532074955) flipped
+    Catbox, ImgBB, ImgBox, and Telegraph to `working`; ImageBam/ImageFap/Lensdump
+    observed empty/404/redesign failures and stay `upstream-blocked` with
+    run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -81,8 +90,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50526447761` on commit
-`30263c1` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50531618515` on commit
+`0f0bba6` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
