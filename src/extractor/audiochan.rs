@@ -189,7 +189,15 @@ fn post_to_item(post: &Value, item_ctx: &ItemContext<'_>) -> Option<MediaItem> {
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "audiochan".into());
     fields.insert("id".into(), post_id);
-    fields.insert("audio_file_id".into(), audio_file_id);
+    fields.insert("audio_file_id".into(), audio_file_id.clone());
+    let mut audio_file_json = file.clone();
+    if audio_file_json.get("id").is_none() {
+        audio_file_json["id"] = Value::String(audio_file_id);
+    }
+    fields.insert("audioFile".into(), audio_file_json.to_string());
+    if let Some(u) = user {
+        fields.insert("user".into(), u.to_string());
+    }
     fields.insert("slug".into(), slug.to_string());
     fields.insert(
         "title".into(),
@@ -312,7 +320,7 @@ impl Extractor for AudiochanExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_display_name}"
+        "{category}/{user[display_name]}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -320,7 +328,7 @@ impl Extractor for AudiochanExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{audio_file_id}"
+        "{audioFile[id]}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

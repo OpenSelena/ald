@@ -173,7 +173,7 @@ impl Extractor for WebmshareExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{id}{title:? //}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

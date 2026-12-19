@@ -191,11 +191,16 @@ fn track_to_item(
         fields.insert("date".into(), date);
     }
     if !user_id.is_empty() {
-        fields.insert("user_id".into(), user_id);
+        fields.insert("user_id".into(), user_id.clone());
     }
     if !username.is_empty() {
         fields.insert("username".into(), username.clone());
-        fields.insert("user".into(), username);
+    }
+    if !username.is_empty() || !user_id.is_empty() {
+        fields.insert(
+            "user".into(),
+            serde_json::json!({"id": user_id, "username": username}).to_string(),
+        );
     }
     fields.insert("user_dir".into(), user_dir);
     if let Some((cid, ctitle)) = collection_meta {
@@ -242,11 +247,15 @@ impl Extractor for WhypExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_dir}"
+        "{category}/{user[username]} ({user[id]})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

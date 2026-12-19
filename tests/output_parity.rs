@@ -167,6 +167,13 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("imgbox", "{category}/{title} - {gallery_key}", "{num:>03}-{filename}.{extension}", "{gallery_key}_{image_key}"),
         ("lensdump", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
         ("telegraph", "{category}/{slug}", "{num_formatted}_{filename}.{extension}", "{slug}_{num}"),
+        // Continuation batch C7 (audio/media file hosts)
+        ("soundgasm", "{category}/{user}", "{title}.{extension}", "{user}_{slug}"),
+        ("whyp", "{category}/{user[username]} ({user[id]})", "{id} {title}.{extension}", "{id}"),
+        ("webmshare", "{category}", "{id}{title:? //}.{extension}", "{id}"),
+        ("mixdrop", "{category}", "{title} ({id}).{extension}", "{id}"),
+        ("uploadir", "{category}", "{filename} ({id}).{extension}", "{id}"),
+        ("audiochan", "{category}/{user[display_name]}", "{title} ({slug}).{extension}", "{audioFile[id]}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -281,6 +288,13 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("lensdump", vec![("category", "lensdump"), ("gallery_id", "alb1"), ("title", "Album"), ("num", "3"), ("extension", "png")], "lensdump/alb1 Album", "lensdump_alb1_003.png", "alb1_3"),
         ("lensdump", vec![("category", "lensdump"), ("id", "key1"), ("title", "My Pic"), ("extension", "webp"), ("_directory_format", "{category}"), ("_filename_format", "{category}_{id}{title:?_//}.{extension}"), ("_archive_format", "{id}")], "lensdump", "lensdump_key1_My Pic.webp", "key1"),
         ("telegraph", vec![("category", "telegraph"), ("slug", "Post-01-01"), ("num_formatted", "01"), ("filename", "abc"), ("extension", "png"), ("num", "1")], "telegraph/Post-01-01", "01_abc.png", "Post-01-01_1"),
+        ("soundgasm", vec![("category", "soundgasm"), ("user", "alice"), ("slug", "my-track"), ("title", "Rainy"), ("extension", "m4a")], "soundgasm/alice", "Rainy.m4a", "alice_my-track"),
+        ("whyp", vec![("category", "whyp"), ("id", "123"), ("title", "Demo"), ("extension", "flac"), ("user", r#"{"id":"77","username":"alice"}"#)], "whyp/alice (77)", "123 Demo.flac", "123"),
+        ("webmshare", vec![("category", "webmshare"), ("id", "abc123"), ("title", "Funny"), ("extension", "webm")], "webmshare", "abc123 Funny.webm", "abc123"),
+        ("webmshare", vec![("category", "webmshare"), ("id", "abc123"), ("title", ""), ("extension", "webm")], "webmshare", "abc123.webm", "abc123"),
+        ("mixdrop", vec![("category", "mixdrop"), ("title", "Sample Video"), ("id", "abc123"), ("extension", "mp4")], "mixdrop", "Sample Video (abc123).mp4", "abc123"),
+        ("uploadir", vec![("category", "uploadir"), ("filename", "Sample"), ("id", "AbC123"), ("extension", "pdf")], "uploadir", "Sample (AbC123).pdf", "AbC123"),
+        ("audiochan", vec![("category", "audiochan"), ("user", r#"{"display_name":"Alice"}"#), ("title", "Rain Sounds"), ("slug", "rain-sounds"), ("extension", "flac"), ("audioFile", r#"{"id":"af_123"}"#)], "audiochan/Alice", "Rain Sounds (rain-sounds).flac", "af_123"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);
