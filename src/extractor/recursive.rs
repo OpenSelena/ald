@@ -71,7 +71,12 @@ impl Extractor for RecursiveExtractor {
                 .await
                 .with_context(|| format!("unable to read {}", path.display()))?
         } else {
-            ctx.client.get_text(target, &[]).await?
+            let fetch_url = if target.starts_with("http://") || target.starts_with("https://") {
+                target.to_string()
+            } else {
+                format!("https://{target}")
+            };
+            ctx.client.get_text(&fetch_url, &[]).await?
         };
         Ok(Extraction {
             items: Vec::new(),

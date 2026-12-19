@@ -710,11 +710,17 @@ pub fn resolve_input(raw: &str) -> Result<Option<ResolvedInput>> {
         .and_then(|url| find(url).map(|extractor| (extractor, url.clone())));
 
     let prefix_parts = trimmed.split_once(':').and_then(|(prefix, target)| {
-        if prefix.is_empty() || target.is_empty() || !is_registered_category(prefix) {
-            None
-        } else {
-            Some((prefix, target))
+        if prefix.is_empty() || target.is_empty() {
+            return None;
         }
+        let category = if prefix.eq_ignore_ascii_case("g") {
+            Some("generic")
+        } else if is_registered_category(prefix) {
+            Some(prefix)
+        } else {
+            None
+        }?;
+        Some((category, target))
     });
     let prefixed_target = prefix_parts.and_then(|(_, target)| {
         looks_like_url_target(target)

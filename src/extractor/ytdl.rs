@@ -59,10 +59,27 @@ impl Extractor for YtdlExtractor {
     }
 
     async fn extract(&self, _ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let id = video_id(&url).unwrap_or_default();
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let extractor_key = match host.as_str() {
+            "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be" => "Youtube",
+            "vimeo.com" | "www.vimeo.com" => "Vimeo",
+            "twitch.tv" | "www.twitch.tv" => "Twitch",
+            "dailymotion.com" | "www.dailymotion.com" => "Dailymotion",
+            _ => "Generic",
+        };
+        let id = video_id(&url).unwrap_or_else(|| {
+            url.path_segments()
+                .and_then(|mut segments| segments.rfind(|s| !s.is_empty()).map(str::to_string))
+                .and_then(|name| name.rsplit_once('.').map(|(stem, _)| stem.to_string()))
+                .unwrap_or_else(|| "video".to_string())
+        });
+        let title = id.clone();
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "ytdl".into());
+        fields.insert("subcategory".into(), extractor_key.to_string());
+        fields.insert("extractor_key".into(), extractor_key.to_string());
         fields.insert("id".into(), id.clone());
+        fields.insert("title".into(), title);
         fields.insert("filename".into(), id);
         fields.insert("extension".into(), "mp4".into());
         fields.insert("url".into(), url.to_string());
@@ -77,7 +94,15 @@ impl Extractor for YtdlExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{domain}"
+        "{category}/{subcategory}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{title}-{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{extractor_key} {id}"
     }
 }
 

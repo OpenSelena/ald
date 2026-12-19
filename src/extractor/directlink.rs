@@ -65,6 +65,12 @@ impl Extractor for DirectlinkExtractor {
         fields.insert("filename".into(), stem);
         fields.insert("extension".into(), ext);
         fields.insert("url".into(), url.to_string());
+        if let Some(query) = url.query().filter(|q| !q.is_empty()) {
+            fields.insert("query".into(), query.to_string());
+        }
+        if let Some(fragment) = url.fragment().filter(|f| !f.is_empty()) {
+            fields.insert("fragment".into(), fragment.to_string());
+        }
 
         let url_string = url.to_string();
         Ok(Extraction {
@@ -78,10 +84,14 @@ impl Extractor for DirectlinkExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{domain}/{path}"
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{domain}/{path}/{filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{domain}_{filename}.{extension}"
+        "{domain}/{path}/{filename}.{extension}"
     }
 }
