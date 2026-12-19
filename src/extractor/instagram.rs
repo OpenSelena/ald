@@ -1517,7 +1517,7 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
     let shortcode = item
         .get("code")
         .and_then(Value::as_str)
-        .or_else(|| post_pk.as_deref())
+        .or(post_pk.as_deref())
         .unwrap_or("")
         .to_string();
     let username = item

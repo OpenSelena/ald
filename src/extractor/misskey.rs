@@ -220,7 +220,7 @@ fn user_asset_item(kind: &str, inst: &Instance, user: &Value, img_url: &str, use
     fields.insert(
         "user".into(),
         serde_json::json!({
-            "username": username.clone(),
+            "username": username,
             "host": host.clone(),
         })
         .to_string(),
