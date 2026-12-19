@@ -218,6 +218,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("everia", "{category}/{title}", "{filename}.{extension}", "{post_url}_{num}"),
         ("xasiat", "{category}/{title}", "{filename}.{extension}", "{album_url}_{num}"),
         ("yourlesbians", "{category}/{title}", "{num:>03} {filename}.{extension}", "{title}/{num}"),
+        // Continuation batch C13 (format-aligned galleries)
+        ("comedywildlifephoto", "{category}/{section}/{title}", "{num:>03} {filename}.{extension}", "{section}/{title}/{num}"),
+        ("comicvine", "{category}/{tag}", "{filename}.{extension}", "{id}"),
+        ("fapachi", "{category}/{user}", "{user}_{id}.{extension}", "{user}_{id}"),
+        ("fitnakedgirls", "{category}/{title}", "{filename}.{extension}", "{gallery_id}_{filename}"),
+        ("girlswithmuscle", "{category}/{model}", "{model}_{id}.{extension}", "{type}_{model}_{id}"),
+        ("nudostar", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("ytdl", "{category}/{subcategory}", "{title}-{id}.{extension}", "{extractor_key} {id}"),
+        ("generic", "{category}/{subcategory}/{path}", "{filename}.{extension}", "{imageurl}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -389,6 +398,16 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("everia", vec![("category", "everia"), ("title", "Post"), ("post_url", "https://example.com/post"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "everia/Post", "img.jpg", "https://example.com/post_2"),
         ("xasiat", vec![("category", "xasiat"), ("title", "Album"), ("album_url", "https://example.com/a"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "xasiat/Album", "img.jpg", "https://example.com/a_2"),
         ("yourlesbians", vec![("category", "yourlesbians"), ("title", "Album"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "yourlesbians/Album", "002 img.jpg", "Album/2"),
+        ("comedywildlifephoto", vec![("category", "comedywildlifephoto"), ("section", "finalists"), ("title", "Title"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "comedywildlifephoto/finalists/Title", "002 img.jpg", "finalists/Title/2"),
+        ("comicvine", vec![("category", "comicvine"), ("tag", "Batman"), ("filename", "img"), ("id", "999"), ("extension", "jpg")], "comicvine/Batman", "img.jpg", "999"),
+        ("fapachi", vec![("category", "fapachi"), ("user", "ferxiita"), ("id", "0159"), ("filename", "file"), ("extension", "jpg")], "fapachi/ferxiita", "ferxiita_0159.jpg", "ferxiita_0159"),
+        ("fitnakedgirls", vec![("category", "fitnakedgirls"), ("title", "Gallery"), ("gallery_id", "g1"), ("filename", "photo"), ("extension", "jpg")], "fitnakedgirls/Gallery", "photo.jpg", "g1_photo"),
+        ("fitnakedgirls", vec![("category", "fitnakedgirls"), ("title", "Video"), ("video_id", "v1"), ("filename", "clip"), ("extension", "mp4"), ("_archive_format", "{video_id}_{filename}")], "fitnakedgirls/Video", "clip.mp4", "v1_clip"),
+        ("fitnakedgirls", vec![("category", "fitnakedgirls"), ("title", "Blog"), ("post_id", "p1"), ("filename", "img"), ("extension", "jpg"), ("_archive_format", "{post_id}_{filename}")], "fitnakedgirls/Blog", "img.jpg", "p1_img"),
+        ("girlswithmuscle", vec![("category", "girlswithmuscle"), ("model", "Model"), ("id", "123"), ("type", "image"), ("extension", "jpg")], "girlswithmuscle/Model", "Model_123.jpg", "image_Model_123"),
+        ("nudostar", vec![("category", "nudostar"), ("gallery_id", "slug"), ("title", "Title"), ("num", "2"), ("extension", "jpg")], "nudostar/slug Title", "nudostar_slug_002.jpg", "slug_2"),
+        ("ytdl", vec![("category", "ytdl"), ("subcategory", "default"), ("title", "Trailer"), ("id", "abc"), ("extractor_key", "YoutubeDL"), ("extension", "mp4")], "ytdl/default", "Trailer-abc.mp4", "YoutubeDL abc"),
+        ("generic", vec![("category", "generic"), ("subcategory", "default"), ("path", "a/b"), ("filename", "img"), ("imageurl", "https://x/y.jpg"), ("extension", "jpg")], "generic/default/a/b", "img.jpg", "https://x/y.jpg"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

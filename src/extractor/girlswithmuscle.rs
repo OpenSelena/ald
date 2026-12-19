@@ -295,6 +295,10 @@ impl Extractor for GirlswithmuscleExtractor {
         "{category}/{model}"
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{model}_{id}.{extension}"
+    }
+
     fn archive_format(&self) -> &'static str {
         "{type}_{model}_{id}"
     }

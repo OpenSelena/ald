@@ -260,6 +260,7 @@ fn parse_video_html(page: &str, slug: &str, page_url: &str) -> Vec<MediaItem> {
         fields.insert("date".into(), date.clone());
         fields.insert("filename".into(), stem);
         fields.insert("extension".into(), ext);
+        fields.insert("_archive_format".into(), "{video_id}_{filename}".into());
         items.push(MediaItem {
             url: media_url,
             fields,
@@ -320,6 +321,7 @@ fn parse_blog_html(page: &str, slug: &str, page_url: &str) -> Vec<MediaItem> {
             fields.insert("date".into(), date.clone());
             fields.insert("filename".into(), stem);
             fields.insert("extension".into(), ext);
+            fields.insert("_archive_format".into(), "{post_id}_{filename}".into());
             MediaItem {
                 url: media_url,
                 fields,
@@ -440,7 +442,7 @@ impl Extractor for FitnakedgirlsExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{filename}"
+        "{gallery_id}_{filename}"
     }
 }
 
