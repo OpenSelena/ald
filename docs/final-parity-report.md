@@ -98,6 +98,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     50539426781) flipped ImageShack and Koofr to `working`; the other six
     observed empty/410/password/404/markup/TLS failures and stay
     `upstream-blocked` with run-specific rationales.
+  - Continuation batch C10 (repos/music/social): E621, KHInsider, Wikimedia,
+    Itch.io, Tapas, VK, and RedGifs adopt their pinned formats (including
+    nested album/series/user/game JSON, VK album/tag/wall overrides, RedGifs
+    gallery/num filename and directory overrides, and Wikimedia file
+    directories) with golden tests. Live smoke (GitHub runs 50540252206,
+    50541937228) keeps E621 `working` and flips Itch.io, RedGifs, Tapas, and
+    VK to `working`; KHInsider's Cloudflare 403 and Wikimedia's API failure
+    stay `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -113,8 +121,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50539122167` on commit
-`8538c0f` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50541691504` on commit
+`7a106ef` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

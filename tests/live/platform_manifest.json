@@ -247,7 +247,7 @@
       "status": "working"
     },
     "e621": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses. Smoke URL is a single bounded post; the previous unbounded rating:safe search URL timed out in smoke run 50472767468.",
+      "rationale": "Live-verified 2026-12-19/20: post smoke URL extracted 1 item in GitHub smoke runs 50540252206 and 50541937228.",
       "smoke_url": "https://e621.net/posts/6933322",
       "status": "working"
     },
@@ -487,9 +487,9 @@
       "status": "upstream-blocked"
     },
     "itchio": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: game smoke URL extracted 3 items in GitHub smoke runs 50540252206 and 50541937228.",
       "smoke_url": "https://sirtartarus.itch.io/a-craft-of-mine",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "iwara": {
       "rationale": "Live-verified 2026-12-19: image smoke URL extracted 12 items in GitHub smoke runs 50518409415 and 50519205832.",
@@ -527,7 +527,7 @@
       "status": "upstream-blocked"
     },
     "khinsider": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
       "status": "upstream-blocked"
     },
@@ -897,9 +897,9 @@
       "status": "upstream-blocked"
     },
     "redgifs": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: image smoke URL extracted 1 item in GitHub smoke runs 50540252206 and 50541937228.",
       "smoke_url": "https://i.redgifs.com/i/FoolishForkedAbyssiniancat",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "rule34us": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1032,9 +1032,9 @@
       "status": "upstream-blocked"
     },
     "tapas": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: creator series smoke URL queued 5 URLs in GitHub smoke runs 50540252206 and 50541937228.",
       "smoke_url": "https://tapas.io/SANG123/series",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "tcbscans": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1142,9 +1142,9 @@
       "status": "upstream-blocked"
     },
     "vk": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 38 items in GitHub smoke runs 50540252206 and 50541937228.",
       "smoke_url": "https://m.vk.com/albums398982326",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "vsco": {
       "rationale": "Offline regressions cover gallery CDN URL rewriting, shared API headers/session, avatar GET redirect resolution, collection/space preloaded-state parsing, and video toggles; live status pending smoke.",
@@ -1212,7 +1212,7 @@
       "status": "upstream-blocked"
     },
     "wikimedia": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed a failed bulbapedia MediaWiki API request from the runner.",
       "smoke_url": "https://archives.bulbagarden.net/wiki/File:0460Abomasnow-Mega.png",
       "status": "upstream-blocked"
     },
