@@ -146,7 +146,11 @@ impl Extractor for TapasExtractor {
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "tapas".into());
                     fields.insert("id".into(), id.clone());
-                    fields.insert("series".into(), series_title.clone());
+                    fields.insert(
+                        "series".into(),
+                        serde_json::json!({"title": series_title}).to_string(),
+                    );
+                    fields.insert("series_title".into(), series_title.clone());
                     fields.insert("title".into(), title.clone());
                     fields.insert("num".into(), num.to_string());
                     fields.insert("count".into(), count.to_string());
@@ -232,15 +236,15 @@ impl Extractor for TapasExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{series}/{id} {title}"
+        "{category}/{series[title]}/{id} {title}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{num:>02}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 }
 

@@ -187,6 +187,7 @@ fn push_page_images(
     category: &str,
     page_name: &str,
     format_original: bool,
+    page_directory: bool,
     out: &mut Vec<MediaItem>,
 ) {
     let Some(infos) = page.get("imageinfo").and_then(Value::as_array) else {
@@ -214,7 +215,6 @@ fn push_page_images(
             .map(|(_, r)| r)
             .unwrap_or(canonical);
         let sha1 = info.get("sha1").and_then(Value::as_str).unwrap_or("");
-        let short_sha: String = sha1.chars().take(8).collect();
         let (stem, ext) = match file_title.rsplit_once('.') {
             Some((s, e)) => (s.to_string(), e.to_ascii_lowercase()),
             None => (
@@ -227,14 +227,13 @@ fn push_page_images(
         fields.insert("page".into(), page_name.to_string());
         fields.insert("sha1".into(), sha1.to_string());
         fields.insert("id".into(), if sha1.is_empty() { stem.clone() } else { sha1.to_string() });
-        fields.insert(
-            "filename".into(),
-            if short_sha.is_empty() {
-                stem
-            } else {
-                format!("{stem} ({short_sha})")
-            },
-        );
+        fields.insert("filename".into(), stem);
+        if page_directory {
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/{page}".into(),
+            );
+        }
         fields.insert("extension".into(), ext);
         out.push(MediaItem {
             url,
@@ -284,6 +283,7 @@ impl Extractor for WikimediaExtractor {
             .and_then(Value::as_bool)
             .unwrap_or(true);
 
+        let page_directory = !matches!(target.kind, Kind::WikiRoot);
         let mut extraction = match target.kind {
             Kind::WikiRoot => {
                 let pages = query_pages(
@@ -295,7 +295,7 @@ impl Extractor for WikimediaExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for p in &pages {
-                    push_page_images(p, &target.category, "all", target.format_original, &mut items);
+                    push_page_images(p, &target.category, "all", target.format_original, false, &mut items);
                 }
                 Extraction {
                     items,
@@ -306,7 +306,7 @@ impl Extractor for WikimediaExtractor {
                 let pages = query_pages(ctx, &target.api_url, &[("titles", &title)], ua).await?;
                 let mut items = Vec::new();
                 for p in &pages {
-                    push_page_images(p, &target.category, &title, target.format_original, &mut items);
+                    push_page_images(p, &target.category, &title, target.format_original, page_directory, &mut items);
                 }
                 Extraction {
                     items,
@@ -323,7 +323,7 @@ impl Extractor for WikimediaExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for p in &pages {
-                    push_page_images(p, &target.category, &title, target.format_original, &mut items);
+                    push_page_images(p, &target.category, &title, target.format_original, page_directory, &mut items);
                 }
                 Extraction {
                     items,
@@ -345,7 +345,7 @@ impl Extractor for WikimediaExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for p in &pages {
-                    push_page_images(p, &target.category, &title, target.format_original, &mut items);
+                    push_page_images(p, &target.category, &title, target.format_original, page_directory, &mut items);
                 }
                 let mut queue = Vec::new();
                 if subcats {
@@ -381,15 +381,15 @@ impl Extractor for WikimediaExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{page}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{filename} ({sha1[:8]}).{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{sha1}"
     }
 }
 
@@ -423,10 +423,14 @@ mod tests {
             }]
         });
         let mut items = Vec::new();
-        push_page_images(&page, "fandom-zelda", "Link", true, &mut items);
+        push_page_images(&page, "fandom-zelda", "Link", true, true, &mut items);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://static.wikia.nocookie.net/zelda/images/Link.png?format=original");
-        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("Link (abcdef12)"));
+        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("Link"));
+        assert_eq!(
+            items[0].fields.get("_directory_format").map(String::as_str),
+            Some("{category}/{page}")
+        );
 
         apply_download_user_agent(&mut items, Some("Mozilla/5.0 (compatible; ald/0.1)"));
         assert!(items[0]

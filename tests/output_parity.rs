@@ -191,6 +191,14 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("imgth", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
         ("imgpile", "{category}/{post[author]}/{post[title]} ({post[id_slug]})", "{filename}.{extension}", "{post[id_slug]}_{id}"),
         ("koofr", "{category}/{post[title]} ({post[id]})/{path:I}", "{num:>03} {filename} ({hash|id:[:8]}).{extension}", "{post[id]}_{path:J/}_{hash|id}"),
+        // Continuation batch C10 (repos/music/social)
+        ("e621", "{category}", "{category}_{id}_{filename}.{extension}", ""),
+        ("khinsider", "{category}/{album[name]}", "{filename}.{extension}", "{filename}.{extension}"),
+        ("wikimedia", "{category}", "{filename} ({sha1[:8]}).{extension}", "{sha1}"),
+        ("itchio", "{category}/{user[name]}", "{game[title]} ({id}).{extension}", "{id}"),
+        ("tapas", "{category}/{series[title]}/{id} {title}", "{num:>02}.{extension}", "{id}_{num}"),
+        ("vk", "{category}/{user[name]|user[id]}", "{id}.{extension}", "{user[id]}_{id}"),
+        ("redgifs", "{category}", "{category}_{gallery:?//[:11]}{num:?_/_/>02}{id}.{extension}", "{id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -332,6 +340,18 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("imgpile", vec![("category", "imgpile"), ("post", r#"{"author":"alice","title":"My Set","id_slug":"AbCdEfG","id":"42"}"#), ("id", "1001"), ("filename", "a"), ("extension", "png")], "imgpile/alice/My Set (AbCdEfG)", "a.png", "AbCdEfG_1001"),
         ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", "folder/sub"), ("id", "id1"), ("hash", "deadbeefcafe0000"), ("num", "1"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)/folder/sub", "001 photo (deadbeef).jpg", "p1_folder/sub_deadbeefcafe0000"),
         ("koofr", vec![("category", "koofr"), ("post", r#"{"id":"p1","title":"Album"}"#), ("path", "folder"), ("id", "id1"), ("hash", ""), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "koofr/Album (p1)/folder", "002 photo (id1).jpg", "p1_folder_id1"),
+        ("e621", vec![("category", "e621"), ("id", "123"), ("filename", "abc123"), ("extension", "jpg")], "e621", "e621_123_abc123.jpg", ""),
+        ("khinsider", vec![("category", "khinsider"), ("album", r#"{"name":"OST"}"#), ("filename", "01"), ("extension", "mp3")], "khinsider/OST", "01.mp3", "01.mp3"),
+        ("wikimedia", vec![("category", "bulbapedia"), ("filename", "Link"), ("sha1", "abcdef1234567890"), ("extension", "png")], "bulbapedia", "Link (abcdef12).png", "abcdef1234567890"),
+        ("wikimedia", vec![("category", "bulbapedia"), ("page", "File:Link.png"), ("filename", "Link"), ("sha1", "abcdef1234567890"), ("extension", "png"), ("_directory_format", "{category}/{page}")], "bulbapedia/File:Link.png", "Link (abcdef12).png", "abcdef1234567890"),
+        ("itchio", vec![("category", "itchio"), ("user", r#"{"name":"Alice"}"#), ("game", r#"{"title":"My Game"}"#), ("id", "101"), ("extension", "zip")], "itchio/Alice", "My Game (101).zip", "101"),
+        ("tapas", vec![("category", "tapas"), ("series", r#"{"title":"My Series"}"#), ("id", "12345"), ("title", "Ep 1"), ("num", "2"), ("extension", "jpg")], "tapas/My Series/12345 Ep 1", "02.jpg", "12345_2"),
+        ("vk", vec![("category", "vk"), ("user", r#"{"id":"123"}"#), ("id", "999"), ("extension", "jpg")], "vk/123", "999.jpg", "123_999"),
+        ("vk", vec![("category", "vk"), ("user", r#"{"id":"123","name":"Alice"}"#), ("id", "999"), ("extension", "jpg")], "vk/Alice", "999.jpg", "123_999"),
+        ("vk", vec![("category", "vk"), ("user", r#"{"id":"123"}"#), ("wall", r#"{"id":"456"}"#), ("num", "2"), ("id", "999"), ("extension", "jpg"), ("_directory_format", "{category}/{user[id]}/wall"), ("_filename_format", "{wall[id]}_{num}.{extension}")], "vk/123/wall", "456_2.jpg", "123_999"),
+        ("redgifs", vec![("category", "redgifs"), ("id", "abc"), ("gallery", ""), ("num", "0"), ("extension", "mp4")], "redgifs", "redgifs_abc.mp4", "abc"),
+        ("redgifs", vec![("category", "redgifs"), ("id", "def"), ("gallery", "gal1234567890"), ("num", "1"), ("extension", "mp4")], "redgifs", "redgifs_gal12345678_01_def.mp4", "def"),
+        ("redgifs", vec![("category", "redgifs"), ("userName", "alice"), ("id", "abc"), ("gallery", ""), ("num", "0"), ("extension", "mp4"), ("_directory_format", "{category}/{userName}")], "redgifs/alice", "redgifs_abc.mp4", "abc"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

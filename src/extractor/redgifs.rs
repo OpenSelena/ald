@@ -162,6 +162,7 @@ async fn push_gif_items(
     gif: &Value,
     formats: &[&str],
     user_hint: &str,
+    directory_override: Option<&str>,
     out: &mut Vec<MediaItem>,
 ) {
     let mut sub_gifs: Vec<Value> = Vec::new();
@@ -207,6 +208,9 @@ async fn push_gif_items(
             "extension".into(),
             extension_from_url(&url).unwrap_or_else(|| "mp4".into()),
         );
+        if let Some(fmt) = directory_override {
+            fields.insert("_directory_format".into(), fmt.to_string());
+        }
         out.push(MediaItem {
             url,
             fields,
@@ -223,6 +227,7 @@ async fn paginate_gifs(
     extra_params: &[(&str, &str)],
     formats: &[&str],
     user_hint: &str,
+    directory_override: Option<&str>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     for page in (start_page..).take(100) {
@@ -240,7 +245,16 @@ async fn paginate_gifs(
         let data = api_get(ctx, auth, url.as_str()).await?;
         if let Some(gifs) = data.get("gifs").and_then(Value::as_array) {
             for gif in gifs {
-                push_gif_items(ctx, auth, gif, formats, user_hint, &mut items).await;
+                push_gif_items(
+                    ctx,
+                    auth,
+                    gif,
+                    formats,
+                    user_hint,
+                    directory_override,
+                    &mut items,
+                )
+                .await;
             }
         }
         let total_pages = data.get("pages").and_then(Value::as_u64).unwrap_or(1) as u32;
@@ -290,7 +304,7 @@ impl Extractor for RedgifsExtractor {
                     .get("gif")
                     .ok_or_else(|| anyhow!("redgifs {id}: missing gif payload"))?;
                 let mut items = Vec::new();
-                push_gif_items(ctx, &auth, gif, &formats, "", &mut items).await;
+                push_gif_items(ctx, &auth, gif, &formats, "", None, &mut items).await;
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -314,6 +328,7 @@ impl Extractor for RedgifsExtractor {
                     &params,
                     &formats,
                     &user,
+                    Some("{category}/{userName}"),
                 )
                 .await?;
                 Ok(Extraction {
@@ -330,6 +345,7 @@ impl Extractor for RedgifsExtractor {
                     &[],
                     &formats,
                     &user,
+                    None,
                 )
                 .await?;
                 Ok(Extraction {
@@ -372,6 +388,7 @@ impl Extractor for RedgifsExtractor {
                     &[("order", order.as_str())],
                     &formats,
                     "",
+                    None,
                 )
                 .await?;
                 Ok(Extraction {
@@ -385,7 +402,12 @@ impl Extractor for RedgifsExtractor {
                 } else {
                     (format!("{API_ROOT}/v2/search/gifs"), "query")
                 };
-                let items = paginate_gifs(
+                let search_label = if query.is_empty() {
+                    "trending".to_string()
+                } else {
+                    query.clone()
+                };
+                let mut items = paginate_gifs(
                     ctx,
                     &auth,
                     &endpoint,
@@ -393,8 +415,12 @@ impl Extractor for RedgifsExtractor {
                     &[(key, query.as_str())],
                     &formats,
                     "",
+                    Some("{category}/Search/{search}"),
                 )
                 .await?;
+                for item in &mut items {
+                    item.fields.insert("search".into(), search_label.clone());
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -404,15 +430,15 @@ impl Extractor for RedgifsExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{gallery:?//[:11]}{num:?_/_/>02}{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

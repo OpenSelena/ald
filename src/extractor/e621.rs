@@ -341,7 +341,11 @@ impl Extractor for E621Extractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
+        "{category}_{id}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        ""
     }
 }
 

@@ -291,6 +291,18 @@ impl Extractor for VkExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]|user[id]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{user[id]}_{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported VK URL"))?;
         let start_offset = ctx
@@ -299,17 +311,68 @@ impl Extractor for VkExtractor {
             .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
             .unwrap_or(0) as usize;
 
-        let (photos_id, uid) = match mode {
-            Mode::Album { user_id, album_id } => (format!("album{user_id}_{album_id}"), user_id),
-            Mode::Tagged { user_id } => (format!("tag{user_id}"), user_id),
-            Mode::Wall { user_id, wall_id } => (format!("wall{user_id}_{wall_id}"), user_id),
+        let (photos_id, uid, kind, extra_id) = match mode {
+            Mode::Album { user_id, album_id } => (
+                format!("album{user_id}_{album_id}"),
+                user_id,
+                "album",
+                album_id,
+            ),
+            Mode::Tagged { user_id } => (format!("tag{user_id}"), user_id, "tagged", String::new()),
+            Mode::Wall { user_id, wall_id } => (
+                format!("wall{user_id}_{wall_id}"),
+                user_id,
+                "wall",
+                wall_id,
+            ),
             Mode::Photos { user_id, slug } => {
                 let uid = resolve_profile_id(ctx, user_id.as_deref(), slug.as_deref()).await?;
-                (format!("photos{uid}"), uid)
+                (format!("photos{uid}"), uid, "photos", String::new())
             }
         };
 
-        let items = paginate_al_photos(ctx, &photos_id, &uid, start_offset).await?;
+        let mut items = paginate_al_photos(ctx, &photos_id, &uid, start_offset).await?;
+        let count = items.len();
+        for (idx, item) in items.iter_mut().enumerate() {
+            item.fields
+                .insert("user".into(), serde_json::json!({"id": uid}).to_string());
+            item.fields
+                .insert("num".into(), (start_offset + idx + 1).to_string());
+            item.fields.insert("count".into(), count.to_string());
+            match kind {
+                "album" => {
+                    item.fields.insert(
+                        "album".into(),
+                        serde_json::json!({"id": extra_id}).to_string(),
+                    );
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{user[id]}/{album[id]}".into(),
+                    );
+                }
+                "tagged" => {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{user[id]}/tags".into(),
+                    );
+                }
+                "wall" => {
+                    item.fields.insert(
+                        "wall".into(),
+                        serde_json::json!({"id": extra_id}).to_string(),
+                    );
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{user[id]}/wall".into(),
+                    );
+                    item.fields.insert(
+                        "_filename_format".into(),
+                        "{wall[id]}_{num}.{extension}".into(),
+                    );
+                }
+                _ => {}
+            }
+        }
         Ok(Extraction {
             items,
             queue: Vec::new(),

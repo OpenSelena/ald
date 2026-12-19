@@ -73,6 +73,18 @@ impl Extractor for ItchioExtractor {
         parse_route(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{game[title]} ({id}).{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let (user, slug) = parse_route(&url).ok_or_else(|| anyhow!("unsupported itch.io URL"))?;
         let origin = format!("https://{user}.itch.io");
@@ -118,10 +130,26 @@ impl Extractor for ItchioExtractor {
                 continue;
             };
             let download_url = join_url(&origin, raw_url);
+            let mut game_obj = info
+                .pointer("/lightbox/game")
+                .filter(|v| v.is_object())
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({"title": title}));
+            if game_obj.get("title").is_none() {
+                game_obj["title"] = Value::String(title.clone());
+            }
+            let mut user_obj = info
+                .pointer("/lightbox/user")
+                .filter(|v| v.is_object())
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({"name": user}));
+            if user_obj.get("name").is_none() {
+                user_obj["name"] = Value::String(user.clone());
+            }
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "itchio".into());
-            fields.insert("user".into(), user.clone());
-            fields.insert("game".into(), slug.clone());
+            fields.insert("user".into(), user_obj.to_string());
+            fields.insert("game".into(), game_obj.to_string());
             fields.insert("title".into(), title.clone());
             fields.insert("id".into(), upload_id.clone());
             fields.insert("filename".into(), format!("itchio_{slug}_{upload_id}"));

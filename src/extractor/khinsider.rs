@@ -134,6 +134,14 @@ impl Extractor for KhinsiderExtractor {
         parse_album_slug(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{album[name]}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{filename}.{extension}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let album = parse_album_slug(&url).ok_or_else(|| anyhow!("unsupported khinsider URL"))?;
         let page_url = format!("{ROOT}/game-soundtracks/album/{album}");
@@ -143,6 +151,7 @@ impl Extractor for KhinsiderExtractor {
         }
 
         let album_name = unescape_html(between(&html, "<h2>", "<").trim());
+        let album_json = serde_json::json!({"name": album_name}).to_string();
         let mut items = Vec::new();
 
         let include_covers = ctx
@@ -154,12 +163,20 @@ impl Extractor for KhinsiderExtractor {
             for (idx, cover_url) in extract_covers(&html).into_iter().enumerate() {
                 let num = idx + 1;
                 let ext = extension_from_url(&cover_url).unwrap_or_else(|| "jpg".to_string());
+                let cover_stem = Url::parse(&cover_url)
+                    .ok()
+                    .and_then(|u| {
+                        u.path_segments()
+                            .and_then(|mut segs| segs.next_back().map(str::to_string))
+                    })
+                    .and_then(|leaf| leaf.rsplit_once('.').map(|(s, _)| s.to_string()))
+                    .unwrap_or_else(|| format!("{album_name}_cover_{num:02}"));
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "khinsider".into());
-                fields.insert("album".into(), album_name.clone());
+                fields.insert("album".into(), album_json.clone());
                 fields.insert("type".into(), "cover".into());
                 fields.insert("num".into(), num.to_string());
-                fields.insert("filename".into(), format!("{album}_cover_{num:02}"));
+                fields.insert("filename".into(), cover_stem);
                 fields.insert("extension".into(), ext);
                 items.push(MediaItem {
                     url: cover_url,
@@ -183,7 +200,7 @@ impl Extractor for KhinsiderExtractor {
                     .to_string();
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "khinsider".into());
-                fields.insert("album".into(), album_name.clone());
+                fields.insert("album".into(), album_json.clone());
                 fields.insert("type".into(), "track".into());
                 fields.insert("num".into(), num.to_string());
                 fields.insert("filename".into(), stem);
