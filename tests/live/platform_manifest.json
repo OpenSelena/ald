@@ -197,12 +197,12 @@
       "status": "upstream-blocked"
     },
     "cyberdrop": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed empty success on the fixture album URL.",
       "smoke_url": "https://cyberdrop.cr/a/8uE0wQiK",
       "status": "upstream-blocked"
     },
     "cyberfile": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed a password-protected folder response for the fixture URL.",
       "smoke_url": "https://cyberfile.me/7d79",
       "status": "upstream-blocked"
     },
@@ -257,7 +257,7 @@
       "status": "upstream-blocked"
     },
     "erome": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed 410 Gone for the fixture album URL.",
       "smoke_url": "https://www.erome.com/a/ACGo2Pmy",
       "status": "upstream-blocked"
     },
@@ -427,14 +427,14 @@
       "status": "upstream-blocked"
     },
     "imagepond": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed 404 for /a/CDilP from the fixture album URL.",
       "smoke_url": "https://imagepond.net/album/CDilP/?sort=date_desc&page=1",
       "status": "upstream-blocked"
     },
     "imageshack": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: gallery smoke URL extracted 26 items in GitHub smoke runs 50538118079 and 50539426781.",
       "smoke_url": "https://imageshack.com/a/OGtz/1",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imgbb": {
       "rationale": "Live-verified 2026-12-20: album smoke URL extracted 1 item in GitHub smoke runs 50530909344 and 50532074955.",
@@ -447,12 +447,12 @@
       "status": "working"
     },
     "imgpile": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed no media found on the fixture post page.",
       "smoke_url": "https://imgpile.com/p/bbjiXrl",
       "status": "upstream-blocked"
     },
     "imgth": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50538118079/50539426781 observed TLS connect failure for imgth.com from the runner.",
       "smoke_url": "https://imgth.com/gallery/37/wallpaper-anime",
       "status": "upstream-blocked"
     },
@@ -537,9 +537,9 @@
       "status": "upstream-blocked"
     },
     "koofr": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: shared-link smoke URL extracted 1 item in GitHub smoke runs 50538118079 and 50539426781.",
       "smoke_url": "https://app.koofr.eu/links/923b4f56-3aaf-49ee-95e3-d85c52b687b0",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "leakgallery": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",

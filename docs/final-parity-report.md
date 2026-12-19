@@ -90,6 +90,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Livedoor, and Lofter to `working`; Pixnet's new /albums layout and Weibo's
     403 ajax response stay `upstream-blocked` with run-specific rationales.
     Plurk remains excluded as a queue-only extractor without item formats.
+  - Continuation batch C9 (remaining image/file hosts): Erome, Cyberdrop,
+    Cyberfile, Imagepond, ImageShack, Imgth, Imgpile, and Koofr adopt their
+    pinned formats (including Cyberdrop media directory override, ImageShack
+    owner/gallery directories, Imgpile post JSON, and Koofr post/path
+    formats) with golden tests. Live smoke (GitHub runs 50538118079,
+    50539426781) flipped ImageShack and Koofr to `working`; the other six
+    observed empty/410/password/404/markup/TLS failures and stay
+    `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -105,8 +113,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50536061506` on commit
-`d0b5f65` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50539122167` on commit
+`8538c0f` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
