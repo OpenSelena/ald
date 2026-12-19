@@ -459,16 +459,16 @@ impl Extractor for VscoExtractor {
                 let mut items = Vec::new();
                 let mut cursor = String::new();
                 for _ in 0..200 {
-                    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-                    serializer.append_pair("site_id", &site_id);
-                    serializer.append_pair("limit", "14");
-                    if !cursor.is_empty() {
-                        serializer.append_pair("cursor", &cursor);
-                    }
-                    let api_url = format!(
-                        "{ROOT}/api/3.0/medias/profile?{}",
+                    let query = {
+                        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+                        serializer.append_pair("site_id", &site_id);
+                        serializer.append_pair("limit", "14");
+                        if !cursor.is_empty() {
+                            serializer.append_pair("cursor", &cursor);
+                        }
                         serializer.finish()
-                    );
+                    };
+                    let api_url = format!("{ROOT}/api/3.0/medias/profile?{query}");
                     let resp = ctx.client.get_json(&api_url, &headers).await?;
                     let arr = resp
                         .get("media")
