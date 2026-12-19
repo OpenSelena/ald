@@ -75,6 +75,17 @@ fn api_base(ctx: &Ctx<'_>) -> String {
         .to_string()
 }
 
+fn query_with_extra(ctx: &Ctx<'_>, pairs: &[(&str, &str)]) -> String {
+    let mut serializer = Serializer::new(String::new());
+    for (key, value) in pairs {
+        serializer.append_pair(key, value);
+    }
+    for (key, value) in url::form_urlencoded::parse(mangadex_extra_query(ctx).as_bytes()) {
+        serializer.append_pair(&key, &value);
+    }
+    serializer.finish()
+}
+
 fn mangadex_extra_query(ctx: &Ctx<'_>) -> String {
     let mut params: Vec<(String, String)> = Vec::new();
     let ratings = match ctx.config.extractor_value("mangadex", "ratings") {
@@ -200,19 +211,17 @@ impl Extractor for MangadexExtractor {
                 let order = if chapter_reverse { "desc" } else { "asc" };
                 let mut offset = 0usize;
                 loop {
-                    let mut serializer = Serializer::new(String::new());
-                    serializer
-                        .append_pair("manga", &uuid)
-                        .append_pair("translatedLanguage[]", &lang)
-                        .append_pair("order[chapter]", order)
-                        .append_pair("limit", "100")
-                        .append_pair("offset", &offset.to_string());
-                    for (key, value) in
-                        url::form_urlencoded::parse(mangadex_extra_query(ctx).as_bytes())
-                    {
-                        serializer.append_pair(&key, &value);
-                    }
-                    let query = serializer.finish();
+                    let offset_text = offset.to_string();
+                    let query = query_with_extra(
+                        ctx,
+                        &[
+                            ("manga", &uuid),
+                            ("translatedLanguage[]", &lang),
+                            ("order[chapter]", order),
+                            ("limit", "100"),
+                            ("offset", &offset_text),
+                        ],
+                    );
                     let data = ctx
                         .client
                         .get_json(&format!("{api}/chapter?{query}"), &headers)
@@ -241,17 +250,15 @@ impl Extractor for MangadexExtractor {
             Mode::Author { uuid } => {
                 let mut offset = 0usize;
                 loop {
-                    let mut serializer = Serializer::new(String::new());
-                    serializer
-                        .append_pair("author", &uuid)
-                        .append_pair("limit", "100")
-                        .append_pair("offset", &offset.to_string());
-                    for (key, value) in
-                        url::form_urlencoded::parse(mangadex_extra_query(ctx).as_bytes())
-                    {
-                        serializer.append_pair(&key, &value);
-                    }
-                    let query = serializer.finish();
+                    let offset_text = offset.to_string();
+                    let query = query_with_extra(
+                        ctx,
+                        &[
+                            ("author", &uuid),
+                            ("limit", "100"),
+                            ("offset", &offset_text),
+                        ],
+                    );
                     let data = ctx
                         .client
                         .get_json(&format!("{api}/manga?{query}"), &headers)
