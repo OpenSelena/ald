@@ -66,12 +66,52 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
+fn split_html_values(input: &str) -> String {
+    let mut values = Vec::new();
+    let mut current = String::new();
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => {
+                let trimmed = unescape_html(current.trim());
+                if !trimmed.is_empty() {
+                    values.push(trimmed);
+                }
+                current.clear();
+                in_tag = true;
+            }
+            '>' => in_tag = false,
+            _ if !in_tag => current.push(ch),
+            _ => {}
+        }
+    }
+    let trimmed = unescape_html(current.trim());
+    if !trimmed.is_empty() {
+        values.push(trimmed);
+    }
+    values.join(", ")
+}
+
+fn metadata_section(html: &str, label: &str) -> String {
+    let marker = format!("        {label}:");
+    let Some(pos) = html.find(&marker) else {
+        return String::new();
+    };
+    let rest = &html[pos + marker.len()..];
+    let end = rest.find("</div>").unwrap_or(rest.len());
+    split_html_values(&rest[..end])
+}
+
 fn parse_gallery_html(id: &str, html: &str) -> Result<Vec<MediaItem>> {
     let raw_title = between(html, "<div class=\"comic-description\">\n", "</h1>").trim();
     let title = unescape_html(raw_title.strip_prefix("<h1>").unwrap_or(raw_title).trim());
     if title.is_empty() && html.matches("class=\"comic-thumb\"").count() == 0 {
         return Err(anyhow!("myhentaigallery {id}: gallery not found"));
     }
+    let tags = metadata_section(html, "Categories");
+    let artist = metadata_section(html, "Artists");
+    let group = metadata_section(html, "Groups");
+    let parodies = metadata_section(html, "Parodies");
 
     let urls: Vec<String> = html
         .split("class=\"comic-thumb\"")
@@ -91,7 +131,12 @@ fn parse_gallery_html(id: &str, html: &str) -> Result<Vec<MediaItem>> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "myhentaigallery".into());
         fields.insert("id".into(), id.to_string());
+        fields.insert("gallery_id".into(), id.to_string());
         fields.insert("title".into(), title.clone());
+        fields.insert("tags".into(), tags.clone());
+        fields.insert("artist".into(), artist.clone());
+        fields.insert("group".into(), group.clone());
+        fields.insert("parodies".into(), parodies.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("myhentaigallery_{id}_{num:03}"));
@@ -134,7 +179,10 @@ impl Extractor for MyhentaigalleryExtractor {
         match mode {
             Mode::Gallery { id } => {
                 let page_url = format!("{ROOT}/g/{id}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
+                let html = ctx
+                    .client
+                    .get_text(&page_url, &[("Referer", page_url.as_str())])
+                    .await?;
                 Ok(Extraction {
                     items: parse_gallery_html(&id, &html)?,
                     queue: Vec::new(),

@@ -346,3 +346,335 @@ async fn bilibili_user_articles_and_blocked_article_failure_modes() {
     assert!(extraction.items.is_empty());
     assert!(extraction.queue.is_empty());
 }
+
+#[tokio::test]
+async fn artstation_uses_no_cache_8k_urls_and_fallbacks() {
+    let project_url = "https://www.artstation.com/projects/abc123.json";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        project_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "hash_id": "abc123",
+                "title": "Concept",
+                "description": "<p>Desc</p>",
+                "created_at": "2024-01-02T03:04:05Z",
+                "user": {"username": "alice"},
+                "assets": [{
+                    "id": 999,
+                    "has_image": true,
+                    "image_url": "https://cdna.artstation.com/p/assets/images/images/000/111/222/large/art.jpg?123"
+                }]
+            })
+            .to_string(),
+        ),
+    );
+    let config = test_config();
+    let (extraction, requests) = extract(
+        "https://www.artstation.com/artwork/abc123",
+        &config,
+        transport,
+    )
+    .await;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].header("Cache-Control"), Some("max-age=0"));
+    assert_eq!(extraction.items.len(), 1);
+    let parsed = url::Url::parse(&extraction.items[0].url).unwrap();
+    assert!(parsed.path().contains("/8k/art.jpg"));
+    assert_eq!(parsed.query_pairs().count(), 2);
+    let fallback = extraction.items[0].fields.get("_fallback").unwrap();
+    assert!(fallback.contains("/4k/art.jpg"));
+    assert!(fallback.contains("/small/art.jpg"));
+}
+
+#[tokio::test]
+async fn imhentai_parses_metadata_and_fallback_image_extensions() {
+    let page_url = "https://imhentai.xxx/gallery/42/";
+    let html = r#"
+        <h1>Elf &amp; Knight</h1>
+        <span class="subtitle">Alt Title</span>
+        <ul class="galleries_info">
+        <li>Parodies<a href="/parody/1">Elf</a></li>
+        <li>Tags<a href="/tag/1">Fantasy</a></li>
+        <li>Artists<a href="/artist/1">Alice</a></li>
+        <li>Languages<a href="/language/1">English</a></li>
+        </ul>
+        <a href='/category/doujinshi/'>Doujinshi</a>
+        <img data-src="https://m7.imhentai.xxx/021/abc/cover.jpg">
+        <script>var g_th = $.parseJSON('{"1":"j,1200,1800","2":"p,1000,1500"}');</script>
+    "#;
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", page_url, ReplayResponse::new(200, html));
+    let config = test_config();
+    let (extraction, _) =
+        extract("https://imhentai.xxx/gallery/42/", &config, transport).await;
+    assert_eq!(extraction.items.len(), 2);
+    let fields = &extraction.items[0].fields;
+    assert_eq!(fields.get("title").map(String::as_str), Some("Elf & Knight"));
+    assert_eq!(fields.get("title_alt").map(String::as_str), Some("Alt Title"));
+    assert_eq!(fields.get("parody").map(String::as_str), Some("Elf"));
+    assert_eq!(fields.get("tags").map(String::as_str), Some("Fantasy"));
+    assert_eq!(fields.get("artist").map(String::as_str), Some("Alice"));
+    assert_eq!(fields.get("language").map(String::as_str), Some("English"));
+    assert_eq!(fields.get("lang").map(String::as_str), Some("en"));
+    assert_eq!(fields.get("type").map(String::as_str), Some("doujinshi"));
+    assert_eq!(fields.get("width").map(String::as_str), Some("1200"));
+    assert_eq!(extraction.items[1].url, "https://m7.imhentai.xxx/021/abc/2.png");
+
+    let fallback_html = r#"
+        <h1>Fallback</h1>
+        <img data-src="https://m7.imhentai.xxx/022/def/cover.jpg">
+        <input id="load_pages" value="2">
+    "#;
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", page_url, ReplayResponse::new(200, fallback_html));
+    let (extraction, _) =
+        extract("https://imhentai.xxx/gallery/42/", &config, transport).await;
+    assert_eq!(extraction.items.len(), 2);
+    assert_eq!(extraction.items[0].url, "https://m7.imhentai.xxx/022/def/1.jpg");
+    let fallback = extraction.items[0].fields.get("_fallback").unwrap();
+    assert!(fallback.contains("1.png"));
+    assert!(fallback.contains("1.avif"));
+}
+
+#[tokio::test]
+async fn simplyhentai_uses_pages_endpoint_and_image_metadata() {
+    let gallery_url = "https://api-v3.simply-hentai.com/v3/manga/sample-slug";
+    let pages_url = "https://api-v3.simply-hentai.com/v3/manga/sample-slug/pages";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        gallery_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "data": {
+                    "id": 42,
+                    "slug": "sample-slug",
+                    "title": "Sample",
+                    "series": {"title": "Series", "slug": "series-slug"},
+                    "created_at": "2024-01-02T03:04:05Z",
+                    "artists": [{"title": "Artist"}],
+                    "tags": [{"title": "tag"}],
+                    "language": {"name": "English"},
+                    "preview": {"sizes": {"full": "https://img/cover.jpg"}},
+                    "image_count": 13
+                }
+            })
+            .to_string(),
+        ),
+    );
+    transport.insert(
+        "GET",
+        pages_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "data": {"pages": [
+                    {"id": 7, "sizes": {"full": "https://img/1.jpg"}},
+                    {"id": "8", "sizes": {"full": "https://img/2.png"}}
+                ]}
+            })
+            .to_string(),
+        ),
+    );
+    let config = test_config();
+    let resolved = extractor::resolve_input("https://www.simply-hentai.com/series-slug/sample-slug")
+        .unwrap()
+        .unwrap();
+    let client = replay_client(transport.clone());
+    let ctx = Ctx {
+        client: &client,
+        config: &config,
+    };
+    let extraction = resolved.extractor.extract(&ctx, resolved.url).await.unwrap();
+    assert_eq!(extraction.items.len(), 2);
+    assert_eq!(extraction.items[0].url, "https://img/1.jpg");
+    assert_eq!(extraction.items[0].fields.get("id").map(String::as_str), Some("7"));
+    assert_eq!(
+        extraction.items[0].fields.get("gallery_id").map(String::as_str),
+        Some("42")
+    );
+    assert_eq!(extraction.items[0].fields.get("series").map(String::as_str), Some("Series"));
+    assert_eq!(resolved.extractor.archive_format(), "{id}");
+    let requests = transport.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].url(), gallery_url);
+    assert_eq!(requests[1].url(), pages_url);
+    assert_eq!(requests[0].header("Origin"), Some("https://www.simply-hentai.com"));
+    assert_eq!(requests[0].header("Referer"), Some("https://www.simply-hentai.com/"));
+}
+
+#[tokio::test]
+async fn myhentaigallery_sends_referer_and_extracts_metadata() {
+    let page_url = "https://myhentaigallery.com/g/16247";
+    let html = r#"<html><body>
+        <div class="comic-description">
+<h1>Demo Comic</h1></div>
+        <div class="tags">
+        Categories:<a href="/g/category/1">Giantess</a></div>
+        Artists:<a href="/g/artist/1">Alice</a></div>
+        Groups:<a href="/g/group/1">Group</a></div>
+        Parodies:<a href="/g/parody/1">Parody</a></div>
+        <div class="comic-thumb"><img src="https://cdn.myhentaicomics.com/comics/thumbnail/16247/001.jpg"></div>
+    </body></html>"#;
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", page_url, ReplayResponse::new(200, html));
+    let config = test_config();
+    let (extraction, requests) =
+        extract("https://myhentaigallery.com/g/16247", &config, transport).await;
+    assert_eq!(requests[0].header("Referer"), Some(page_url));
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(
+        extraction.items[0].url,
+        "https://cdn.myhentaicomics.com/comics/original/16247/001.jpg"
+    );
+    let fields = &extraction.items[0].fields;
+    assert_eq!(fields.get("title").map(String::as_str), Some("Demo Comic"));
+    assert_eq!(fields.get("gallery_id").map(String::as_str), Some("16247"));
+    assert_eq!(fields.get("tags").map(String::as_str), Some("Giantess"));
+    assert_eq!(fields.get("artist").map(String::as_str), Some("Alice"));
+    assert_eq!(fields.get("group").map(String::as_str), Some("Group"));
+    assert_eq!(fields.get("parodies").map(String::as_str), Some("Parody"));
+}
+
+#[tokio::test]
+async fn vsco_gallery_rewrites_cdn_urls_and_uses_expected_headers() {
+    let page_url = "https://vsco.co/alice/gallery";
+    let state = json!({
+        "users": {"currentUser": {"tkn": "tok"}},
+        "sites": {"siteByUsername": {"alice": {"site": {"id": 123}}}}
+    });
+    let html = format!(
+        "<html><script>window.__PRELOADED_STATE__ = {};</script></html>",
+        state
+    );
+    let api_url = "https://vsco.co/api/3.0/medias/profile?site_id=123&limit=14";
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", page_url, ReplayResponse::new(200, html));
+    transport.insert(
+        "GET",
+        api_url,
+        ReplayResponse::new(
+            200,
+            json!({
+                "media": [{
+                    "image": {
+                        "id": "abc",
+                        "isVideo": false,
+                        "responsiveUrl": "im.vsco.co/aws-us-west-2/abc.jpg",
+                        "gridName": "alice",
+                        "uploadDate": 1540000000000u64,
+                        "width": 10,
+                        "height": 20,
+                        "description": "hi",
+                        "tags": [{"text": "tag"}]
+                    }
+                }],
+                "next_cursor": null
+            })
+            .to_string(),
+        ),
+    );
+    let config = test_config();
+    let (extraction, requests) =
+        extract("https://vsco.co/ALICE/gallery", &config, transport).await;
+    assert_eq!(extraction.items.len(), 1);
+    let item = &extraction.items[0];
+    assert_eq!(item.url, "https://image-aws-us-west-2.vsco.co/abc.jpg");
+    assert_eq!(item.fields.get("user").map(String::as_str), Some("alice"));
+    assert_eq!(item.fields.get("grid").map(String::as_str), Some("alice"));
+    assert_eq!(item.fields.get("filename").map(String::as_str), Some("abc"));
+    assert!(item.fields.get("date").is_some_and(|date| date.starts_with("2018-10-20")));
+    assert_eq!(requests[0].url(), page_url);
+    assert_eq!(requests[1].header("Referer"), Some("https://vsco.co/alice"));
+    assert_eq!(requests[1].header("Authorization"), Some("Bearer tok"));
+    assert_eq!(requests[1].header("X-Client-Platform"), Some("web"));
+}
+
+#[tokio::test]
+async fn vsco_avatar_resolves_location_and_collection_and_space_state() {
+    let avatar_page = "https://vsco.co/alice/gallery";
+    let avatar_im = "https://im.vsco.co/652d9f";
+    let location = "https://image-aws-us-west-2.vsco.co/path/avatar.jpg";
+    let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        avatar_page,
+        ReplayResponse::new(200, r#"<script>{"profileImageId":"652d9f"}</script>"#),
+    );
+    transport.insert(
+        "GET",
+        avatar_im,
+        ReplayResponse::new(302, "").with_header("Location", location),
+    );
+    let config = test_config();
+    let (extraction, requests) =
+        extract("https://vsco.co/alice/avatar", &config, transport).await;
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, location);
+    assert_eq!(requests[1].method(), "GET");
+    assert_eq!(requests[1].url(), avatar_im);
+
+    let collection_page = "https://vsco.co/alice/collection";
+    let state = json!({
+        "users": {"currentUser": {"tkn": "tok"}},
+        "sites": {"siteByUsername": {"alice": {"site": {"siteCollectionId": "cid1"}}}},
+        "collections": {"byId": {"cid1": {"1": {"collection": [{"id": "m1"}]}}}},
+        "medias": {"byId": {"m1": {"media": {
+            "id": "m1",
+            "isVideo": false,
+            "responsiveUrl": "im.vsco.co/aws-us-west-2/m1.jpg",
+            "gridName": "alice",
+            "uploadDate": 1540000000000u64
+        }}}}
+    });
+    let html = format!(
+        "<script>window.__PRELOADED_STATE__ = {};</script>",
+        state
+    );
+    let collection_api = "https://vsco.co/api/2.0/collections/cid1/medias?page=2&size=20";
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", collection_page, ReplayResponse::new(200, html));
+    transport.insert(
+        "GET",
+        collection_api,
+        ReplayResponse::new(200, json!({"medias": []}).to_string()),
+    );
+    let (extraction, requests) =
+        extract("https://vsco.co/alice/collection/1", &config, transport).await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].url(), collection_api);
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, "https://image-aws-us-west-2.vsco.co/m1.jpg");
+
+    let space_page = "https://vsco.co/spaces/space1";
+    let state = json!({
+        "users": {"currentUser": {"tkn": "tok"}},
+        "entities": {
+            "posts": {"p1": {"image": "i1"}},
+            "postImages": {"i1": {
+                "id": "i1",
+                "isVideo": false,
+                "responsiveUrl": "im.vsco.co/aws-us-west-2/s1.jpg",
+                "gridName": "alice",
+                "upload_date": {"sec": 1540000000u64}
+            }}
+        },
+        "spaces": {"byId": {"space1": {"postsList": ["p1"], "cursor": {"atEnd": true}}}}
+    });
+    let html = format!(
+        "<script>window.__PRELOADED_STATE__ = {};</script>",
+        state
+    );
+    let mut transport = ReplayTransport::new();
+    transport.insert("GET", space_page, ReplayResponse::new(200, html));
+    let (extraction, requests) =
+        extract("https://vsco.co/spaces/space1", &config, transport).await;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(extraction.items.len(), 1);
+    assert_eq!(extraction.items[0].url, "https://image-aws-us-west-2.vsco.co/s1.jpg");
+    assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("space1"));
+}

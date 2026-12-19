@@ -22,7 +22,79 @@ fn gallery_link_re() -> &'static Regex {
 
 fn page_link_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"class=['"]page-link['"]\s+href=['"]([^'"]+)['"]"#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"class=['"]page-link['"]\s+href=['"]([^'"]+)['"]"#).unwrap()
+    })
+}
+
+fn strip_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    unescape_html(&out).trim().to_string()
+}
+
+fn split_section(html: &str, marker: &str) -> String {
+    let needle = format!(">{marker}");
+    let Some(pos) = html.find(&needle) else {
+        return String::new();
+    };
+    let rest = &html[pos + needle.len()..];
+    let end = ["</li>", "</ul>", "</div>"]
+        .iter()
+        .filter_map(|end| rest.find(end))
+        .min()
+        .unwrap_or(rest.len());
+    let segment = &rest[..end];
+    let mut values = Vec::new();
+    let mut cursor = segment;
+    while let Some(start) = cursor.find("</a>") {
+        let before = &cursor[..start];
+        let text_start = before.rfind('>').map(|p| p + 1).unwrap_or(0);
+        let raw = &before[text_start..];
+        let mut value = strip_tags(raw);
+        if before.contains("badge'>") || before.contains("class='badge") {
+            if let Some((prefix, _)) = value.rsplit_once(' ') {
+                value = prefix.to_string();
+            }
+        }
+        if !value.is_empty() {
+            values.push(value);
+        }
+        cursor = &cursor[start + 1..];
+    }
+    values.sort();
+    values.join(", ")
+}
+
+fn language_code(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("english") {
+        "en".into()
+    } else if lower.contains("japanese") {
+        "ja".into()
+    } else if lower.contains("chinese") {
+        "zh".into()
+    } else if lower.contains("korean") {
+        "ko".into()
+    } else if lower.contains("french") {
+        "fr".into()
+    } else if lower.contains("german") {
+        "de".into()
+    } else if lower.contains("spanish") {
+        "es".into()
+    } else if lower.contains("russian") {
+        "ru".into()
+    } else {
+        String::new()
+    }
 }
 
 fn site_root(url: &Url) -> Option<&'static str> {
@@ -90,6 +162,35 @@ fn map_ext(code: &str) -> &'static str {
 
 fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaItem>> {
     let title = unescape_html(between(html, "<h1>", "<").trim());
+    let title_alt = strip_tags(between(html, "class=\"subtitle\">", "<"));
+    let mut base_fields = BTreeMap::new();
+    base_fields.insert("category".into(), "imhentai".into());
+    base_fields.insert("gallery_id".into(), id.to_string());
+    base_fields.insert("id".into(), id.to_string());
+    base_fields.insert("title".into(), title);
+    base_fields.insert("title_alt".into(), title_alt);
+    base_fields.insert("parody".into(), split_section(html, "Parodies"));
+    base_fields.insert("character".into(), split_section(html, "Characters"));
+    base_fields.insert("tags".into(), split_section(html, "Tags"));
+    base_fields.insert("artist".into(), split_section(html, "Artists"));
+    base_fields.insert("group".into(), split_section(html, "Groups"));
+    let language = split_section(html, "Languages");
+    base_fields.insert("language".into(), language.clone());
+    if !language.is_empty() {
+        let first = language.split(',').next().unwrap_or("").trim();
+        let code = language_code(first);
+        if !code.is_empty() {
+            base_fields.insert("lang".into(), code);
+        }
+    }
+    let type_pos = html.find("href='/category/");
+    if let Some(pos) = type_pos {
+        let rest = &html[pos + "href='/category/".len()..];
+        let ty = rest.split('/').next().unwrap_or("").to_string();
+        if !ty.is_empty() {
+            base_fields.insert("type".into(), ty);
+        }
+    }
     let data_src = {
         let dq = between(html, "data-src=\"", "\"");
         if dq.is_empty() {
@@ -125,10 +226,7 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
                 let ext = map_ext(ext_code);
                 let url = format!("{base}{i}.{ext}");
 
-                let mut fields = BTreeMap::new();
-                fields.insert("category".into(), "imhentai".into());
-                fields.insert("id".into(), id.to_string());
-                fields.insert("title".into(), title.clone());
+                let mut fields = base_fields.clone();
                 fields.insert("num".into(), i.to_string());
                 fields.insert("count".into(), count.to_string());
                 fields.insert("width".into(), width.to_string());
@@ -152,14 +250,19 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
     let mut items = Vec::with_capacity(count);
     for i in 1..=count {
         let url = format!("{base}{i}.jpg");
-        let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "imhentai".into());
-        fields.insert("id".into(), id.to_string());
-        fields.insert("title".into(), title.clone());
+        let mut fields = base_fields.clone();
         fields.insert("num".into(), i.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("imhentai_{id}_{i:03}"));
         fields.insert("extension".into(), "jpg".into());
+        let fallbacks: Vec<String> = ["png", "gif", "webp", "avif"]
+            .iter()
+            .map(|ext| format!("{base}{i}.{ext}"))
+            .collect();
+        fields.insert(
+            "_fallback".into(),
+            serde_json::to_string(&fallbacks).unwrap_or_default(),
+        );
         items.push(MediaItem {
             url,
             fields,

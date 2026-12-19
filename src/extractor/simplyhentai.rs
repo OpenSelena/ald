@@ -239,7 +239,6 @@ fn gallery_fields(data: &serde_json::Value, slug_hint: &str) -> BTreeMap<String,
         .to_string();
 
     fields.insert("category".into(), "simplyhentai".into());
-    fields.insert("id".into(), gallery_id.clone());
     fields.insert("gallery_id".into(), gallery_id);
     fields.insert(
         "slug".into(),
@@ -395,14 +394,13 @@ impl Extractor for SimplyhentaiExtractor {
                     let mut fields = base_fields.clone();
                     fields.insert("num".into(), num.to_string());
                     fields.insert("count".into(), count.to_string());
-                    fields.insert(
-                        "image_id".into(),
-                        if image_id.is_empty() {
-                            num.to_string()
-                        } else {
-                            image_id
-                        },
-                    );
+                    let item_id = if image_id.is_empty() {
+                        num.to_string()
+                    } else {
+                        image_id
+                    };
+                    fields.insert("id".into(), item_id.clone());
+                    fields.insert("image_id".into(), item_id);
                     fields.insert("filename".into(), format!("{slug}_{num:03}"));
                     fields.insert(
                         "extension".into(),
@@ -425,6 +423,10 @@ impl Extractor for SimplyhentaiExtractor {
 
     fn filename_format(&self) -> &'static str {
         "{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

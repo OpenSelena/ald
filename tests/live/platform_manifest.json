@@ -97,7 +97,7 @@
       "status": "upstream-blocked"
     },
     "artstation": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline replay regressions cover Firefox/browser headers, Cache-Control, Cloudflare Polish no-cache image URLs, 8k upgrade, fallbacks, and request metrics; live Cloudflare status pending smoke.",
       "smoke_url": "https://artstn.co/p/LQVJr",
       "status": "upstream-blocked"
     },
@@ -127,7 +127,7 @@
       "status": "upstream-blocked"
     },
     "bilibili": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline article, user-feed, blocked-article, and livephoto regression tests cover state extraction and risk-control retry behavior; live smoke verification pending.",
       "smoke_url": "https://space.bilibili.com/405279279/article",
       "status": "upstream-blocked"
     },
@@ -462,7 +462,7 @@
       "status": "upstream-blocked"
     },
     "imhentai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline regressions cover gallery metadata parsing, MirHentai/Mirror hosts, fallback image extension chains, and listing pagination; live status pending smoke.",
       "smoke_url": "https://hentaienvy.com/advanced-search/?key=%2Btag%3A%22Monster+Girl%22+%2Bcharacter%3A%22Gardevoir%22&lt=1&m=1&d=1&w=1&i=1&a=1&g=1&en=1",
       "status": "upstream-blocked"
     },
@@ -682,7 +682,7 @@
       "status": "upstream-blocked"
     },
     "myhentaigallery": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline regressions cover Referer header parity, gallery metadata sections, thumbnail-to-original rewriting, and tag listing pagination; live status pending smoke.",
       "smoke_url": "https://myhentaigallery.com/g/16247",
       "status": "upstream-blocked"
     },
@@ -972,7 +972,7 @@
       "status": "upstream-blocked"
     },
     "simplyhentai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline regressions cover browser-default request headers, API gallery/pages endpoints, image metadata, and listing queueing; live Cloudflare status pending smoke.",
       "smoke_url": "https://www.simply-hentai.com/2-mangas",
       "status": "upstream-blocked"
     },
@@ -1147,7 +1147,7 @@
       "status": "upstream-blocked"
     },
     "vsco": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline regressions cover gallery CDN URL rewriting, shared API headers/session, avatar GET redirect resolution, collection/space preloaded-state parsing, and video toggles; live status pending smoke.",
       "smoke_url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
       "status": "upstream-blocked"
     },
@@ -1227,7 +1227,7 @@
       "status": "upstream-blocked"
     },
     "xfolio": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Offline work/creator/series regression tests cover current page parsing, fullsize and fallback images, and session-cookie gating; live Cloudflare/reCAPTCHA status pending smoke.",
       "smoke_url": "https://xfolio.jp/en/portfolio/amakawatamawono/works/87495",
       "status": "upstream-blocked"
     },

@@ -2,6 +2,8 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
 use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
@@ -140,13 +142,42 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn upgrade_image_url(raw: &str) -> String {
+fn generate_token(len: usize) -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut state = nanos ^ COUNTER.fetch_add(0x9e3779b97f4a7c15, Ordering::Relaxed);
+    let mut out = String::with_capacity(len);
+    for _ in 0..len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        out.push(ALPHABET[(state as usize) % ALPHABET.len()] as char);
+    }
+    out
+}
+
+fn no_cache(url: &str) -> String {
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let token = generate_token(8);
+    format!("{url}{sep}{}={}", &token[..4], &token[4..])
+}
+
+fn upgrade_image_url(raw: &str) -> (String, Vec<String>) {
     if raw.contains("/images/images/") {
         if let Some((lhs, rhs)) = raw.split_once("/large/") {
-            return format!("{lhs}/4k/{rhs}");
+            let primary = format!("{lhs}/8k/{rhs}");
+            let fallbacks = ["4k", "large", "medium", "small"]
+                .iter()
+                .map(|size| format!("{lhs}/{size}/{rhs}"))
+                .collect();
+            return (primary, fallbacks);
         }
     }
-    raw.to_string()
+    (raw.to_string(), Vec::new())
 }
 
 fn extract_project_assets(project: &Value, user_hint: &str) -> Vec<MediaItem> {
@@ -188,7 +219,8 @@ fn extract_project_assets(project: &Value, user_hint: &str) -> Vec<MediaItem> {
         let Some(raw_url) = asset.get("image_url").and_then(Value::as_str) else {
             continue;
         };
-        let url = upgrade_image_url(raw_url);
+        let (upgraded, fallbacks) = upgrade_image_url(raw_url);
+        let url = no_cache(&upgraded);
         let num = idx + 1;
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "artstation".into());
@@ -204,6 +236,12 @@ fn extract_project_assets(project: &Value, user_hint: &str) -> Vec<MediaItem> {
             "extension".into(),
             extension_from_url(&url).unwrap_or_else(|| "jpg".into()),
         );
+        if !fallbacks.is_empty() {
+            fields.insert(
+                "_fallback".into(),
+                serde_json::to_string(&fallbacks).unwrap_or_default(),
+            );
+        }
         items.push(MediaItem {
             url,
             fields,
@@ -345,7 +383,10 @@ impl Extractor for ArtstationExtractor {
             Mode::Collections { user } => {
                 let data = ctx
                     .client
-                    .get_json(&format!("{ROOT}/collections.json?username={user}"), &[])
+                    .get_json(
+                        &format!("{ROOT}/collections.json?username={user}"),
+                        &[("Cache-Control", "max-age=0")],
+                    )
                     .await?;
                 let mut queue = Vec::new();
                 if let Some(arr) = data.as_array() {
@@ -368,7 +409,7 @@ impl Extractor for ArtstationExtractor {
                         .client
                         .get_json(
                             &format!("{ROOT}/users/{user}/following.json?page={page}"),
-                            &[],
+                            &[("Cache-Control", "max-age=0")],
                         )
                         .await?;
                     let Some(arr) = resp.get("data").and_then(Value::as_array) else {
@@ -457,7 +498,10 @@ impl Extractor for ArtstationExtractor {
                 let comp_root = format!("{ROOT}/api/v2/competition");
                 let _challenge = ctx
                     .client
-                    .get_json(&format!("{comp_root}/challenges/{id}.json"), &[])
+                    .get_json(
+                        &format!("{comp_root}/challenges/{id}.json"),
+                        &[("Cache-Control", "max-age=0")],
+                    )
                     .await?;
                 let mut items = Vec::new();
                 let mut seen_urls = std::collections::HashSet::new();
@@ -465,7 +509,10 @@ impl Extractor for ArtstationExtractor {
                     let sub_url = format!(
                         "{comp_root}/submissions.json?page={sub_page}&per_page=50&challenge_id={id}&sort_by={sorting}"
                     );
-                    let resp = ctx.client.get_json(&sub_url, &[]).await?;
+                    let resp = ctx
+                        .client
+                        .get_json(&sub_url, &[("Cache-Control", "max-age=0")])
+                        .await?;
                     let subs = resp.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
                     if subs.is_empty() {
                         break;
@@ -478,7 +525,10 @@ impl Extractor for ArtstationExtractor {
                             let up_url = format!(
                                 "{comp_root}/submissions/{sid}/submission_updates.json?page={up_page}&per_page=50"
                             );
-                            let up_resp = ctx.client.get_json(&up_url, &[]).await?;
+                            let up_resp = ctx
+                                .client
+                                .get_json(&up_url, &[("Cache-Control", "max-age=0")])
+                                .await?;
                             let updates = up_resp.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
                             if updates.is_empty() {
                                 break;
@@ -495,6 +545,7 @@ impl Extractor for ArtstationExtractor {
                                         continue;
                                     }
                                     let no_query = asset_url.split('?').next().unwrap_or(&asset_url).to_string();
+                                    let media_url = no_cache(&asset_url);
                                     let stem = no_query
                                         .rsplit('/')
                                         .next()
@@ -507,13 +558,14 @@ impl Extractor for ArtstationExtractor {
                                     fields.insert("category".into(), "artstation".into());
                                     fields.insert("id".into(), sid.to_string());
                                     fields.insert("asset_id".into(), format!("{sid}_{num}"));
+                                    fields.insert("submission_id".into(), sid.to_string());
                                     fields.insert("challenge_id".into(), id.clone());
                                     fields.insert("username".into(), format!("challenge_{id}"));
                                     fields.insert("num".into(), num.to_string());
                                     fields.insert("filename".into(), stem);
                                     fields.insert("extension".into(), ext);
                                     items.push(MediaItem {
-                                        url: no_query,
+                                        url: media_url,
                                         fields,
                                         referer: Some(format!("{ROOT}/")),
                                     });
@@ -597,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_large_image_to_4k() {
+    fn upgrades_large_image_to_8k_with_no_cache_and_fallbacks() {
         let project = json!({
             "hash_id": "abc123",
             "title": "Concept",
@@ -610,9 +662,12 @@ mod tests {
         });
         let items = extract_project_assets(&project, "");
         assert_eq!(items.len(), 1);
-        assert_eq!(
-            items[0].url,
-            "https://cdna.artstation.com/p/assets/images/images/000/111/222/4k/art.jpg?123"
-        );
+        let parsed = Url::parse(&items[0].url).unwrap();
+        assert!(parsed.path().contains("/8k/art.jpg"));
+        assert_eq!(parsed.query_pairs().count(), 2);
+        assert!(parsed.query().is_some_and(|q| q.starts_with("123&")));
+        let fallback = items[0].fields.get("_fallback").unwrap();
+        assert!(fallback.contains("/4k/art.jpg"));
+        assert!(fallback.contains("/medium/art.jpg"));
     }
 }

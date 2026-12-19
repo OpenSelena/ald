@@ -1197,6 +1197,25 @@ impl Client {
         bail!("redirect check failed for {url}")
     }
 
+    /// Perform a single non-redirecting GET request and return `(status, Location)`.
+    pub async fn get_redirect_location(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Option<String>)> {
+        let resp = self
+            .send_with_retries_inner("GET", url, headers, &RequestBody::Empty, false, false)
+            .await?
+            .ok_or_else(|| anyhow!("redirect check failed for {url}"))?;
+        let status = resp.status().as_u16();
+        let location = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        Ok((status, location))
+    }
+
     /// Perform a single non-redirecting HEAD request and return status + all headers.
     pub async fn head_no_redirect(
         &self,
