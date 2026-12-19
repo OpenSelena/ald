@@ -147,6 +147,13 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("comick", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_hid}_{page}"),
         ("dynastyscans", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
         ("mangoxo", "{category}/{channel[name]}/{album[name]}", "{album[id]}_{num:>03}.{extension}", "{album_id}_{num}"),
+        // Continuation batch C4 (image hosts)
+        ("imgur", "{category}", "{category}_{id}{title:?_//}.{extension}", "{id}"),
+        ("pixeldrain", "{category}", "{filename[:230]} ({id}).{extension}", "{id}"),
+        ("gofile", "{category}/{name} ({code})", "{filename}.{extension}", "{id}"),
+        ("bunkr", "{category}", "{filename}.{extension}", "{id}"),
+        ("chevereto", "{category}/{user}/{album}", "{filename}.{extension}", "{id}"),
+        ("imagechest", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -234,6 +241,15 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("dynastyscans", vec![("category", "dynastyscans"), ("manga", "Manga"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "dynastyscans/Manga/c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
         ("dynastyscans", vec![("category", "dynastyscans"), ("image_id", "55"), ("extension", "jpg"), ("_directory_format", "{category}/Images"), ("_filename_format", "{image_id}.{extension}"), ("_archive_format", "i_{image_id}")], "dynastyscans/Images", "55.jpg", "i_55"),
         ("mangoxo", vec![("category", "mangoxo"), ("channel", r#"{"name":"Chan"}"#), ("album", r#"{"id":"alb1","name":"Album"}"#), ("album_id", "alb1"), ("num", "3"), ("extension", "jpg")], "mangoxo/Chan/Album", "alb1_003.jpg", "alb1_3"),
+        ("imgur", vec![("category", "imgur"), ("id", "abc"), ("title", "My Title"), ("extension", "jpg")], "imgur", "imgur_abc My Title.jpg", "abc"),
+        ("imgur", vec![("category", "imgur"), ("album", r#"{"id":"alb1","title":"Album"}"#), ("id", "img1"), ("num", "2"), ("extension", "jpg"), ("_directory_format", "{category}/{album[id]}{album[title]:? - //}"), ("_filename_format", "{category}_{album[id]}_{num:>03}_{id}.{extension}"), ("_archive_format", "{album[id]}_{id}")], "imgur/alb1 - Album", "imgur_alb1_002_img1.jpg", "alb1_img1"),
+        ("pixeldrain", vec![("category", "pixeldrain"), ("filename", "photo"), ("id", "fid1"), ("extension", "jpg")], "pixeldrain", "photo (fid1).jpg", "fid1"),
+        ("pixeldrain", vec![("category", "pixeldrain"), ("album", r#"{"id":"list1","title":"Album","date":"2026-01-02"}"#), ("num", "3"), ("filename", "photo"), ("id", "fid1"), ("extension", "jpg"), ("_directory_format", "{category}/{album[date]:%Y-%m-%d} {album[title]} ({album[id]})"), ("_filename_format", "{num:>03} {filename[:230]} ({id}).{extension}")], "pixeldrain/2026-01-02 Album (list1)", "003 photo (fid1).jpg", "fid1"),
+        ("pixeldrain", vec![("category", "pixeldrain"), ("path", "/folder/sub"), ("num", "2"), ("filename", "photo"), ("extension", "jpg"), ("_filename_format", "{filename[:230]}.{extension}"), ("_archive_format", "{path}_{num}")], "pixeldrain", "photo.jpg", "/folder/sub_2"),
+        ("gofile", vec![("category", "gofile"), ("name", "Folder"), ("code", "abc123"), ("filename", "file"), ("extension", "txt"), ("id", "f1")], "gofile/Folder (abc123)", "file.txt", "f1"),
+        ("bunkr", vec![("category", "bunkr"), ("filename", "file"), ("extension", "jpg"), ("id", "slug1")], "bunkr", "file.jpg", "slug1"),
+        ("chevereto", vec![("category", "chevereto"), ("user", "alice"), ("album", "myalbum"), ("filename", "img"), ("extension", "jpg"), ("id", "i1")], "chevereto/alice/myalbum", "img.jpg", "i1"),
+        ("imagechest", vec![("category", "imagechest"), ("gallery_id", "g1"), ("title", "My Gallery"), ("num", "2"), ("extension", "jpg")], "imagechest/g1 My Gallery", "imagechest_g1_002.jpg", "g1_2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

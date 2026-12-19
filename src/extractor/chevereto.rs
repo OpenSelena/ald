@@ -163,6 +163,8 @@ impl Extractor for CheveretoExtractor {
                     extension_from_url(&image_url).unwrap_or_else(|| "jpg".into()),
                 );
                 fields.insert("title".into(), og_value(&html, "og:title").unwrap_or_default());
+                fields.insert("user".into(), String::new());
+                fields.insert("album".into(), String::new());
                 Ok(Extraction {
                     items: vec![MediaItem {
                         url: image_url,
@@ -207,11 +209,11 @@ impl Extractor for CheveretoExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
+        "{category}/{user}/{album}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

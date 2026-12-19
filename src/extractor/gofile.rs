@@ -201,7 +201,7 @@ impl Extractor for GofileExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

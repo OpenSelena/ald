@@ -79,6 +79,7 @@ fn items_from_post_value(id: &str, post: &Value, files_key: &str) -> Vec<MediaIt
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "imagechest".into());
         fields.insert("id".into(), id.to_string());
+        fields.insert("gallery_id".into(), id.to_string());
         fields.insert("file_id".into(), file_id);
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), user.clone());
@@ -188,6 +189,18 @@ impl Extractor for ImagechestExtractor {
             }
         }
     }
+    fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
+    }
+
 }
 
 #[cfg(test)]

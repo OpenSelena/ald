@@ -113,7 +113,7 @@ impl Extractor for PixeldrainExtractor {
                 fields.insert("id".into(), id.clone());
                 fields.insert("num".into(), "1".into());
                 fields.insert("count".into(), "1".into());
-                fields.insert("filename".into(), format!("{stem} ({id})"));
+                fields.insert("filename".into(), stem);
                 fields.insert("extension".into(), ext);
                 Ok(Extraction {
                     items: vec![MediaItem {
@@ -132,6 +132,13 @@ impl Extractor for PixeldrainExtractor {
                     .and_then(Value::as_str)
                     .unwrap_or(&id)
                     .to_string();
+                let album_date = album
+                    .get("creation_date")
+                    .or_else(|| album.get("date"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let album_json = serde_json::json!({"id": id.clone(), "title": title.clone(), "date": album_date}).to_string();
 
                 if ctx
                     .config
@@ -144,7 +151,7 @@ impl Extractor for PixeldrainExtractor {
                     fields.insert("id".into(), id.clone());
                     fields.insert("album_id".into(), id.clone());
                     fields.insert("album_title".into(), title.clone());
-                    fields.insert("filename".into(), format!("{title} ({id})"));
+                    fields.insert("filename".into(), title.clone());
                     fields.insert("extension".into(), "zip".into());
                     return Ok(Extraction {
                         items: vec![MediaItem {
@@ -188,9 +195,12 @@ impl Extractor for PixeldrainExtractor {
                     fields.insert("id".into(), fid.to_string());
                     fields.insert("album_id".into(), id.clone());
                     fields.insert("album_title".into(), title.clone());
+                    fields.insert("album".into(), album_json.clone());
+                    fields.insert("_directory_format".into(), "{category}/{album[date]:%Y-%m-%d} {album[title]} ({album[id]})".into());
+                    fields.insert("_filename_format".into(), "{num:>03} {filename[:230]} ({id}).{extension}".into());
                     fields.insert("num".into(), num.to_string());
                     fields.insert("count".into(), count.to_string());
-                    fields.insert("filename".into(), format!("{num:03} {stem} ({fid})"));
+                    fields.insert("filename".into(), stem);
                     fields.insert("extension".into(), ext);
                     items.push(MediaItem {
                         url: dl_url,
@@ -253,6 +263,9 @@ impl Extractor for PixeldrainExtractor {
                         let mut fields = BTreeMap::new();
                         fields.insert("category".into(), "pixeldrain".into());
                         fields.insert("id".into(), format!("{root_id}_{num}"));
+                        fields.insert("path".into(), cpath.clone());
+                        fields.insert("_filename_format".into(), "{filename[:230]}.{extension}".into());
+                        fields.insert("_archive_format".into(), "{path}_{num}".into());
                         fields.insert("num".into(), num.to_string());
                         fields.insert("filename".into(), stem);
                         fields.insert("extension".into(), ext);
@@ -271,15 +284,15 @@ impl Extractor for PixeldrainExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_id}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{filename[:230]} ({id}).{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

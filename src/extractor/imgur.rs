@@ -174,6 +174,15 @@ fn prepare_media_item(
     fields.insert("title".into(), title);
     fields.insert("album_id".into(), album_id.to_string());
     fields.insert("album_title".into(), album_title.to_string());
+    fields.insert(
+        "album".into(),
+        serde_json::json!({"id": album_id, "title": album_title}).to_string(),
+    );
+    if !album_id.is_empty() {
+        fields.insert("_directory_format".into(), "{category}/{album[id]}{album[title]:? - //}".into());
+        fields.insert("_filename_format".into(), "{category}_{album[id]}_{num:>03}_{id}.{extension}".into());
+        fields.insert("_archive_format".into(), "{album[id]}_{id}".into());
+    }
     fields.insert("num".into(), num.to_string());
     fields.insert("count".into(), count.to_string());
     fields.insert(
@@ -490,15 +499,15 @@ impl Extractor for ImgurExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_id}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}{title:?_//}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

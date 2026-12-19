@@ -158,6 +158,7 @@ impl Extractor for BunkrExtractor {
                     "id".into(),
                     path.rsplit('/').next().unwrap_or("").to_string(),
                 );
+                fields.insert("slug".into(), stem.clone());
                 fields.insert("filename".into(), stem);
                 fields.insert(
                     "extension".into(),
@@ -180,7 +181,7 @@ impl Extractor for BunkrExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 
