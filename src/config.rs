@@ -17,6 +17,7 @@ pub struct RuntimeConfig {
     pub directory: Option<String>,
     pub filename: Option<String>,
     pub user_agent: Option<String>,
+    pub browser: Option<String>,
     pub proxy: Option<String>,
     pub xff: Option<String>,
     pub timeout_secs: f64,
@@ -415,14 +416,16 @@ impl RuntimeConfig {
             .retries
             .or_else(|| {
                 file.pointer("/downloader/http/retries")
+                    .or_else(|| file.pointer("/extractor/base/retries"))
                     .and_then(Value::as_u64)
                     .map(|n| n as u32)
             })
-            .unwrap_or(3);
+            .unwrap_or(4);
         let user_agent = args
             .user_agent
             .clone()
             .or_else(|| str_at(&file, &["extractor", "base", "user-agent"]).map(str::to_string));
+        let browser = str_at(&file, &["extractor", "base", "browser"]).map(str::to_string);
         let proxy = args
             .proxy
             .clone()
@@ -686,12 +689,18 @@ impl RuntimeConfig {
         let sleep_retries = retry_sleep_opt_from_cfg(
             args.sleep_retries.as_deref(),
             &file,
-            &["downloader", "http", "sleep-retries"],
+            &[
+                &["downloader", "http", "sleep-retries"],
+                &["extractor", "base", "sleep-retries"],
+            ],
         )?;
         let sleep_429 = retry_sleep_opt_from_cfg(
             args.sleep_429.as_deref(),
             &file,
-            &["downloader", "http", "sleep-429"],
+            &[
+                &["downloader", "http", "sleep-429"],
+                &["extractor", "base", "sleep-429"],
+            ],
         )?;
 
         let mtime = if args.no_mtime {
@@ -786,6 +795,7 @@ impl RuntimeConfig {
             directory: args.directory.clone(),
             filename: args.filename.clone(),
             user_agent,
+            browser,
             proxy,
             xff,
             timeout_secs,
@@ -1042,6 +1052,44 @@ impl RuntimeConfig {
         parse_u16_list(self.extractor_value(category, "retry-codes"))
     }
 
+    pub fn extractor_retries(&self, category: &str) -> u32 {
+        self.extractor_value(category, "retries")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32)
+            .unwrap_or(self.retries)
+    }
+
+    pub fn extractor_sleep_retries(&self, category: &str) -> Option<RetrySleepMode> {
+        retry_sleep_value(self.extractor_value(category, "sleep-retries"))
+            .or_else(|| self.sleep_retries.clone())
+    }
+
+    pub fn extractor_sleep_429(&self, category: &str) -> Option<RetrySleepMode> {
+        retry_sleep_value(self.extractor_value(category, "sleep-429"))
+            .or_else(|| self.sleep_429.clone())
+    }
+
+    pub fn extractor_http_headers(&self, category: &str) -> Vec<(String, String)> {
+        let mut headers = self.default_headers.clone();
+        let mut apply = |name: String, value: String| {
+            if let Some((_, existing)) = headers
+                .iter_mut()
+                .find(|(key, _)| key.eq_ignore_ascii_case(&name))
+            {
+                *existing = value;
+            } else {
+                headers.push((name, value));
+            }
+        };
+        for (name, value) in self.extractor_headers(category) {
+            apply(name, value);
+        }
+        if let Some(referer) = self.extractor_referer(category) {
+            apply("Referer".to_string(), referer);
+        }
+        headers
+    }
+
     pub fn extractor_keywords_default(&self, category: &str) -> Option<String> {
         self.extractor_value(category, "keywords-default")
             .and_then(|v| match v {
@@ -1095,7 +1143,13 @@ fn json_scalar_string(v: &Value) -> String {
 }
 
 fn collect_header_pairs(val: Option<&Value>) -> Vec<(String, String)> {
-    let Some(obj) = val.and_then(Value::as_object) else {
+    let Some(val) = val else {
+        return Vec::new();
+    };
+    if let Some(preset) = val.as_str() {
+        return crate::http::preset_header_lines(preset).unwrap_or_default();
+    }
+    let Some(obj) = val.as_object() else {
         return Vec::new();
     };
     obj.iter()
@@ -1639,21 +1693,34 @@ fn sleep_opt_from_cfg(
     Ok(None)
 }
 
+fn retry_sleep_value(val: Option<&Value>) -> Option<RetrySleepMode> {
+    let val = val?;
+    if let Some(text) = val.as_str() {
+        return RetrySleepMode::parse(text).ok();
+    }
+    val.as_f64().map(|n| {
+        let ms = (n.max(0.0) * 1000.0).round() as u64;
+        RetrySleepMode::Fixed((ms, ms))
+    })
+}
+
 fn retry_sleep_opt_from_cfg(
     cli_val: Option<&str>,
     file: &Value,
-    path: &[&str],
+    paths: &[&[&str]],
 ) -> Result<Option<RetrySleepMode>> {
     if let Some(s) = cli_val {
         return Ok(Some(RetrySleepMode::parse(s)?));
     }
-    if let Some(val) = val_at(file, path) {
-        if let Some(s) = val.as_str() {
-            return Ok(Some(RetrySleepMode::parse(s)?));
-        }
-        if let Some(n) = val.as_f64() {
-            let ms = (n.max(0.0) * 1000.0).round() as u64;
-            return Ok(Some(RetrySleepMode::Fixed((ms, ms))));
+    for path in paths {
+        if let Some(val) = val_at(file, path) {
+            if let Some(s) = val.as_str() {
+                return Ok(Some(RetrySleepMode::parse(s)?));
+            }
+            if let Some(n) = val.as_f64() {
+                let ms = (n.max(0.0) * 1000.0).round() as u64;
+                return Ok(Some(RetrySleepMode::Fixed((ms, ms))));
+            }
         }
     }
     Ok(None)

@@ -86,3 +86,46 @@ Responses are replayed by exact request method and URL, so refreshed fixtures
 also document the exact request URLs ALD sends. Add new responses with
 provenance notes, mark synthetic responses explicitly, and review the diff
 before committing.
+
+`ReplayTransport` also records request headers and bodies for request-visible
+assertions, and `insert_sequence` supplies ordered responses for retry tests.
+
+## Shared HTTP behavior
+
+The shared `http::Client` applies gallery-dl-compatible defaults to every
+request:
+
+- default Firefox User-Agent derived from the gallery-dl 1.32.22 version
+  schedule, `Accept: */*`, `Accept-Language: en-US,en;q=0.5`, and
+  `Accept-Encoding: gzip, deflate, br`
+- `browser` presets (`firefox`, `firefox/140`, `firefox/128`, `chrome`,
+  `chrome/138`, `chrome/111`, with optional `:windows`/`:linux`/`:macos`
+  platform) sending browser-like headers (`Sec-Fetch-*`, `Connection`, client
+  hints, matching UA/Accept)
+- `user-agent` presets (`+firefox`, `+chrome`, `+gallery-dl`, `+google-bot`) or
+  raw strings
+- custom `headers` as maps or browser preset strings, and per-request headers
+  overriding defaults by header name
+
+Per-extractor options are scoped into the client for each extraction:
+`extractor.<category>.browser` (or the built-in gallery-dl Firefox defaults for
+artstation, behance, fanbox, picazor, simplyhentai, twitter, and vsco),
+`headers`, `retries`, `retry-codes`, `sleep-retries`, `sleep-429`, and
+`referer`, with `extractor.base.*` fallback. Scoped clients share the parent
+cookie jar, replay transport, and session primitives.
+
+The client keeps one cookie jar per run. Cookie files and browser cookies load
+into it, `Set-Cookie` responses update it, replay requests record the resulting
+`Cookie` header, and `cookie_value` / `set_cookie` / cookie export remain the
+shared session primitives. Extractor-specific CSRF tokens, guest tokens, and
+OAuth artifacts flow through the same client headers and form bodies.
+
+GET, HEAD, and POST request methods share retry handling: network errors,
+HTTP 429, 5xx responses, and configured `retry-codes` are retried up to the
+configured `retries` count (default 4). `Retry-After` is honored for 429 and
+503 responses; otherwise waits follow `sleep-429` (gallery-dl default 60
+seconds for 429), `sleep-retries`, or linear backoff. Builder and redirect
+errors are not retried. `tests/http_parity.rs` verifies default/custom/browser
+headers, per-extractor scoped headers/retries, cookies, CSRF and guest-token
+extractor flows, OAuth form/basic-auth requests, and GET/POST retry sequences
+offline.

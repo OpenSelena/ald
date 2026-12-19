@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use crate::http::{Client, DEFAULT_USER_AGENT};
+use crate::http::{gallery_dl_default_user_agent, Client};
 
 const REPO_SLUG: &str = "OpenSelena/ald";
 
@@ -91,7 +91,11 @@ pub async fn run_update(client: &Client, mode: UpdateMode) -> Result<()> {
             format!("https://api.github.com/repos/{REPO_SLUG}/releases/tags/{tag}")
         }
     };
-    let ua = format!("ald/{} ({DEFAULT_USER_AGENT})", env!("CARGO_PKG_VERSION"));
+    let ua = format!(
+        "ald/{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        gallery_dl_default_user_agent()
+    );
     let release = client
         .get_json(
             &api_url,

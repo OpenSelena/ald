@@ -1,6 +1,6 @@
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::cookie::{CookieStore, Jar};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
@@ -14,12 +14,10 @@ use crate::config::IpFamily;
 use crate::path_utils::RetrySleepMode;
 use crate::template::days_from_civil;
 
-pub const DEFAULT_USER_AGENT: &str =
-    "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0";
-
 #[derive(Debug, Clone)]
 pub struct HttpOptions {
     pub user_agent: Option<String>,
+    pub browser: Option<String>,
     pub cookie_file: Option<PathBuf>,
     pub browser_cookies: Option<String>,
     pub retries: u32,
@@ -44,9 +42,10 @@ impl Default for HttpOptions {
     fn default() -> Self {
         Self {
             user_agent: None,
+            browser: None,
             cookie_file: None,
             browser_cookies: None,
-            retries: 3,
+            retries: 4,
             proxy: None,
             proxy_env: true,
             xff: None,
@@ -70,7 +69,7 @@ pub struct Client {
     http: reqwest::Client,
     replay: Option<ReplayTransport>,
     jar: Arc<Jar>,
-    tracked_cookies: Mutex<Vec<TrackedCookie>>,
+    tracked_cookies: Arc<Mutex<Vec<TrackedCookie>>>,
     pub user_agent: String,
     pub retries: u32,
     proxy: Option<String>,
@@ -88,8 +87,19 @@ pub struct Client {
     sleep_429: Option<RetrySleepMode>,
     write_pages: bool,
     print_traffic: bool,
-    page_counter: AtomicU64,
-    ig_www_claim: Mutex<Option<String>>,
+    page_counter: Arc<AtomicU64>,
+    ig_www_claim: Arc<Mutex<Option<String>>>,
+}
+
+/// Per-extractor client overrides sharing the parent client's session state.
+pub(crate) struct HttpScope<'a> {
+    pub(crate) browser: Option<&'a str>,
+    pub(crate) user_agent: Option<&'a str>,
+    pub(crate) headers: &'a [(String, String)],
+    pub(crate) retries: u32,
+    pub(crate) retry_codes: Vec<u16>,
+    pub(crate) sleep_retries: Option<RetrySleepMode>,
+    pub(crate) sleep_429: Option<RetrySleepMode>,
 }
 
 #[derive(Debug, Clone)]
@@ -140,10 +150,50 @@ impl ReplayResponse {
     }
 }
 
+/// A request recorded by the offline replay transport.
+#[derive(Debug, Clone)]
+pub struct ReplayRequest {
+    method: String,
+    url: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl ReplayRequest {
+    pub fn method(&self) -> &str {
+        &self.method
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.headers
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    pub fn body_text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+#[derive(Debug, Default)]
+struct ReplayState {
+    responses: BTreeMap<(String, String), VecDeque<ReplayResponse>>,
+    requests: Vec<ReplayRequest>,
+}
+
 /// In-memory HTTP responses keyed by request method and URL.
 #[derive(Debug, Clone, Default)]
 pub struct ReplayTransport {
-    responses: BTreeMap<(String, String), ReplayResponse>,
+    inner: Arc<Mutex<ReplayState>>,
 }
 
 impl ReplayTransport {
@@ -157,17 +207,50 @@ impl ReplayTransport {
         url: &str,
         response: ReplayResponse,
     ) -> Option<ReplayResponse> {
-        self.responses.insert(
-            (method.to_ascii_uppercase(), url.to_string()),
-            response,
-        )
+        let mut state = self.inner.lock().expect("replay transport lock poisoned");
+        state
+            .responses
+            .insert(
+                (method.to_ascii_uppercase(), url.to_string()),
+                VecDeque::from([response]),
+            )
+            .and_then(|mut queue| queue.pop_front())
     }
 
-    fn lookup(&self, method: &str, url: &str) -> Option<&ReplayResponse> {
-        self.responses
-            .get(&(method.to_ascii_uppercase(), url.to_string()))
+    pub fn insert_sequence(
+        &mut self,
+        method: &str,
+        url: &str,
+        responses: impl IntoIterator<Item = ReplayResponse>,
+    ) {
+        let queue: VecDeque<ReplayResponse> = responses.into_iter().collect();
+        assert!(!queue.is_empty(), "replay sequence must not be empty");
+        self.inner
+            .lock()
+            .expect("replay transport lock poisoned")
+            .responses
+            .insert((method.to_ascii_uppercase(), url.to_string()), queue);
     }
 
+    pub fn requests(&self) -> Vec<ReplayRequest> {
+        self.inner
+            .lock()
+            .expect("replay transport lock poisoned")
+            .requests
+            .clone()
+    }
+
+    fn record_and_lookup(&self, request: ReplayRequest) -> Option<ReplayResponse> {
+        let mut state = self.inner.lock().expect("replay transport lock poisoned");
+        let key = (request.method.clone(), request.url.clone());
+        state.requests.push(request);
+        let queue = state.responses.get_mut(&key)?;
+        if queue.len() > 1 {
+            queue.pop_front()
+        } else {
+            queue.front().cloned()
+        }
+    }
 }
 
 enum ClientResponse {
@@ -217,6 +300,286 @@ impl ClientResponse {
     }
 }
 
+enum RequestBody<'a> {
+    Empty,
+    Json(&'a serde_json::Value),
+    Form(&'a [(&'a str, &'a str)]),
+}
+
+impl RequestBody<'_> {
+    fn content_type(&self) -> Option<&'static str> {
+        match self {
+            Self::Empty => None,
+            Self::Json(_) => Some("application/json"),
+            Self::Form(_) => Some("application/x-www-form-urlencoded"),
+        }
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::Empty => Ok(Vec::new()),
+            Self::Json(value) => serde_json::to_vec(value)
+                .context("failed to serialize JSON request body"),
+            Self::Form(form) => {
+                let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+                for (key, value) in *form {
+                    serializer.append_pair(key, value);
+                }
+                Ok(serializer.finish().into_bytes())
+            }
+        }
+    }
+}
+
+fn has_header(headers: &[(String, String)], name: &str) -> bool {
+    headers
+        .iter()
+        .any(|(key, _)| key.eq_ignore_ascii_case(name))
+}
+
+fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+fn set_header(headers: &mut Vec<(String, String)>, name: &str, value: &str) {
+    if let Some((_, existing)) = headers
+        .iter_mut()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+    {
+        *existing = value.to_string();
+    } else {
+        headers.push((name.to_string(), value.to_string()));
+    }
+}
+
+fn gallery_dl_ordinal_today() -> i64 {
+    let days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| (duration.as_secs() / 86_400) as i64)
+        .unwrap_or(0);
+    719_163 + days
+}
+
+fn gallery_dl_firefox_version() -> i64 {
+    ((gallery_dl_ordinal_today() - 735_513).div_euclid(28)).max(1)
+}
+
+fn gallery_dl_chrome_version() -> i64 {
+    ((gallery_dl_ordinal_today() - 735_599).div_euclid(28)).max(1)
+}
+
+pub(crate) fn gallery_dl_default_user_agent() -> String {
+    let version = gallery_dl_firefox_version();
+    format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:{version}.0) Gecko/20100101 Firefox/{version}.0"
+    )
+}
+
+fn gallery_dl_chrome_user_agent() -> String {
+    let version = gallery_dl_chrome_version();
+    format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{version}.0.0.0 Safari/537.36"
+    )
+}
+
+fn user_agent_preset(name: &str) -> Option<String> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "firefox" | "ff" => Some(gallery_dl_default_user_agent()),
+        "chrome" | "cr" => Some(gallery_dl_chrome_user_agent()),
+        "gallery-dl" | "gallerydl" | "gdl" => Some("gallery-dl/1.32.22".to_string()),
+        "google-bot" | "googlebot" | "bot" => Some("Googlebot-Image/1.0".to_string()),
+        _ => None,
+    }
+}
+
+fn resolve_user_agent(setting: Option<&str>, default_ua: String) -> String {
+    let Some(raw) = setting.map(str::trim).filter(|value| !value.is_empty()) else {
+        return default_ua;
+    };
+    if raw.eq_ignore_ascii_case("auto") || raw.eq_ignore_ascii_case("browser") {
+        return default_ua;
+    }
+    if let Some(name) = raw.strip_prefix('+') {
+        return user_agent_preset(name).unwrap_or(default_ua);
+    }
+    if raw.starts_with('@') {
+        return default_ua;
+    }
+    raw.to_string()
+}
+
+fn browser_platform(spec: &str, chrome: bool) -> String {
+    let trimmed = spec.trim();
+    let mut platform = match trimmed.to_ascii_lowercase().as_str() {
+        "" | "auto" => {
+            if cfg!(target_os = "windows") {
+                "Windows NT 10.0; Win64; x64".to_string()
+            } else {
+                "X11; Linux x86_64".to_string()
+            }
+        }
+        "windows" => "Windows NT 10.0; Win64; x64".to_string(),
+        "linux" => "X11; Linux x86_64".to_string(),
+        "macos" => "Macintosh; Intel Mac OS X 15.5".to_string(),
+        _ => trimmed.to_string(),
+    };
+    if chrome && platform.starts_with("Macintosh") {
+        platform = platform.replace('.', "_");
+    }
+    platform
+}
+
+fn browser_headers(spec: &str) -> Option<(Vec<(String, String)>, String)> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return None;
+    }
+    let (kind_raw, platform_spec) = spec.split_once(':').unwrap_or((spec, "auto"));
+    let kind = kind_raw.trim().to_ascii_lowercase();
+    let (engine, version) = match kind.as_str() {
+        "chrome" | "chrome/138" => ("chrome", "138"),
+        "chrome/111" => ("chrome", "111"),
+        "firefox" | "firefox/140" => ("firefox", "140"),
+        "firefox/128" => ("firefox", "128"),
+        _ => ("firefox", "140"),
+    };
+    let is_chrome = engine == "chrome";
+    let platform = browser_platform(platform_spec, is_chrome);
+    let headers: Vec<(String, String)> = match (engine, version) {
+        ("chrome", "111") => vec![
+            ("Connection".into(), "keep-alive".into()),
+            ("Upgrade-Insecure-Requests".into(), "1".into()),
+            (
+                "User-Agent".into(),
+                format!(
+                    "Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/111.0.0.0 Safari/537.36"
+                ),
+            ),
+            (
+                "Accept".into(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7".into(),
+            ),
+            ("Sec-Fetch-Site".into(), "same-origin".into()),
+            ("Sec-Fetch-Mode".into(), "no-cors".into()),
+            ("Sec-Fetch-Dest".into(), "empty".into()),
+            ("Accept-Language".into(), "en-US,en;q=0.9".into()),
+        ],
+        ("chrome", _) => vec![
+            ("Connection".into(), "keep-alive".into()),
+            (
+                "sec-ch-ua".into(),
+                "\"Not)A;Brand\";v=\"8\", \"Chromium\";v=\"138\"".into(),
+            ),
+            ("sec-ch-ua-mobile".into(), "?0".into()),
+            ("sec-ch-ua-platform".into(), "\"Linux\"".into()),
+            ("Upgrade-Insecure-Requests".into(), "1".into()),
+            (
+                "User-Agent".into(),
+                format!(
+                    "Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
+                ),
+            ),
+            (
+                "Accept".into(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7".into(),
+            ),
+            ("Sec-Fetch-Site".into(), "same-origin".into()),
+            ("Sec-Fetch-Mode".into(), "no-cors".into()),
+            ("Sec-Fetch-Dest".into(), "empty".into()),
+            ("Accept-Language".into(), "en-US,en;q=0.9".into()),
+        ],
+        ("firefox", "128") => vec![
+            (
+                "User-Agent".into(),
+                format!(
+                    "Mozilla/5.0 ({platform}; rv:128.0) Gecko/20100101 Firefox/128.0"
+                ),
+            ),
+            (
+                "Accept".into(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/png,image/svg+xml,*/*;q=0.8".into(),
+            ),
+            ("Accept-Language".into(), "en-US,en;q=0.5".into()),
+            ("Connection".into(), "keep-alive".into()),
+            ("Upgrade-Insecure-Requests".into(), "1".into()),
+            ("Sec-Fetch-Dest".into(), "empty".into()),
+            ("Sec-Fetch-Mode".into(), "no-cors".into()),
+            ("Sec-Fetch-Site".into(), "same-origin".into()),
+            ("TE".into(), "trailers".into()),
+        ],
+        _ => vec![
+            (
+                "User-Agent".into(),
+                format!(
+                    "Mozilla/5.0 ({platform}; rv:140.0) Gecko/20100101 Firefox/140.0"
+                ),
+            ),
+            (
+                "Accept".into(),
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".into(),
+            ),
+            ("Accept-Language".into(), "en-US,en;q=0.5".into()),
+            ("Connection".into(), "keep-alive".into()),
+            ("Sec-Fetch-Dest".into(), "empty".into()),
+            ("Sec-Fetch-Mode".into(), "cors".into()),
+            ("Sec-Fetch-Site".into(), "same-origin".into()),
+            ("TE".into(), "trailers".into()),
+        ],
+    };
+    let ua = header_value(&headers, "User-Agent")
+        .map(str::to_string)
+        .unwrap_or_else(gallery_dl_default_user_agent);
+    Some((headers, ua))
+}
+
+pub(crate) fn preset_header_lines(spec: &str) -> Option<Vec<(String, String)>> {
+    browser_headers(spec).map(|(mut headers, _)| {
+        set_header(&mut headers, "Accept-Encoding", "gzip, deflate, br");
+        headers
+    })
+}
+
+fn resolve_default_headers(opts: &HttpOptions, xff_ip: Option<&str>) -> Vec<(String, String)> {
+    resolve_default_headers_parts(
+        opts.browser.as_deref(),
+        opts.user_agent.as_deref(),
+        xff_ip,
+        &opts.default_headers,
+    )
+}
+
+fn resolve_default_headers_parts(
+    browser: Option<&str>,
+    user_agent: Option<&str>,
+    xff_ip: Option<&str>,
+    custom_headers: &[(String, String)],
+) -> Vec<(String, String)> {
+    let (mut headers, base_ua) = match browser.and_then(browser_headers) {
+        Some((headers, ua)) => (headers, ua),
+        None => (
+            vec![
+                ("User-Agent".to_string(), gallery_dl_default_user_agent()),
+                ("Accept".to_string(), "*/*".to_string()),
+                ("Accept-Language".to_string(), "en-US,en;q=0.5".to_string()),
+            ],
+            gallery_dl_default_user_agent(),
+        ),
+    };
+    let resolved_ua = resolve_user_agent(user_agent, base_ua);
+    set_header(&mut headers, "User-Agent", &resolved_ua);
+    set_header(&mut headers, "Accept-Encoding", "gzip, deflate, br");
+    if let Some(ip) = xff_ip {
+        set_header(&mut headers, "X-Forwarded-For", ip);
+    }
+    for (name, value) in custom_headers {
+        set_header(&mut headers, name, value);
+    }
+    headers
+}
+
 impl Client {
     pub fn new(
         user_agent: Option<String>,
@@ -253,9 +616,6 @@ impl Client {
             let loaded = load_netscape_cookies(path, &jar)?;
             tracked.extend(loaded);
         }
-        let ua = opts
-            .user_agent
-            .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
         let timeout_secs = opts.timeout_secs.max(1.0);
         let xff_ip = opts.xff.as_deref().and_then(|spec| {
             let ip = crate::geo::random_ipv4(spec);
@@ -264,14 +624,16 @@ impl Client {
             }
             ip
         });
+        let default_headers = resolve_default_headers(&opts, xff_ip.as_deref());
+        let ua = header_value(&default_headers, "User-Agent")
+            .map(str::to_string)
+            .unwrap_or_else(gallery_dl_default_user_agent);
         let http = build_reqwest_client(ClientBuildConfig {
-            ua: &ua,
             jar: jar.clone(),
             follow_redirects: true,
             proxy: opts.proxy.as_deref(),
             proxy_env: opts.proxy_env,
-            xff_ip: xff_ip.as_deref(),
-            default_headers: &opts.default_headers,
+            default_headers: &default_headers,
             timeout_secs,
             verify_tls: opts.verify_tls,
             tls12: opts.tls12,
@@ -282,7 +644,7 @@ impl Client {
             http,
             replay: None,
             jar,
-            tracked_cookies: Mutex::new(tracked),
+            tracked_cookies: Arc::new(Mutex::new(tracked)),
             user_agent: ua,
             retries: opts.retries,
             proxy: opts.proxy,
@@ -292,7 +654,7 @@ impl Client {
             verify_tls: opts.verify_tls,
             tls12: opts.tls12,
             truststore: opts.truststore,
-            default_headers: opts.default_headers,
+            default_headers,
             retry_codes: opts.retry_codes,
             ip_family: opts.ip_family,
             sleep_request_ms: opts.sleep_request_ms,
@@ -300,8 +662,8 @@ impl Client {
             sleep_429: opts.sleep_429,
             write_pages: opts.write_pages,
             print_traffic: opts.print_traffic,
-            page_counter: AtomicU64::new(1),
-            ig_www_claim: Mutex::new(None),
+            page_counter: Arc::new(AtomicU64::new(1)),
+            ig_www_claim: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -311,12 +673,109 @@ impl Client {
         Ok(client)
     }
 
-    fn replay_response_opt(&self, method: &str, url: &str) -> Result<Option<ClientResponse>> {
+    pub(crate) fn scoped(&self, scope: HttpScope<'_>) -> Self {
+        let default_headers = resolve_default_headers_parts(
+            scope.browser,
+            scope.user_agent,
+            self.xff_ip.as_deref(),
+            scope.headers,
+        );
+        let user_agent = header_value(&default_headers, "User-Agent")
+            .map(str::to_string)
+            .unwrap_or_else(gallery_dl_default_user_agent);
+        Self {
+            http: self.http.clone(),
+            replay: self.replay.clone(),
+            jar: self.jar.clone(),
+            tracked_cookies: self.tracked_cookies.clone(),
+            user_agent,
+            retries: scope.retries,
+            proxy: self.proxy.clone(),
+            proxy_env: self.proxy_env,
+            xff_ip: self.xff_ip.clone(),
+            timeout_secs: self.timeout_secs,
+            verify_tls: self.verify_tls,
+            tls12: self.tls12,
+            truststore: self.truststore.clone(),
+            default_headers,
+            retry_codes: scope.retry_codes,
+            ip_family: self.ip_family,
+            sleep_request_ms: self.sleep_request_ms,
+            sleep_retries: scope.sleep_retries,
+            sleep_429: scope.sleep_429,
+            write_pages: self.write_pages,
+            print_traffic: self.print_traffic,
+            page_counter: self.page_counter.clone(),
+            ig_www_claim: self.ig_www_claim.clone(),
+        }
+    }
+
+    fn resolve_request_headers(
+        &self,
+        url: Option<&str>,
+        headers: &[(&str, &str)],
+        body: &RequestBody<'_>,
+    ) -> Result<Vec<(String, String)>> {
+        let mut resolved: Vec<(String, String)> = headers
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        if let Some(content_type) = body.content_type() {
+            if !has_header(&resolved, "Content-Type") {
+                resolved.push(("Content-Type".to_string(), content_type.to_string()));
+            }
+        }
+        for (name, value) in &self.default_headers {
+            if !has_header(&resolved, name) {
+                resolved.push((name.clone(), value.clone()));
+            }
+        }
+        if let Some(url) = url {
+            if !has_header(&resolved, "Cookie") {
+                let request_url =
+                    Url::parse(url).with_context(|| format!("invalid request URL {url}"))?;
+                if let Some(cookie) = self.jar.cookies(&request_url) {
+                    if let Ok(value) = cookie.to_str() {
+                        let value = value.trim();
+                        if !value.is_empty() {
+                            resolved.push(("Cookie".to_string(), value.to_string()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(resolved)
+    }
+
+    fn build_replay_request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &RequestBody<'_>,
+    ) -> Result<ReplayRequest> {
+        let resolved = self.resolve_request_headers(Some(url), headers, body)?;
+        Ok(ReplayRequest {
+            method: method.to_ascii_uppercase(),
+            url: url.to_string(),
+            headers: resolved,
+            body: body.encode()?,
+        })
+    }
+
+    fn replay_response_opt(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &RequestBody<'_>,
+    ) -> Result<Option<ClientResponse>> {
         let replay = self
             .replay
             .as_ref()
             .ok_or_else(|| anyhow!("HTTP replay transport is not configured"))?;
-        let Some(recorded) = replay.lookup(method, url) else {
+        let request = self.build_replay_request(method, url, headers, body)?;
+        let Some(recorded) = replay.record_and_lookup(request) else {
             return Ok(None);
         };
         let status = reqwest::StatusCode::from_u16(recorded.status)
@@ -326,7 +785,7 @@ impl Client {
                     recorded.status
                 )
             })?;
-        let mut headers = reqwest::header::HeaderMap::new();
+        let mut response_headers = reqwest::header::HeaderMap::new();
         for (name, value) in &recorded.headers {
             let header_name =
                 reqwest::header::HeaderName::from_bytes(name.as_bytes()).with_context(|| {
@@ -335,11 +794,11 @@ impl Client {
             let header_value = reqwest::header::HeaderValue::from_str(value).with_context(|| {
                 format!("invalid recorded header value for '{name}' on {method} {url}")
             })?;
-            headers.append(header_name, header_value);
+            response_headers.append(header_name, header_value);
         }
         let request_url = Url::parse(url).with_context(|| format!("invalid request URL {url}"))?;
-        self.record_response_cookies(url, &headers);
-        for value in headers.get_all(reqwest::header::SET_COOKIE) {
+        self.record_response_cookies(url, &response_headers);
+        for value in response_headers.get_all(reqwest::header::SET_COOKIE) {
             if let Ok(cookie) = value.to_str() {
                 self.jar.add_cookie_str(cookie, &request_url);
             }
@@ -347,17 +806,12 @@ impl Client {
         let status_display = status.as_u16();
         let response = ClientResponse::Replay {
             status,
-            headers,
+            headers: response_headers,
             body: recorded.body.clone(),
             url: request_url,
         };
         self.log_traffic(&format!("{status_display} {method} {url} (replay)"));
         Ok(Some(response))
-    }
-
-    fn replay_response(&self, method: &str, url: &str) -> Result<ClientResponse> {
-        self.replay_response_opt(method, url)?
-            .ok_or_else(|| anyhow!("no recorded HTTP response for {method} {url}"))
     }
 
     pub fn raw(&self) -> Result<&reqwest::Client> {
@@ -383,12 +837,10 @@ impl Client {
             return Ok(self.http.clone());
         }
         build_reqwest_client(ClientBuildConfig {
-            ua: &self.user_agent,
             jar: self.jar.clone(),
             follow_redirects: true,
             proxy: self.proxy.as_deref(),
             proxy_env: self.proxy_env,
-            xff_ip: self.xff_ip.as_deref(),
             default_headers: &self.default_headers,
             timeout_secs: self.timeout_secs,
             verify_tls,
@@ -400,12 +852,10 @@ impl Client {
 
     fn no_redirect_client(&self) -> Result<reqwest::Client> {
         build_reqwest_client(ClientBuildConfig {
-            ua: &self.user_agent,
             jar: self.jar.clone(),
             follow_redirects: false,
             proxy: self.proxy.as_deref(),
             proxy_env: self.proxy_env,
-            xff_ip: self.xff_ip.as_deref(),
             default_headers: &self.default_headers,
             timeout_secs: self.timeout_secs,
             verify_tls: self.verify_tls,
@@ -545,20 +995,139 @@ impl Client {
         headers: Option<&reqwest::header::HeaderMap>,
     ) -> u64 {
         let attempt = attempt_zero_based.saturating_add(1);
-        if status == Some(429) {
+        if matches!(status, Some(429) | Some(503)) {
             if let Some(hdrs) = headers {
                 if let Some(ms) = retry_after_ms(hdrs) {
                     return ms;
                 }
             }
+        }
+        if status == Some(429) {
             if let Some(ref s429) = self.sleep_429 {
                 return s429.delay_ms(attempt);
             }
+            return 60_000;
         }
         if let Some(ref sret) = self.sleep_retries {
             return sret.delay_ms(attempt);
         }
         1000 * attempt as u64
+    }
+
+    fn is_retryable_status(&self, status: u16) -> bool {
+        status == 429
+            || (500..=599).contains(&status)
+            || self.retry_codes.contains(&status)
+    }
+
+    async fn send_with_retries(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &RequestBody<'_>,
+        follow_redirects: bool,
+    ) -> Result<ClientResponse> {
+        self.send_with_retries_inner(
+            method,
+            url,
+            headers,
+            body,
+            follow_redirects,
+            false,
+        )
+        .await?
+        .ok_or_else(|| anyhow!("{method} {url} failed"))
+    }
+
+    async fn send_with_retries_inner(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &RequestBody<'_>,
+        follow_redirects: bool,
+        allow_missing_replay: bool,
+    ) -> Result<Option<ClientResponse>> {
+        if self.replay.is_some() {
+            for attempt in 0..=self.retries {
+                let Some(resp) = self.replay_response_opt(method, url, headers, body)? else {
+                    if allow_missing_replay {
+                        return Ok(None);
+                    }
+                    bail!("no recorded HTTP response for {method} {url}");
+                };
+                let status = resp.status().as_u16();
+                if !self.is_retryable_status(status) || attempt == self.retries {
+                    return Ok(Some(resp));
+                }
+                let wait_ms = self.retry_wait_ms(Some(status), attempt, Some(resp.headers()));
+                self.log_traffic(&format!(
+                    "retry {method} {url} after {status} in {wait_ms}ms"
+                ));
+                sleep_wait(wait_ms).await;
+            }
+            unreachable!("replay retry loop always returns");
+        }
+
+        let no_redirect = if follow_redirects {
+            None
+        } else {
+            Some(self.no_redirect_client()?)
+        };
+        let client = no_redirect.as_ref().unwrap_or(&self.http);
+        for attempt in 0..=self.retries {
+            self.pace_request().await;
+            self.log_traffic(&format!("{method} {url}"));
+            let mut req = client.request(method_from_str(method), url);
+            let resolved_headers = self.resolve_request_headers(None, headers, body)?;
+            for (name, value) in &resolved_headers {
+                req = req.header(name.as_str(), value.as_str());
+            }
+            match body {
+                RequestBody::Empty => {}
+                RequestBody::Json(json) => {
+                    req = req.json(json);
+                }
+                RequestBody::Form(form) => {
+                    req = req.form(form);
+                }
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let resp = ClientResponse::Network(resp);
+                    self.record_response_cookies(url, resp.headers());
+                    let status = resp.status();
+                    self.log_traffic(&format!("{status} {method} {url}"));
+                    if self.is_retryable_status(status.as_u16()) && attempt < self.retries {
+                        let wait_ms = self.retry_wait_ms(
+                            Some(status.as_u16()),
+                            attempt,
+                            Some(resp.headers()),
+                        );
+                        self.log_traffic(&format!(
+                            "retry {method} {url} after {status} in {wait_ms}ms"
+                        ));
+                        sleep_wait(wait_ms).await;
+                        continue;
+                    }
+                    return Ok(Some(resp));
+                }
+                Err(err) => {
+                    let retryable = !err.is_builder() && !err.is_redirect() && !err.is_status();
+                    if retryable && attempt < self.retries {
+                        let wait_ms = self.retry_wait_ms(None, attempt, None);
+                        self.log_traffic(&format!(
+                            "retry {method} {url} after error in {wait_ms}ms"
+                        ));
+                        sleep_wait(wait_ms).await;
+                        continue;
+                    }
+                    return Err(anyhow!(err).context(format!("{method} {url}")));
+                }
+            }
+        }
+        unreachable!("network retry loop always returns");
     }
 
     fn log_traffic(&self, msg: &str) {
@@ -586,76 +1155,10 @@ impl Client {
 
     /// HEAD request returning status and headers without failing on 4xx.
     pub async fn head(&self, url: &str, headers: &[(&str, &str)]) -> Result<HeadResponse> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("HEAD", url)?;
-            let status = resp.status();
-            let response_headers: Vec<(String, String)> = resp
-                .headers()
-                .iter()
-                .map(|(key, value)| {
-                    (
-                        key.as_str().to_string(),
-                        value.to_str().unwrap_or("").to_string(),
-                    )
-                })
-                .collect();
-            return Ok(HeadResponse {
-                status: status.as_u16(),
-                headers: response_headers,
-            });
-        }
-        let mut last_err = None;
-        for attempt in 0..=self.retries {
-            self.pace_request().await;
-            self.log_traffic(&format!("HEAD {url}"));
-            let mut req = self.http.head(url);
-            for (name, value) in headers {
-                req = req.header(*name, *value);
-            }
-            match req.send().await {
-                Ok(resp) => {
-                    self.record_response_cookies(url, resp.headers());
-                    let status = resp.status();
-                    self.log_traffic(&format!("{status} HEAD {url}"));
-                    let wait_ms = self.retry_wait_ms(
-                        Some(status.as_u16()),
-                        attempt,
-                        Some(resp.headers()),
-                    );
-                    let headers: Vec<(String, String)> = resp
-                        .headers()
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.as_str().to_string(),
-                                value.to_str().unwrap_or("").to_string(),
-                            )
-                        })
-                        .collect();
-                    let head = HeadResponse {
-                        status: status.as_u16(),
-                        headers,
-                    };
-                    let retryable = status.is_server_error()
-                        || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
-                    if retryable && attempt < self.retries {
-                        last_err = Some(anyhow!("HEAD {url} returned {status}"));
-                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-                        continue;
-                    } else {
-                        return Ok(head);
-                    }
-                }
-                Err(err) => {
-                    last_err = Some(anyhow!(err).context(format!("HEAD {url}")));
-                    if attempt < self.retries {
-                        let wait = self.retry_wait_ms(None, attempt, None);
-                        tokio::time::sleep(Duration::from_millis(wait)).await;
-                    }
-                }
-            }
-        }
-        Err(last_err.unwrap_or_else(|| anyhow!("HEAD {url} failed")))
+        let resp = self
+            .send_with_retries("HEAD", url, headers, &RequestBody::Empty, true)
+            .await?;
+        Ok(head_response(&resp))
     }
 
     /// Perform a single non-redirecting HEAD request (falling back to GET on
@@ -665,41 +1168,23 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>)> {
-        if self.replay.is_some() {
-            for method in ["HEAD", "GET"] {
-                let Some(resp) = self.replay_response_opt(method, url)? else {
-                    if method == "HEAD" {
-                        continue;
-                    }
-                    bail!("no recorded HTTP response for {method} {url}");
-                };
-                let status = resp.status().as_u16();
-                if status == 405 && method == "HEAD" {
-                    continue;
-                }
-                let location = resp
-                    .headers()
-                    .get(reqwest::header::LOCATION)
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_string);
-                return Ok((status, location));
-            }
-            bail!("redirect check failed for {url}");
-        }
-        let client = self.no_redirect_client()?;
-        for method in [reqwest::Method::HEAD, reqwest::Method::GET] {
-            self.pace_request().await;
-            let mut req = client.request(method.clone(), url);
-            for (name, value) in headers {
-                req = req.header(*name, *value);
-            }
-            let resp = req
-                .send()
-                .await
-                .with_context(|| format!("{method} {url}"))?;
-            self.record_response_cookies(url, resp.headers());
+        for method in ["HEAD", "GET"] {
+            let resp = match self
+                .send_with_retries_inner(
+                    method,
+                    url,
+                    headers,
+                    &RequestBody::Empty,
+                    false,
+                    method == "HEAD",
+                )
+                .await?
+            {
+                Some(resp) => resp,
+                None => continue,
+            };
             let status = resp.status().as_u16();
-            if status == 405 && method == reqwest::Method::HEAD {
+            if status == 405 && method == "HEAD" {
                 continue;
             }
             let location = resp
@@ -718,44 +1203,10 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<HeadResponse> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("HEAD", url)?;
-            let status = resp.status().as_u16();
-            let response_headers = resp
-                .headers()
-                .iter()
-                .map(|(key, value)| {
-                    (
-                        key.as_str().to_string(),
-                        value.to_str().unwrap_or("").to_string(),
-                    )
-                })
-                .collect();
-            return Ok(HeadResponse {
-                status,
-                headers: response_headers,
-            });
-        }
-        let client = self.no_redirect_client()?;
-        self.pace_request().await;
-        let mut req = client.head(url);
-        for (name, value) in headers {
-            req = req.header(*name, *value);
-        }
-        let resp = req.send().await.with_context(|| format!("HEAD {url}"))?;
-        self.record_response_cookies(url, resp.headers());
-        let status = resp.status().as_u16();
-        let headers = resp
-            .headers()
-            .iter()
-            .map(|(key, value)| {
-                (
-                    key.as_str().to_string(),
-                    value.to_str().unwrap_or("").to_string(),
-                )
-            })
-            .collect();
-        Ok(HeadResponse { status, headers })
+        let resp = self
+            .send_with_retries("HEAD", url, headers, &RequestBody::Empty, false)
+            .await?;
+        Ok(head_response(&resp))
     }
 
     /// GET text and return `(status, body)` without failing on 4xx responses.
@@ -764,26 +1215,10 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, String)> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("GET", url)?;
-            let status = resp.status().as_u16();
-            let body = resp
-                .text()
-                .await
-                .with_context(|| format!("failed to read body of {url}"))?;
-            self.maybe_dump_page(url, "html", body.as_bytes());
-            return Ok((status, body));
-        }
-        self.pace_request().await;
-        self.log_traffic(&format!("GET {url}"));
-        let mut req = self.http.get(url);
-        for (name, value) in headers {
-            req = req.header(*name, *value);
-        }
-        let resp = req.send().await.with_context(|| format!("GET {url}"))?;
-        self.record_response_cookies(url, resp.headers());
+        let resp = self
+            .send_with_retries("GET", url, headers, &RequestBody::Empty, true)
+            .await?;
         let status = resp.status().as_u16();
-        self.log_traffic(&format!("{status} GET {url}"));
         let body = resp
             .text()
             .await
@@ -848,7 +1283,8 @@ impl Client {
             .find_map(|part| {
                 let mut segs = part.split(';').map(str::trim);
                 let link = segs.next()?;
-                let is_next = segs.any(|p| p.eq_ignore_ascii_case("rel=\"next\"") || p == "rel=next");
+                let is_next =
+                    segs.any(|p| p.eq_ignore_ascii_case("rel=\"next\"") || p == "rel=next");
                 if is_next && link.starts_with('<') && link.ends_with('>') {
                     Some(link[1..link.len() - 1].to_string())
                 } else {
@@ -860,7 +1296,8 @@ impl Client {
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
         self.maybe_dump_page(url, "json", &bytes);
-        let json = serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))?;
+        let json =
+            serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"))?;
         Ok((json, next))
     }
 
@@ -871,26 +1308,9 @@ impl Client {
         body: &serde_json::Value,
         headers: &[(&str, &str)],
     ) -> Result<serde_json::Value> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("POST", url)?;
-            let status = resp.status();
-            let bytes = resp
-                .bytes()
-                .await
-                .with_context(|| format!("failed to read body of {url}"))?;
-            if !status.is_success() {
-                let snippet: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
-                bail!("POST {url} failed with {status}: {snippet}");
-            }
-            return serde_json::from_slice(&bytes).with_context(|| format!("invalid JSON from {url}"));
-        }
-        self.pace_request().await;
-        let mut req = self.http.post(url).json(body);
-        for (name, value) in headers {
-            req = req.header(*name, *value);
-        }
-        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
-        self.record_response_cookies(url, resp.headers());
+        let resp = self
+            .send_with_retries("POST", url, headers, &RequestBody::Json(body), true)
+            .await?;
         let status = resp.status();
         let bytes = resp
             .bytes()
@@ -911,28 +1331,15 @@ impl Client {
         form: &[(&str, &str)],
         headers: &[(&str, &str)],
     ) -> Result<(u16, Vec<u8>)> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("POST", url)?;
-            let status = resp.status().as_u16();
-            let bytes = resp
-                .bytes()
-                .await
-                .with_context(|| format!("failed to read body of {url}"))?;
-            return Ok((status, bytes));
-        }
-        self.pace_request().await;
-        let mut req = self.http.post(url).form(form);
-        for (name, value) in headers {
-            req = req.header(*name, *value);
-        }
-        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
-        self.record_response_cookies(url, resp.headers());
+        let resp = self
+            .send_with_retries("POST", url, headers, &RequestBody::Form(form), true)
+            .await?;
         let status = resp.status().as_u16();
         let bytes = resp
             .bytes()
             .await
             .with_context(|| format!("failed to read body of {url}"))?;
-        Ok((status, bytes.to_vec()))
+        Ok((status, bytes))
     }
 
     /// POST form-urlencoded key-value pairs and return the raw response body.
@@ -969,28 +1376,9 @@ impl Client {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<(u16, Option<String>, String)> {
-        if self.replay.is_some() {
-            let resp = self.replay_response("POST", url)?;
-            let status = resp.status().as_u16();
-            let location = resp
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_string);
-            let body = resp
-                .text()
-                .await
-                .with_context(|| format!("failed to read body of {url}"))?;
-            return Ok((status, location, body));
-        }
-        let client = self.no_redirect_client()?;
-        self.pace_request().await;
-        let mut req = client.post(url);
-        for (name, value) in headers {
-            req = req.header(*name, *value);
-        }
-        let resp = req.send().await.with_context(|| format!("POST {url}"))?;
-        self.record_response_cookies(url, resp.headers());
+        let resp = self
+            .send_with_retries("POST", url, headers, &RequestBody::Empty, false)
+            .await?;
         let status = resp.status().as_u16();
         let location = resp
             .headers()
@@ -1005,90 +1393,58 @@ impl Client {
     }
 
     async fn get_response(&self, url: &str, headers: &[(&str, &str)]) -> Result<ClientResponse> {
-        if self.replay.is_some() {
-            let mut last_err = None;
-            for attempt in 0..=self.retries {
-                let resp = self.replay_response("GET", url)?;
-                let status = resp.status();
-                if status.is_success() {
-                    return Ok(resp);
-                }
-                let wait_ms =
-                    self.retry_wait_ms(Some(status.as_u16()), attempt, Some(resp.headers()));
-                let retryable =
-                    status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
-                let body = resp.text().await.unwrap_or_default();
-                self.maybe_dump_page(url, "err.html", body.as_bytes());
-                let snippet: String = body.chars().take(200).collect();
-                if !retryable {
-                    bail!("GET {url} failed with {status}: {snippet}");
-                }
-                last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
-                if attempt < self.retries {
-                    tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-                    continue;
-                }
-            }
-            return Err(last_err.unwrap_or_else(|| anyhow!("GET {url} failed")));
+        let resp = self
+            .send_with_retries("GET", url, headers, &RequestBody::Empty, true)
+            .await?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(resp);
         }
-        let mut last_err = None;
-        for attempt in 0..=self.retries {
-            self.pace_request().await;
-            self.log_traffic(&format!("GET {url}"));
-            let mut req = self.http.get(url);
-            for (name, value) in headers {
-                req = req.header(*name, *value);
-            }
-            match req.send().await {
-                Ok(resp) => {
-                    let resp = ClientResponse::Network(resp);
-                    if resp.status().is_success() {
-                        self.record_response_cookies(url, resp.headers());
-                        self.log_traffic(&format!("{} GET {url}", resp.status()));
-                        return Ok(resp);
-                    }
-                    self.record_response_cookies(url, resp.headers());
-                    let status = resp.status();
-                    self.log_traffic(&format!("{status} GET {url}"));
-                    let wait_ms = self.retry_wait_ms(
-                        Some(status.as_u16()),
-                        attempt,
-                        Some(resp.headers()),
-                    );
-                    let retryable =
-                        status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
-                    let body = resp.text().await.unwrap_or_default();
-                    self.maybe_dump_page(url, "err.html", body.as_bytes());
-                    let snippet: String = body.chars().take(200).collect();
-                    if !retryable {
-                        bail!("GET {url} failed with {status}: {snippet}");
-                    }
-                    last_err = Some(anyhow!("GET {url} returned {status}: {snippet}"));
-                    if attempt < self.retries {
-                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-                        continue;
-                    }
-                }
-                Err(err) => {
-                    last_err = Some(anyhow!(err).context(format!("GET {url}")));
-                    if attempt < self.retries {
-                        let wait = self.retry_wait_ms(None, attempt, None);
-                        tokio::time::sleep(Duration::from_millis(wait)).await;
-                    }
-                }
-            }
-        }
-        Err(last_err.unwrap_or_else(|| anyhow!("GET {url} failed")))
+        let body = resp.text().await.unwrap_or_default();
+        self.maybe_dump_page(url, "err.html", body.as_bytes());
+        let snippet: String = body.chars().take(200).collect();
+        bail!("GET {url} failed with {status}: {snippet}");
+    }
+}
+
+fn head_response(resp: &ClientResponse) -> HeadResponse {
+    let status = resp.status().as_u16();
+    let headers = resp
+        .headers()
+        .iter()
+        .map(|(key, value)| {
+            (
+                key.as_str().to_string(),
+                value.to_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    HeadResponse { status, headers }
+}
+
+fn method_from_str(method: &str) -> reqwest::Method {
+    match method.to_ascii_uppercase().as_str() {
+        "GET" => reqwest::Method::GET,
+        "HEAD" => reqwest::Method::HEAD,
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "PATCH" => reqwest::Method::PATCH,
+        "DELETE" => reqwest::Method::DELETE,
+        other => reqwest::Method::from_bytes(other.as_bytes()).unwrap_or(reqwest::Method::GET),
+    }
+}
+
+async fn sleep_wait(ms: u64) {
+    if ms > 0 {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
     }
 }
 
 struct ClientBuildConfig<'a> {
-    ua: &'a str,
     jar: Arc<Jar>,
     follow_redirects: bool,
     proxy: Option<&'a str>,
     proxy_env: bool,
-    xff_ip: Option<&'a str>,
     default_headers: &'a [(String, String)],
     timeout_secs: f64,
     verify_tls: bool,
@@ -1099,26 +1455,16 @@ struct ClientBuildConfig<'a> {
 
 fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
-        .user_agent(cfg.ua.to_string())
         .cookie_provider(cfg.jar)
         .connect_timeout(Duration::from_secs_f64(cfg.timeout_secs))
         .read_timeout(Duration::from_secs_f64(cfg.timeout_secs.max(5.0)));
     let mut header_map = reqwest::header::HeaderMap::new();
-    header_map.insert(
-        reqwest::header::ACCEPT_LANGUAGE,
-        reqwest::header::HeaderValue::from_static("en-US,en;q=0.5"),
-    );
     for (name, value) in cfg.default_headers {
         if let (Ok(k), Ok(v)) = (
             reqwest::header::HeaderName::from_bytes(name.as_bytes()),
             reqwest::header::HeaderValue::from_str(value),
         ) {
             header_map.insert(k, v);
-        }
-    }
-    if let Some(ip) = cfg.xff_ip {
-        if let Ok(val) = reqwest::header::HeaderValue::from_str(ip) {
-            header_map.insert("X-Forwarded-For", val);
         }
     }
     if !header_map.is_empty() {

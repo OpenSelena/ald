@@ -19,7 +19,7 @@ use crate::filter::{
     check_date_bounds, eval_expr, parse_date_epoch, CategoryFilter, DateVerdict, RangeDecision,
     RangeMatcher, TagFilter,
 };
-use crate::http::{sleep_range_ms, Client, HttpOptions, ReplayTransport};
+use crate::http::{sleep_range_ms, Client, HttpOptions, HttpScope, ReplayTransport};
 use crate::postprocess::{
     self, ActionControl, CliPostOptions, CompareEqualAction, PostEvent, PostOp, PostOpSpec,
 };
@@ -454,6 +454,14 @@ fn update_input_files(tracked: &[TrackedInputFile], failed_inputs: &HashSet<Stri
     }
 }
 
+fn default_category_browser(category: &str) -> Option<&'static str> {
+    match category {
+        "artstation" | "behance" | "fanbox" | "picazor" | "simplyhentai" | "twitter"
+        | "vsco" => Some("firefox"),
+        _ => None,
+    }
+}
+
 fn build_http_client(
     opts: &HttpOptions,
     replay: Option<&ReplayTransport>,
@@ -533,6 +541,7 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         let client = build_http_client(
             &HttpOptions {
                 user_agent: config.user_agent.clone(),
+                browser: config.browser.clone(),
                 proxy: config.proxy.clone(),
                 proxy_env: config.proxy_env,
                 xff: config.xff.clone(),
@@ -643,6 +652,7 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
 
     let http_opts = HttpOptions {
         user_agent: config.user_agent.clone(),
+        browser: config.browser.clone(),
         cookie_file: config.cookie_file.clone(),
         browser_cookies: config.browser_cookies.clone(),
         retries: config.retries,
@@ -889,18 +899,49 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
             }
         }
 
+        let browser_setting = config
+            .extractor_value(raw_category, "browser")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| default_category_browser(raw_category).map(str::to_string));
+        let scoped_headers = config.extractor_http_headers(raw_category);
+        let specific_retry_codes = config.extractor_retry_codes(raw_category);
+        let scoped_retry_codes = if specific_retry_codes.is_empty() {
+            client.retry_codes().to_vec()
+        } else {
+            specific_retry_codes
+        };
+        let scoped_retries = config.extractor_retries(raw_category);
+        let scoped_sleep_retries = config.extractor_sleep_retries(raw_category);
+        let scoped_sleep_429 = config.extractor_sleep_429(raw_category);
+        let scoped_client = client.scoped(HttpScope {
+            browser: browser_setting.as_deref(),
+            user_agent: config.user_agent.as_deref(),
+            headers: &scoped_headers,
+            retries: scoped_retries,
+            retry_codes: scoped_retry_codes.clone(),
+            sleep_retries: scoped_sleep_retries.clone(),
+            sleep_429: scoped_sleep_429.clone(),
+        });
         let isolated_client = if entry.parent_category.is_some()
             && config
                 .extractor_bool_opt(category, "parent-session")
                 .or(config.parent_session)
                 == Some(false)
         {
-            Some(build_http_client(&http_opts, replay.as_ref())?)
+            let mut isolated_opts = http_opts.clone();
+            isolated_opts.browser = browser_setting;
+            isolated_opts.default_headers = scoped_headers;
+            isolated_opts.retries = scoped_retries;
+            isolated_opts.retry_codes = scoped_retry_codes;
+            isolated_opts.sleep_retries = scoped_sleep_retries;
+            isolated_opts.sleep_429 = scoped_sleep_429;
+            Some(build_http_client(&isolated_opts, replay.as_ref())?)
         } else {
             None
         };
         let entry_ctx = Ctx {
-            client: isolated_client.as_ref().unwrap_or(&client),
+            client: isolated_client.as_ref().unwrap_or(&scoped_client),
             config: &config,
         };
         let reverse_pages = config.extractor_bool(category, "page-reverse", config.page_reverse);
@@ -1603,6 +1644,22 @@ fn human_bytes(n: u64) -> String {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn default_category_browser_matches_gallery_dl_extractors() {
+        for category in [
+            "artstation",
+            "behance",
+            "fanbox",
+            "picazor",
+            "simplyhentai",
+            "twitter",
+            "vsco",
+        ] {
+            assert_eq!(default_category_browser(category), Some("firefox"), "{category}");
+        }
+        assert_eq!(default_category_browser("e621"), None);
+    }
 
     #[test]
     fn normalizes_noop_aliases() {
