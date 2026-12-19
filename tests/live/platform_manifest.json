@@ -182,7 +182,7 @@
       "status": "upstream-blocked"
     },
     "comedywildlifephoto": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed 403 Forbidden from the runner IP.",
       "smoke_url": "https://www.comedywildlifephoto.com/gallery/finalists/2022_finalists.php",
       "status": "upstream-blocked"
     },
@@ -192,7 +192,7 @@
       "status": "upstream-blocked"
     },
     "comicvine": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed 403 Forbidden from the runner IP.",
       "smoke_url": "https://comicvine.gamespot.com/batman/4005-1699/images/?tag=Fan%20Art%20%26%20Cosplay",
       "status": "upstream-blocked"
     },
@@ -287,9 +287,9 @@
       "status": "working"
     },
     "fapachi": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: post smoke URL extracted 1 item in GitHub smoke runs 50552409445 and 50552899169.",
       "smoke_url": "https://fapachi.com/ferxiita/media/0159",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "fapello": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP.",
@@ -307,9 +307,9 @@
       "status": "upstream-blocked"
     },
     "fitnakedgirls": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: blog smoke URL extracted 10 items in GitHub smoke runs 50552409445 and 50552899169.",
       "smoke_url": "https://fitnakedgirls.com/fitblog/haven-schulz-2/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "flickr": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -357,7 +357,7 @@
       "status": "upstream-blocked"
     },
     "generic": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses. GitHub smoke runs 50472767468/50473420331 observed Wikimedia 429 from the runner IP (ald reports the HTTP error correctly); retest from a residential IP.",
+      "rationale": "Verified via offline fixtures and/or recorded live responses. GitHub smoke runs 50472767468/50473420331 observed Wikimedia 429 from the runner IP (ald reports the HTTP error correctly); retest from a residential IP. GitHub smoke runs 50552409445/50552899169 again observed Wikimedia 429 from the runner IP.",
       "smoke_url": "generic:https://en.wikipedia.org/Main_Page",
       "status": "working"
     },
@@ -367,7 +367,7 @@
       "status": "upstream-blocked"
     },
     "girlswithmuscle": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed media URL not found on the current post page markup.",
       "smoke_url": "https://www.girlswithmuscle.com/2526619/",
       "status": "upstream-blocked"
     },
@@ -742,7 +742,7 @@
       "status": "upstream-blocked"
     },
     "nudostar": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://nl.nudostar.tv/models/eva-joys/",
       "status": "upstream-blocked"
     },
@@ -1252,9 +1252,9 @@
       "status": "working"
     },
     "ytdl": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: sample media URL extracted 1 item in GitHub smoke runs 50552409445 and 50552899169.",
       "smoke_url": "ytdl:http://media.w3.org/2010/05/sintel/trailer.mp4",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "zerochan": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",

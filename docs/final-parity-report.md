@@ -120,6 +120,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Everia, SpeakerDeck, and Yourlesbians to `working`; the other five observed
     connection/auth/layout/403 failures and stay `upstream-blocked` with
     run-specific rationales.
+  - Continuation batch C13 (format-aligned galleries): ComedyWildlifePhoto,
+    ComicVine, Fapachi, FitNakedGirls, GirlsWithMuscle, Nudostar, YTDL, and
+    Generic adopt their pinned formats (including FitNakedGirls video/blog
+    archive overrides and Nudostar GalleryExtractor defaults) with golden
+    tests. Live smoke (GitHub runs 50552409445, 50552899169) flipped Fapachi,
+    FitNakedGirls, and YTDL to `working`; the others observed 403/markup/429
+    failures and stay documented with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -135,8 +142,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50549762496` on commit
-`6055025` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50552637249` on commit
+`65eed83` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
