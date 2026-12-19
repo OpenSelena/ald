@@ -104,8 +104,8 @@ fn parse_provider(url: &Url) -> Option<Provider> {
 
 fn oauth_cfg_str<'c>(ctx: &'c Ctx<'_>, provider: &str, key: &str) -> Option<&'c str> {
     ctx.config
-        .extractor_value("oauth", key)
-        .or_else(|| ctx.config.extractor_value(provider, key))
+        .extractor_value(provider, key)
+        .or_else(|| ctx.config.extractor_value("oauth", key))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
 }
