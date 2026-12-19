@@ -139,3 +139,9 @@ errors are not retried. `tests/http_parity.rs` verifies default/custom/browser
 headers, per-extractor scoped headers/retries, cookies, CSRF and guest-token
 extractor flows, OAuth form/basic-auth requests, and GET/POST retry sequences
 offline.
+
+## Output and metadata parity
+
+See `docs/output-parity.md` for the per-module output format and metadata
+inventory and `docs/final-parity-report.md` for final coverage and known
+limitations.

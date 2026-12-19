@@ -1,0 +1,58 @@
+# Final extractor parity report
+
+Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`).
+
+## Achieved coverage
+
+- Routing parity: the pinned fixture contains 3,139 public URL routing cases.
+  `tests/extractor_parity.rs` passes the full non-deferred matrix and all
+  category-prefixed cases; deferred suites are limited to the explicit list in
+  `tests/fixtures/parity_deferred_routing.txt`.
+- Configuration parity: all 383 documented extractor options across the 104
+  fixture modules have an explicit `handled` or `excluded` policy in
+  `docs/config-parity.md`, enforced by `tests/config_parity.rs`.
+- Output and metadata parity:
+  - Core social modules (#24): Twitter, Instagram, Pixiv/pixiv-novel, Tumblr,
+    Reddit, and TikTok adopt gallery-dl directory/filename/archive formats,
+    nested metadata (`user`, `author`, `media`, `file`, `creator`, etc.), and
+    item metadata fields, with golden path rendering in
+    `tests/output_parity.rs` and replay regressions in
+    `tests/live_regressions.rs`.
+  - Creator/API/gallery majors (#25): Bluesky, Mastodon, Misskey, Patreon,
+    Kemono, Facebook, DeviantArt, Flickr, ArtStation, Civitai, Danbooru,
+    Fanbox, XenForo, MangaDex, and SteamGridDB adopt their pinned defaults and
+    golden path tests.
+  - Remaining batch A (#26): Nitter, Unsplash, VSCO, Tenor, Zerochan,
+    Sizebooru, Philomena, Paheal, Rule34.xyz, and Wallhaven.
+  - Remaining batch B (#27): AO3, Postmill, Foolslide, MangaFire, Webtoons,
+    Poipiku, Itaku, Skeb, Booth, and Xfolio (already matching baseline).
+  - `docs/output-parity.md` accounts for every fixture module and every
+    registered extractor category; `tests/output_parity.rs` verifies an
+    explicit `adopted` or `excluded` policy for each one and renders golden
+    directory, filename, and archive paths for adopted modules.
+- Live extraction regression coverage: recorded offline replay tests cover
+  Xfolio, Bilibili, Cloudflare/header presets, Twitter/X, Instagram, TikTok,
+  and API contract responses for Luscious/500px/Behance/Scrolller/Mangapark/
+  Civitai. The reviewed status manifest is
+  `tests/live/platform_manifest.json` (documented in `docs/live-smoke.md`).
+
+## Verification
+
+All validation was performed through GitHub Actions offline CI (no local
+builds), including `cargo build --all-targets`, `cargo test --all-targets`,
+and `cargo clippy --all-targets -- -D warnings`. Final green run:
+`https://github.com/OpenSelena/ald/actions/runs/50470664261` on commit
+`21370f6`.
+
+## Remaining known limitations
+
+- Modules still marked `excluded` in `docs/output-parity.md` retain their
+  legacy ALD layout/defaults; each is explicitly documented rather than
+  silently claimed as gallery-dl output parity. They can be migrated in
+  follow-up family-specific batches without changing the adopted modules.
+- Live network smoke tests remain subject to auth-required or upstream-blocked
+  statuses recorded in `tests/live/platform_manifest.json`; CI validation is
+  offline-only as required.
+- Optional gallery-dl behaviors explicitly excluded in `docs/config-parity.md`
+  remain unsupported where documented (for example, browser/CAPTCHA style
+  automation and optional metadata fetch modes).
