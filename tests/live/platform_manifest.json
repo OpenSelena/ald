@@ -137,7 +137,7 @@
       "status": "upstream-blocked"
     },
     "bluesky": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50472767468 observed 403 from public.api.bsky.app for the hashtag search URL from the runner IP.",
       "smoke_url": "https://bsky.app/hashtag/nature",
       "status": "upstream-blocked"
     },
@@ -357,7 +357,7 @@
       "status": "upstream-blocked"
     },
     "generic": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "rationale": "Verified via offline fixtures and/or recorded live responses. GitHub smoke runs 50472767468/50473420331 observed Wikimedia 429 from the runner IP (ald reports the HTTP error correctly); retest from a residential IP.",
       "smoke_url": "generic:https://en.wikipedia.org/Main_Page",
       "status": "working"
     },
@@ -822,9 +822,9 @@
       "status": "upstream-blocked"
     },
     "pixiv": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-19: artworks smoke URL extracted 1 item unauthenticated in GitHub smoke run 50473420331.",
       "smoke_url": "https://www.pixiv.net/artworks/966412",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pixiv-novel": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -892,7 +892,7 @@
       "status": "working"
     },
     "reddit": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. Representative comments smoke URL returned 403 from the GitHub runner IP in smoke run 50473420331; an earlier direct-image smoke URL passed in run 50472767468.",
       "smoke_url": "https://www.reddit.com/r/lavaporn/comments/2a00np/",
       "status": "upstream-blocked"
     },
@@ -1062,9 +1062,9 @@
       "status": "upstream-blocked"
     },
     "tiktok": {
-      "rationale": "Offline replay tests cover creator/item_list profile extraction, API error propagation, populated-profile zero-item errors, legacy/time cursor progression, and feed deduping; live smoke verification pending.",
+      "rationale": "Live-verified short-link route 2026-12-19: vm.tiktok smoke URL queued the canonical post in GitHub smoke run 50472767468; profile/feed routes still pending live verification.",
       "smoke_url": "https://vm.tiktok.com/ZGdh4WUhr/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "tmohentai": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
