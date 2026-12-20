@@ -213,6 +213,10 @@ impl Extractor for FuskatorExtractor {
         "{category}/{gallery_id} {title}"
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
     fn archive_format(&self) -> &'static str {
         "{gallery_id}_{num}"
     }

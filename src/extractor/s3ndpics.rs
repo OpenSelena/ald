@@ -195,7 +195,10 @@ fn parse_post_items(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "s3ndpics".into());
         fields.insert("id".into(), id.clone());
-        fields.insert("user".into(), username.clone());
+        fields.insert(
+            "user".into(),
+            serde_json::json!({"username": username}).to_string(),
+        );
         fields.insert("username".into(), safe_user.clone());
         fields.insert("user_id".into(), user_id.clone());
         fields.insert("title".into(), title.clone());
@@ -284,7 +287,7 @@ impl Extractor for S3ndpicsExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}/{folder}"
+        "{category}/{user[username]}/{date} {title:?/ /}({id})"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -292,7 +295,7 @@ impl Extractor for S3ndpicsExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

@@ -246,7 +246,7 @@ impl Extractor for ThefapExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{model_id}_{filename}"
+        "{model_id}_{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

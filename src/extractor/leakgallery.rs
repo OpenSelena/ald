@@ -225,7 +225,7 @@ fn parse_medias_page(
         fields.insert("id".into(), id.clone());
         fields.insert("creator".into(), creator);
         fields.insert("url".into(), media_url.clone());
-        fields.insert("filename".into(), format!("{id}_{stem}"));
+        fields.insert("filename".into(), stem.clone());
         fields.insert("extension".into(), ext);
 
         items.push(MediaItem {
@@ -259,7 +259,7 @@ fn parse_post_page(creator: &str, post_id: &str, page: &str, page_url: &str) -> 
         fields.insert("id".into(), post_id.to_string());
         fields.insert("creator".into(), creator.to_string());
         fields.insert("url".into(), media_url.clone());
-        fields.insert("filename".into(), format!("{post_id}_{stem}"));
+        fields.insert("filename".into(), stem.clone());
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url: media_url,
@@ -330,6 +330,10 @@ impl Extractor for LeakgalleryExtractor {
 
     fn directory_format(&self) -> &'static str {
         "{category}/{creator}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

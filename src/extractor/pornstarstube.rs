@@ -122,11 +122,11 @@ impl Extractor for PornstarstubeExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{gallery_id}_{num:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{num}"
+        "{gallery_id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

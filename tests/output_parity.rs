@@ -236,6 +236,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("foriio", "{category}/{author[screen_name]} ({author[id]})/{date:%Y-%m-%d} {title[b:230]} ({work_id})", "{num:>02} {file_id}.{extension}", "{work_id}/{file_id}/{num}"),
         ("arena", "{category}/{user[full_name]} ({user[id]})/{channel[title]} ({channel[id]})", "{num:>03}{block[id]:? //}.{extension}", "{channel[id]}/{block[id]}"),
         ("wallpapercave", "{category}", "{filename}.{extension}", ""),
+        // Continuation batch C15 (adult gallery sites)
+        ("okporn", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("pornpics", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("fuskator", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("pornstarstube", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("hotleak", "{category}/{creator}", "{creator}_{id}.{extension}", "{type}_{creator}_{id}"),
+        ("leakgallery", "{category}/{creator}", "{id}_{filename}.{extension}", "{creator}_{id}"),
+        ("s3ndpics", "{category}/{user[username]}/{date} {title:?/ /}({id})", "{num:>02}.{extension}", "{id}_{num}"),
+        ("thefap", "{category}/{model_name} ({model_id})", "{model}_{num:>03}.{extension}", "{model_id}_{filename}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -427,6 +436,14 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("foriio", vec![("category", "foriio"), ("author", r#"{"screen_name":"Alice","id":"42"}"#), ("date", "2024-05-06T00:00:00Z"), ("title", "Work"), ("work_id", "123"), ("num", "2"), ("file_id", "f1"), ("extension", "jpg")], "foriio/Alice (42)/2024-05-06 Work (123)", "02 f1.jpg", "123/f1/2"),
         ("arena", vec![("category", "arena"), ("user", r#"{"full_name":"Evan Collins","id":"12"}"#), ("channel", r#"{"title":"Cassette Futurism","id":"99"}"#), ("block", r#"{"id":"1001"}"#), ("num", "1"), ("extension", "pdf")], "arena/Evan Collins (12)/Cassette Futurism (99)", "001 1001.pdf", "99/1001"),
         ("wallpapercave", vec![("category", "wallpapercave"), ("filename", "wallpaper"), ("extension", "jpg")], "wallpapercave", "wallpaper.jpg", ""),
+        ("okporn", vec![("category", "okporn"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "okporn/123 Album", "okporn_123_002.jpg", "123_2"),
+        ("pornpics", vec![("category", "pornpics"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "pornpics/123 Album", "pornpics_123_002.jpg", "123_2"),
+        ("fuskator", vec![("category", "fuskator"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "fuskator/123 Album", "fuskator_123_002.jpg", "123_2"),
+        ("pornstarstube", vec![("category", "pornstarstube"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "pornstarstube/123 Album", "pornstarstube_123_002.jpg", "123_2"),
+        ("hotleak", vec![("category", "hotleak"), ("creator", "model"), ("id", "123"), ("type", "photo"), ("filename", "model_123"), ("extension", "jpg")], "hotleak/model", "model_123.jpg", "photo_model_123"),
+        ("leakgallery", vec![("category", "leakgallery"), ("creator", "model"), ("id", "123"), ("filename", "img"), ("extension", "jpg")], "leakgallery/model", "123_img.jpg", "model_123"),
+        ("s3ndpics", vec![("category", "s3ndpics"), ("user", r#"{"username":"alice"}"#), ("date", "2024-05-06"), ("title", "My Post"), ("id", "abc"), ("num", "2"), ("extension", "jpg")], "s3ndpics/alice/2024-05-06 My Post (abc)", "02.jpg", "abc_2"),
+        ("thefap", vec![("category", "thefap"), ("model_name", "Model"), ("model_id", "123"), ("model", "m"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "thefap/Model (123)", "m_002.jpg", "123_img"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

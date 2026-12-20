@@ -306,6 +306,10 @@ impl Extractor for HotleakExtractor {
         "{category}/{creator}"
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{creator}_{id}.{extension}"
+    }
+
     fn archive_format(&self) -> &'static str {
         "{type}_{creator}_{id}"
     }
