@@ -308,7 +308,7 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("slickpic", "{category}/{user[name]}/{album[id]} {album[title]}", "{num:>03}_{id}{title:?_//}.{extension}", "{id}"),
         ("thehentaiworld", "{category}", "{title} ({id}{num:?-//}).{extension}", "{id}_{num}"),
         ("nsfwalbum", "{category}/{album_id} {title}", "{album_id}_{num:>03}_{id}.{extension}", "{id}"),
-        ("joyreactor", "{category}", "{post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension}", "{post_id}_{num}"),
+        ("joyreactor", "{category}", "{post_id}_{num:>02}{title[:100]:?_//}.{extension}", "{post_id}_{num}"),
         ("dankefuerslesen", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
         // Continuation batch C23 (misc social/archive galleries)
         ("tumblrgallery", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}_{id}.{extension}", "{gallery_id}_{num}"),

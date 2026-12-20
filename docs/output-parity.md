@@ -108,7 +108,7 @@ reviewed exclusions recorded for final parity acceptance.
 | itaku | B | adopted | {category}/{owner_username} | {id}{title:? //}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | itchio | C10 | adopted | {category}/{user[name]} | {game[title]} ({id}).{extension} | {id} | golden tests in tests/output_parity.rs |
 | iwara | C2 | adopted | {category}/{user[name]} | {date} {id} {title[:200]} {filename}.{extension} | {type} {user[name]} {id} {file_id} | golden tests in tests/output_parity.rs |
-| joyreactor | C22 | adopted | {category} | {post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension} | {post_id}_{num} | golden tests in tests/output_parity.rs |
+| joyreactor | C22 | adopted | {category} | {post_id}_{num:>02}{title[:100]:?_//}.{extension} | {post_id}_{num} | golden tests in tests/output_parity.rs |
 | jschan | C19 | adopted | {category}/{board}/{threadId} {subject&#124;nomarkup[:50]} | {postId}{num:?-//} {filename}.{extension} | {board}_{postId}_{num} | golden tests in tests/output_parity.rs |
 | kabeuchi | C21 | adopted | {category}/{twitter_user_id} {twitter_id} | {id}_{num:>02}{title:?_//}.{extension} | {id}_{num} | golden tests in tests/output_parity.rs |
 | kaliscan | C17 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
