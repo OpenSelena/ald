@@ -2,57 +2,57 @@
   "description": "Reviewed per-platform live smoke status manifest. Required pull-request CI stays offline; the scheduled smoke workflow compares observed results against these statuses without gating pull-request CI.",
   "platforms": {
     "2ch": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 371 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 371 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. C26 format adoption (dedicated extractor already present as chan2ch.rs; filename/archive aligned to gallery-dl). Local residential-IP smoke 2026-12-20 with GitHub-built binary: queued 372 thread URLs (board mode).",
       "smoke_url": "https://2ch.hk/a/",
       "status": "upstream-blocked"
     },
     "2chan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 8 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 8 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. C26 archive format aligned to gallery-dl. Local residential-IP smoke 2026-12-20: extracted 8 items (2/2 local runs).",
       "smoke_url": "https://dec.2chan.net/70/res/17222.htm",
       "status": "upstream-blocked"
     },
     "2chen": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 archive format aligned to gallery-dl. Local residential-IP smoke 2026-12-20: still blocked (403 from sturdychan.help).",
       "smoke_url": "https://2chen.club/tv",
       "status": "upstream-blocked"
     },
     "35photo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 formats adopted (base/tag/genre overrides). Local residential-IP smoke 2026-12-20: genre pagination exceeded the 100s smoke harness timeout (slow sequential photo.getData calls, not a parse failure).",
       "smoke_url": "https://35photo.pro/genre_109/",
       "status": "upstream-blocked"
     },
     "3dbooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 per-mode Moebooru formats adopted (tag/pool/post/popular overrides). Local residential-IP smoke 2026-12-20: behoimi.org connection timed out.",
       "smoke_url": "http://behoimi.org/pool/show/27",
       "status": "upstream-blocked"
     },
     "4archive": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 archive format aligned to gallery-dl. Local residential-IP smoke 2026-12-20: Cloudflare 403 (even residential).",
       "smoke_url": "https://4archive.org/board/jp/10",
       "status": "upstream-blocked"
     },
     "4chan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://boards.4chan.org/tg/thread/15396072/",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 filename/archive formats aligned to gallery-dl. Previous smoke thread URL is pruned (404 from a.4cdn.org); smoke URL replaced with the board URL, which queues threads locally (151 queued, 2026-12-20).",
+      "smoke_url": "https://boards.4channel.org/tg/",
       "status": "upstream-blocked"
     },
     "4chanarchives": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 255 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 255 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. C26 archive format aligned to gallery-dl. Local residential-IP smoke 2026-12-20: board pagination exceeded the 100s smoke harness timeout.",
       "smoke_url": "https://4chanarchives.com/board/c",
       "status": "upstream-blocked"
     },
     "500px": {
-      "rationale": "Offline GraphQL/REST contract tests cover serialized query variables, v1 photo parameters, and metadata; live smoke verification pending.",
+      "rationale": "Offline GraphQL/REST contract tests cover serialized query variables, v1 photo parameters, and metadata; live smoke verification pending. C26 formats adopted on existing px500.rs (nested user/gallery JSON, gallery directory override). Local residential-IP smoke 2026-12-20: api.500px.com GraphQL returned non-JSON (API block/change).",
       "smoke_url": "https://500px.com/fashvamp",
       "status": "upstream-blocked"
     },
     "8chan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 formats adopted (boardUri/threadId/subject directory, postId/num filename). Local residential-IP smoke 2026-12-20: 8chan.cc connection refused.",
       "smoke_url": "https://8chan.cc/vhs/",
       "status": "upstream-blocked"
     },
     "8muses": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 formats adopted (album[path]:I directory via nested album JSON, page/hash fields). Local residential-IP smoke 2026-12-20: queued 115 sub-album URLs (2/2 runs).",
       "smoke_url": "https://comics.8muses.com/comics/album/Tufos-Comics/Gallery",
       "status": "upstream-blocked"
     },
@@ -422,7 +422,7 @@
       "status": "upstream-blocked"
     },
     "imagehost": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 directory/archive formats aligned to gallery-dl ({category} / {token}). Local residential-IP smoke 2026-12-20: empty \u2014 the img.php smoke URL now serves raw JPEG bytes (no HTML candidates for the generic host scraper).",
       "smoke_url": "http://img159.imagevenue.com/img.php?image=73874_203_123_83lo.jpg",
       "status": "upstream-blocked"
     },
@@ -497,7 +497,7 @@
       "status": "working"
     },
     "joyreactor": {
-      "rationale": "Live-verified 2026-12-20: smoke URL extracted 13 items in GitHub smoke runs 50582541324/50583186417.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 13 items in GitHub smoke runs 50582541324/50583186417. C26 alignment to reactor.py baseline (filename format and tag/search directory+archive overrides). Note: local residential-IP smoke 2026-12-20 got Cloudflare 403 from anime.reactor.cc (2 runs) despite GitHub smoke extracting 13 items twice; fetch-side IP variance, not a format regression.",
       "smoke_url": "http://anime.reactor.cc/post/3576250",
       "status": "working"
     },
@@ -702,8 +702,8 @@
       "status": "working"
     },
     "naver-webtoon": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
-      "smoke_url": "https://comic.naver.com/bestChallenge/detail.nhn?titleId=771467&no=3",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. C26 adopted (existing naverwebtoon.rs formats already matched gallery-dl exactly). Previous bestChallenge smoke URL now redirects to the comic index; smoke URL replaced with a current webtoon detail URL, which extracts locally (2026-12-20).",
+      "smoke_url": "https://comic.naver.com/webtoon/detail?titleId=22073&no=1",
       "status": "upstream-blocked"
     },
     "nekohouse": {

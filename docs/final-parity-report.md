@@ -248,8 +248,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green code CI run:
-`https://github.com/OpenSelena/ald/actions/runs/50582128904` on commit
-`709f85b` (superseding earlier closeout runs as batches land); the subsequent
+`https://github.com/OpenSelena/ald/actions/runs/50650816712` on commit
+`7a17e6b` (superseding earlier closeout runs as batches land); the subsequent
 manifest/report closeout commit is validated by required CI as well.
 
 - Local residential-IP smoke (2026-12-20): all 167 `upstream-blocked`/`auth-required`
@@ -272,9 +272,24 @@ manifest/report closeout commit is validated by required CI as well.
 
 ## Remaining known limitations
 
+- Continuation batch C26 (previously excluded modules): audit found most of
+  the 15 were already ported under differently-named ALD files (chan2ch.rs,
+  photo35.rs, px500.rs, naverwebtoon.rs, imagehosts.rs, joyreactor.rs for
+  reactor) but never format-adopted. Adopted gallery-dl formats for 2ch, 2chan,
+  2chen, 35photo, 3dbooru, 4archive, 4chan, 4chanarchives, 500px, 8chan, 8muses,
+  imagehost, and naver-webtoon (plus joyreactor alignment to reactor.py), with
+  golden tests. `booru` (base class only; covered via instance extractors) and
+  `reactor` (ported as the joyreactor category) remain excluded rows with
+  corrected rationales. Local residential-IP smoke (GitHub-built binary, no
+  local compile) confirmed 2ch, 2chan, 8muses, 4chan (board URL; old thread
+  smoke URL pruned), and naver-webtoon (current detail URL; old bestChallenge
+  URL redirects home); the rest remain blocked/timeout/non-JSON locally with
+  per-category rationales in the manifest.
+
 - Modules still marked `excluded` in `docs/output-parity.md` are explicit
-  permanent exclusions for gallery-dl modules without an ALD extractor source
-  module; each is documented rather than silently claimed as output parity.
+  permanent exclusions for gallery-dl modules without a standalone ALD
+  category (base classes and already-covered instance families); each is
+  documented rather than silently claimed as output parity.
 - Live network smoke tests remain subject to auth-required or upstream-blocked
   statuses recorded in `tests/live/platform_manifest.json`; CI validation is
   offline-only as required.
