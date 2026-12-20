@@ -377,10 +377,10 @@ mod tests {
         assert_eq!(items[0].url, "https://nekohouse.su/data/aa/bb/abcdef01.jpg");
         assert_eq!(items[0].fields["username"], "Alice & Co");
         assert_eq!(items[0].fields["date"], "2025-01-10T12:34:56");
-        assert_eq!(items[0].fields["filename"], "01 f1");
+        assert_eq!(items[0].fields["filename"], "f1");
         assert_eq!(items[0].fields["extension"], "jpg");
         assert_eq!(items[1].fields["type"], "attachment");
-        assert_eq!(items[1].fields["filename"], "02 bonus_pack");
+        assert_eq!(items[1].fields["filename"], "bonus_pack");
         assert_eq!(items[1].fields["extension"], "zip");
         assert_eq!(items[1].fields["hash"], "12345678");
 
