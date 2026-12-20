@@ -91,7 +91,11 @@ fn painting_to_item(painting: &Value, artist_name: Option<&str>) -> Option<Media
         fields.insert("title".into(), title.to_string());
     }
     if !artist.is_empty() {
-        fields.insert("artist".into(), artist.to_string());
+        fields.insert(
+            "artist".into(),
+            serde_json::json!({"artistName": artist}).to_string(),
+        );
+        fields.insert("artist_name".into(), artist.to_string());
     }
     fields.insert(
         "filename".into(),
@@ -160,6 +164,18 @@ impl Extractor for WikiartExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported WikiArt URL"))?;
         match mode {
@@ -169,10 +185,16 @@ impl Extractor for WikiartExtractor {
                 let artist_name = info.get("artistName").and_then(Value::as_str);
                 let list_url = format!("{ROOT}/{lang}/{artist}/mode/all-paintings");
                 let paintings = paginate_ajax(ctx, &list_url, "", "Paintings", false).await?;
-                let items = paintings
+                let mut items: Vec<MediaItem> = paintings
                     .iter()
                     .filter_map(|p| painting_to_item(p, artist_name))
                     .collect();
+                for item in &mut items {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{artist[artistName]}".into(),
+                    );
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -202,10 +224,16 @@ impl Extractor for WikiartExtractor {
                 .to_string();
                 let search_url = format!("{ROOT}/{lang}/Search/{query_seg}");
                 let paintings = paginate_ajax(ctx, &search_url, "", "Paintings", true).await?;
-                let items = paintings
+                let mut items: Vec<MediaItem> = paintings
                     .iter()
                     .filter_map(|p| painting_to_item(p, Some(artist_name)))
                     .collect();
+                for item in &mut items {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{artist[artistName]}".into(),
+                    );
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -214,10 +242,18 @@ impl Extractor for WikiartExtractor {
             Mode::Artworks { lang, group, kind } => {
                 let list_url = format!("{ROOT}/{lang}/paintings-by-{group}/{kind}");
                 let paintings = paginate_ajax(ctx, &list_url, "", "Paintings", false).await?;
-                let items = paintings
+                let mut items: Vec<MediaItem> = paintings
                     .iter()
                     .filter_map(|p| painting_to_item(p, None))
                     .collect();
+                for item in &mut items {
+                    item.fields.insert("group".into(), group.clone());
+                    item.fields.insert("type".into(), kind.clone());
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/Artworks by {group!c}/{type}".into(),
+                    );
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),

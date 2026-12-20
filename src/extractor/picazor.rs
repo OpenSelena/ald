@@ -156,7 +156,7 @@ impl Extractor for PicazorExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{num}"
+        "{id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

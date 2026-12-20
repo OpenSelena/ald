@@ -165,6 +165,18 @@ impl Extractor for SeigaExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{image_id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{image_id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Niconico Seiga URL"))?;
         try_login(ctx).await?;
@@ -203,6 +215,7 @@ impl Extractor for SeigaExtractor {
                 let mut fields = BTreeMap::new();
                 fields.insert("category".into(), "seiga".into());
                 fields.insert("id".into(), id.clone());
+                fields.insert("image_id".into(), id.clone());
                 if !title.is_empty() {
                     fields.insert("title".into(), title);
                 }

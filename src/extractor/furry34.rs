@@ -202,6 +202,18 @@ impl Extractor for Furry34Extractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported furry34 URL"))?;
         let items = match mode {
@@ -213,8 +225,25 @@ impl Extractor for Furry34Extractor {
                 post_to_item(&post, "").into_iter().collect()
             }
             Mode::Playlist { id } => {
-                paginate_search(ctx, &format!("/v2/post/search/playlist/{id}"), json!({}), &id)
-                    .await?
+                let mut items = paginate_search(
+                    ctx,
+                    &format!("/v2/post/search/playlist/{id}"),
+                    json!({}),
+                    &id,
+                )
+                .await?;
+                for item in &mut items {
+                    item.fields.insert("playlist_id".into(), id.clone());
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{playlist_id}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "p_{playlist_id}_{id}".into(),
+                    );
+                }
+                items
             }
             Mode::Search { tags, post_type } => {
                 let hint = tags.join(" ");
@@ -225,7 +254,18 @@ impl Extractor for Furry34Extractor {
                 if let (Some(t), Some(obj)) = (post_type, payload.as_object_mut()) {
                     obj.insert("type".into(), json!(t));
                 }
-                paginate_search(ctx, "/v2/post/search/root", payload, &hint).await?
+                let mut items = paginate_search(ctx, "/v2/post/search/root", payload, &hint).await?;
+                for item in &mut items {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{search_tags}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "t_{search_tags}_{id}".into(),
+                    );
+                }
+                items
             }
         };
 

@@ -142,6 +142,17 @@ fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
         .unwrap_or(0);
     let username = doc.get("username").and_then(Value::as_str).unwrap_or("");
     let title = doc.get("title").and_then(Value::as_str).unwrap_or("");
+    let date = doc
+        .get("originalPublishDateInISOString")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let document_json = serde_json::json!({
+        "username": username,
+        "title": title,
+        "publicationId": pub_id,
+        "date": date,
+    })
+    .to_string();
 
     let mut items = Vec::new();
     for num in 1..=page_count {
@@ -149,11 +160,15 @@ fn parse_publication_items(html: &str) -> Result<Vec<MediaItem>> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "issuu".into());
         fields.insert("publicationId".into(), pub_id.to_string());
+        fields.insert("document".into(), document_json.clone());
         if !username.is_empty() {
             fields.insert("username".into(), username.to_string());
         }
         if !title.is_empty() {
             fields.insert("title".into(), title.to_string());
+        }
+        if !date.is_empty() {
+            fields.insert("date".into(), date.to_string());
         }
         fields.insert("num".into(), num.to_string());
         fields.insert("filename".into(), format!("{num:03}"));
@@ -191,6 +206,18 @@ impl Extractor for IssuuExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}/{document[username]}/{document[date]:%Y-%m-%d} {document[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{document[publicationId]}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

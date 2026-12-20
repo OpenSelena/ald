@@ -143,8 +143,8 @@ fn parse_post_html(html: &str, slug: &str, page_url: &str) -> Vec<MediaItem> {
         if !tags.is_empty() {
             fields.insert("tags".into(), tags.clone());
         }
-        fields.insert("id".into(), id);
-        fields.insert("filename".into(), format!("{num:02}"));
+        fields.insert("id".into(), id.clone());
+        fields.insert("filename".into(), id);
         fields.insert("extension".into(), extension);
 
         items.push(MediaItem {
@@ -198,8 +198,12 @@ impl Extractor for VanillarockExtractor {
         "{category}/{path}"
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{num:>02}.{extension}"
+    }
+
     fn archive_format(&self) -> &'static str {
-        "{category}_{path}_{id}"
+        "{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

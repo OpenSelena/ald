@@ -107,6 +107,18 @@ impl Extractor for KabeuchiExtractor {
         parse_user_id(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}/{twitter_user_id} {twitter_id}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{num:>02}{title:?_//}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let uid = parse_user_id(&url).ok_or_else(|| anyhow!("unsupported Kabeuchi URL"))?;
         let page_url = format!("{ROOT}/mypage/?id={uid}");

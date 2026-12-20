@@ -159,8 +159,10 @@ fn extract_post_items(post: &Value, user_hint: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "pillowfort".into());
         fields.insert("id".into(), id.clone());
+        fields.insert("post_id".into(), id.clone());
         fields.insert("title".into(), title.clone());
         fields.insert("user".into(), user.clone());
+        fields.insert("username".into(), user.clone());
         fields.insert("date".into(), date.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -187,6 +189,18 @@ impl Extractor for PillowfortExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}/{username}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{post_id} {title|original_post[title]:?/ /}{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
