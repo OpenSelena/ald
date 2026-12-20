@@ -48,6 +48,7 @@ fn parse_gallery(id: &str, html: &str) -> Result<Vec<MediaItem>> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "tmohentai".into());
         fields.insert("id".into(), id.to_string());
+        fields.insert("gallery_id".into(), id.to_string());
         fields.insert("title".into(), title.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), cnt.to_string());
@@ -74,6 +75,18 @@ impl Extractor for TmohentaiExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_id(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{title} ({gallery_id})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

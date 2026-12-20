@@ -20,6 +20,10 @@ impl Extractor for NoopExtractor {
         matches!(url.scheme(), "noop" | "nop")
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, _ctx: &Ctx<'_>, _url: Url) -> Result<Extraction> {
         Ok(Extraction::default())
     }

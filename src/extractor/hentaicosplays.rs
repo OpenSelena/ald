@@ -67,13 +67,33 @@ fn parse_story_html(root: &str, slug: &str, html: &str) -> Vec<MediaItem> {
     for (idx, media_url) in urls.into_iter().enumerate() {
         let num = idx + 1;
         let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
+        let leaf = Url::parse(&media_url)
+            .ok()
+            .and_then(|u| {
+                u.path_segments()
+                    .and_then(|mut segs| segs.next_back().map(str::to_string))
+            })
+            .unwrap_or_default();
+        let stem = leaf
+            .rsplit_once('.')
+            .map(|(s, _)| s.to_string())
+            .unwrap_or(leaf);
+        let site = root
+            .split_once("://")
+            .map(|(_, r)| r)
+            .unwrap_or(root)
+            .rsplit_once('.')
+            .map(|(s, _)| s)
+            .unwrap_or(root)
+            .to_string();
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "hentaicosplays".into());
         fields.insert("id".into(), slug.to_string());
+        fields.insert("site".into(), site);
         fields.insert("title".into(), title.clone());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), format!("hentaicosplays_{slug}_{num:03}"));
+        fields.insert("filename".into(), stem);
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url: media_url,
@@ -96,6 +116,14 @@ impl Extractor for HentaicosplaysExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_slug(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{site}/{title}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{title}_{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

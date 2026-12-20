@@ -55,6 +55,7 @@ fn extract_prompt_items(resp: &Value, search_query: &str) -> Vec<MediaItem> {
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "lexica".into());
             fields.insert("search_query".into(), search_query.to_string());
+            fields.insert("search_tags".into(), search_query.to_string());
             fields.insert("id".into(), img_id.to_string());
             if !prompt_id.is_empty() {
                 fields.insert("prompt_id".into(), prompt_id.clone());
@@ -68,7 +69,7 @@ fn extract_prompt_items(resp: &Value, search_query: &str) -> Vec<MediaItem> {
             if let Some(h) = height {
                 fields.insert("height".into(), h.to_string());
             }
-            fields.insert("filename".into(), format!("lexica_{img_id}"));
+            fields.insert("filename".into(), img_id.to_string());
             fields.insert("extension".into(), "jpg".into());
 
             items.push(MediaItem {
@@ -93,6 +94,14 @@ impl Extractor for LexicaExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_query(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

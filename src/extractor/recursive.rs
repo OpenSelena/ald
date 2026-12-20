@@ -62,6 +62,10 @@ impl Extractor for RecursiveExtractor {
         target_after_scheme(url).is_some()
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let target = target_after_scheme(&url)
             .ok_or_else(|| anyhow!("invalid recursive URL: {url}"))?;

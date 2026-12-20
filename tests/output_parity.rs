@@ -245,6 +245,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("leakgallery", "{category}/{creator}", "{id}_{filename}.{extension}", "{creator}_{id}"),
         ("s3ndpics", "{category}/{user[username]}/{date} {title:?/ /}({id})", "{num:>02}.{extension}", "{id}_{num}"),
         ("thefap", "{category}/{model_name} ({model_id})", "{model}_{num:>03}.{extension}", "{model_id}_{filename}"),
+        // Continuation batch C16 (small utility/gallery modules)
+        ("noop", "{category}", "{filename}.{extension}", ""),
+        ("directlink", "{category}", "{domain}/{path}/{filename}.{extension}", "{domain}/{path}/{filename}.{extension}"),
+        ("recursive", "{category}", "{filename}.{extension}", ""),
+        ("urlgalleries", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("sxypix", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("lexica", "{category}/{search_tags}", "{filename}.{extension}", "{id}"),
+        ("tmohentai", "{category}/{title} ({gallery_id})", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("hentaicosplays", "{site}/{title}", "{filename}.{extension}", "{title}_{filename}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -444,6 +453,14 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("leakgallery", vec![("category", "leakgallery"), ("creator", "model"), ("id", "123"), ("filename", "img"), ("extension", "jpg")], "leakgallery/model", "123_img.jpg", "model_123"),
         ("s3ndpics", vec![("category", "s3ndpics"), ("user", r#"{"username":"alice"}"#), ("date", "2024-05-06"), ("title", "My Post"), ("id", "abc"), ("num", "2"), ("extension", "jpg")], "s3ndpics/alice/2024-05-06 My Post (abc)", "02.jpg", "abc_2"),
         ("thefap", vec![("category", "thefap"), ("model_name", "Model"), ("model_id", "123"), ("model", "m"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "thefap/Model (123)", "m_002.jpg", "123_img"),
+        ("noop", vec![("category", "noop"), ("filename", "file"), ("extension", "jpg")], "noop", "file.jpg", ""),
+        ("directlink", vec![("category", "directlink"), ("domain", "example.com"), ("path", "a/b"), ("filename", "photo"), ("extension", "jpg")], "directlink", "example.com/a/b/photo.jpg", "example.com/a/b/photo.jpg"),
+        ("recursive", vec![("category", "recursive"), ("filename", "file"), ("extension", "txt")], "recursive", "file.txt", ""),
+        ("urlgalleries", vec![("category", "urlgalleries"), ("gallery_id", "123"), ("title", "Title"), ("num", "2"), ("extension", "jpg")], "urlgalleries/123 Title", "urlgalleries_123_002.jpg", "123_2"),
+        ("sxypix", vec![("category", "sxypix"), ("gallery_id", "g1"), ("title", "Demo"), ("num", "2"), ("extension", "png")], "sxypix/g1 Demo", "sxypix_g1_002.png", "g1_2"),
+        ("lexica", vec![("category", "lexica"), ("search_tags", "cats"), ("id", "img1"), ("filename", "img1"), ("extension", "jpg")], "lexica/cats", "img1.jpg", "img1"),
+        ("tmohentai", vec![("category", "tmohentai"), ("title", "Demo"), ("gallery_id", "abc123"), ("num", "1"), ("extension", "webp")], "tmohentai/Demo (abc123)", "tmohentai_abc123_001.webp", "abc123_1"),
+        ("hentaicosplays", vec![("category", "hentaicosplays"), ("site", "hentai-cosplay-xxx"), ("title", "Cosplay Set"), ("filename", "01"), ("extension", "jpg")], "hentai-cosplay-xxx/Cosplay Set", "01.jpg", "Cosplay Set_01"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

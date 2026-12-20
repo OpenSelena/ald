@@ -60,6 +60,7 @@ fn parse_gallery_json(id: &str, title: &str, json: &Value) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "sxypix".into());
         fields.insert("id".into(), id.to_string());
+        fields.insert("gallery_id".into(), id.to_string());
         fields.insert("title".into(), title.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -86,6 +87,18 @@ impl Extractor for SxypixExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_gallery_id(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
