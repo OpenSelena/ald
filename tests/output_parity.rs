@@ -330,7 +330,7 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("fansly", "{category}/{account[username]} ({account[id]})", "{id}_{num}_{file[id]}.{extension}", "{file[id]}"),
         ("lolisafe", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
         ("luscious", "{category}/{album[id]} {album[title]}", "{category}_{album[id]}_{num:>03}.{extension}", "{album[id]}_{id}"),
-        ("naverblog", "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}", "{num:>03}.{extension}", "{blog[id]}_{post[num]}_{num}"),
+        ("naver-blog", "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}", "{num:>03}.{extension}", "{blog[id]}_{post[num]}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -620,7 +620,7 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("pholder", vec![("category", "pholder"), ("id", "123"), ("gallery_id", ""), ("subredditTitle", "Pics"), ("title", "Title"), ("filename", "photo"), ("extension", "jpg")], "pholder/Pics", "123 Title.jpg", "123_photo_"),
         ("shopify", vec![("category", "shopify"), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg")], "shopify", "Shirt_02_i1.jpg", "i1"),
         ("shopify", vec![("category", "shopify"), ("collection", r#"{"title":"Dresses"}"#), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg"), ("_directory_format", "{category}/{collection[title]}")], "shopify/Dresses", "Shirt_02_i1.jpg", "i1"),
-        ("allporncomic", vec![("category", "allporncomic"), ("path", r#"["Genre","Manga","Chapter"]"#), ("title", "Title"), ("page", "7"), ("manga_id", "999"), ("chapter_id", "555"), ("extension", "jpg")], "allporncomic/Genre/Manga", "007.jpg", "999_555_7"),
+        ("allporncomic", vec![("category", "allporncomic"), ("path", r#"["Genre","Manga","Chapter"]"#), ("title", "Title"), ("page", "7"), ("manga_id", "999"), ("chapter_id", "555"), ("extension", "jpg")], "allporncomic/Genre/Manga/Title", "007.jpg", "999_555_7"),
         ("behance", vec![("category", "behance"), ("owners", r#"["Alice","Bob"]"#), ("id", "123"), ("name", "Showcase"), ("num", "2"), ("extension", "jpg")], "behance/Alice, Bob/123 Showcase", "behance_123_02.jpg", "123_2"),
         ("bellazon", vec![("category", "bellazon"), ("thread", r#"{"id":"123","title":"Jane Doe","section":"Female Models"}"#), ("post", r#"{"id":"777"}"#), ("num", "2"), ("id", "555"), ("filename", "full"), ("extension", "jpg")], "bellazon/Female Models/Jane Doe (123)", "777_02_555_full.jpg", "777/555_full"),
         ("bilibili", vec![("category", "bilibili"), ("username", "alice"), ("id", "123"), ("num", "2"), ("suffix", ""), ("extension", "jpg")], "bilibili/alice", "123_2.jpg", "123_2"),
@@ -631,7 +631,7 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("fansly", vec![("category", "fansly"), ("account", r#"{"id":"10","username":"alice"}"#), ("id", "p1"), ("num", "2"), ("file", r#"{"id":"555"}"#), ("extension", "jpg")], "fansly/alice (10)", "p1_2_555.jpg", "555"),
         ("lolisafe", vec![("category", "lolisafe"), ("album_id", "alb1"), ("album_name", "Album"), ("id", "f1"), ("filename", "photo"), ("extension", "jpg")], "lolisafe/Album (alb1)", "photo.jpg", "alb1_f1"),
         ("luscious", vec![("category", "luscious"), ("album", r#"{"id":"12345","title":"Sample"}"#), ("id", "88"), ("num", "2"), ("extension", "jpg")], "luscious/12345 Sample", "luscious_12345_002.jpg", "12345_88"),
-        ("naverblog", vec![("category", "naver-blog"), ("blog", r#"{"id":"myid","user":"alice"}"#), ("post", r#"{"title":"Title","date":"2024-05-06T14:30:00","num":"123"}"#), ("num", "2"), ("extension", "jpg")], "naver-blog/alice myid/2024-05-06 Title", "002.jpg", "myid_123_2"),
+        ("naver-blog", vec![("category", "naver-blog"), ("blog", r#"{"id":"myid","user":"alice"}"#), ("post", r#"{"title":"Title","date":"2024-05-06T14:30:00","num":"123"}"#), ("num", "2"), ("extension", "jpg")], "naver-blog/alice myid/2024-05-06 Title", "002.jpg", "myid_123_2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

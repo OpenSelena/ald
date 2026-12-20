@@ -147,7 +147,7 @@ reviewed exclusions recorded for final parity acceptance.
 | motherless | C18 | adopted | {category} | {id} {title}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | myhentaigallery | C20 | adopted | {category}/{gallery_id} {artist:?[/] /J, }{title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | myportfolio | C11 | adopted | {category}/{user}/{title} | {num:>02}.{extension} | {user}_{filename} | golden tests in tests/output_parity.rs |
-| naver-blog | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| naver-blog | C24 | adopted | {category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]} | {num:>03}.{extension} | {blog[id]}_{post[num]}_{num} | golden tests in tests/output_parity.rs |
 | naver-chzzk | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | naver-webtoon | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | naverblog | C24 | adopted | {category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]} | {num:>03}.{extension} | {blog[id]}_{post[num]}_{num} | golden tests in tests/output_parity.rs |
