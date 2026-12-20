@@ -299,7 +299,7 @@ mod tests {
         });
         let item = parse_post(&orig, None).unwrap();
         assert_eq!(item.url, "https://cdn.fikfap.com/vid.mp4");
-        assert_eq!(item.fields["author"], "alice");
+        assert_eq!(item.fields["author"], r#"{"username":"alice"}"#);
         assert_eq!(item.fields["tags"], "tag1, tag2");
         assert_eq!(item.fields["extension"], "mp4");
 
