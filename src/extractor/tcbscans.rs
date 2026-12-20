@@ -80,9 +80,17 @@ fn parse_chapter_html(root: &str, path: &str, html: &str) -> Vec<MediaItem> {
         let num = idx + 1;
         let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
         let mut fields = BTreeMap::new();
+        let (chapter_major, chapter_minor) = match chapter.split_once('.') {
+            Some((major, minor)) => (major.to_string(), format!(".{minor}")),
+            None => (chapter.clone(), String::new()),
+        };
         fields.insert("category".into(), "tcbscans".into());
         fields.insert("manga".into(), manga.clone());
-        fields.insert("chapter".into(), chapter.clone());
+        fields.insert("chapter".into(), chapter_major);
+        fields.insert("chapter_minor".into(), chapter_minor);
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), String::new());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("tcbscans_{chapter}_{num:03}"));
@@ -123,6 +131,18 @@ impl Extractor for TcbscansExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

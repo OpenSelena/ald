@@ -254,6 +254,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("lexica", "{category}/{search_tags}", "{filename}.{extension}", "{id}"),
         ("tmohentai", "{category}/{title} ({gallery_id})", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
         ("hentaicosplays", "{site}/{title}", "{filename}.{extension}", "{title}_{filename}"),
+        // Continuation batch C17 (manga readers part 2)
+        ("senmanga", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("tcbscans", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("kaliscan", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("komikcast", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("hiperdex", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("mangafox", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("weebcentral", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("readcomiconline", "{category}/{comic}/{issue:>03}", "{comic}_{issue:>03}_{page:>03}.{extension}", "{issue_id}_{page}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -461,6 +470,14 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("lexica", vec![("category", "lexica"), ("search_tags", "cats"), ("id", "img1"), ("filename", "img1"), ("extension", "jpg")], "lexica/cats", "img1.jpg", "img1"),
         ("tmohentai", vec![("category", "tmohentai"), ("title", "Demo"), ("gallery_id", "abc123"), ("num", "1"), ("extension", "webp")], "tmohentai/Demo (abc123)", "tmohentai_abc123_001.webp", "abc123_1"),
         ("hentaicosplays", vec![("category", "hentaicosplays"), ("site", "hentai-cosplay-xxx"), ("title", "Cosplay Set"), ("filename", "01"), ("extension", "jpg")], "hentai-cosplay-xxx/Cosplay Set", "01.jpg", "Cosplay Set_01"),
+        ("senmanga", vec![("category", "senmanga"), ("manga", "Manga"), ("volume", "0"), ("chapter", "12"), ("chapter_minor", ""), ("title", ""), ("page", "3"), ("extension", "jpg")], "senmanga/Manga/c012", "Manga_c012_003.jpg", "Manga_12_3"),
+        ("tcbscans", vec![("category", "tcbscans"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "tcbscans/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("kaliscan", vec![("category", "kaliscan"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "kaliscan/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("komikcast", vec![("category", "komikcast"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "komikcast/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("hiperdex", vec![("category", "hiperdex"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "hiperdex/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("mangafox", vec![("category", "mangafox"), ("manga", "Manga"), ("volume", "2"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangafox/Manga/v02 c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("weebcentral", vec![("category", "weebcentral"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "weebcentral/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
+        ("readcomiconline", vec![("category", "readcomiconline"), ("comic", "Comic"), ("issue", "1"), ("issue_id", "123"), ("page", "2"), ("extension", "jpg")], "readcomiconline/Comic/001", "Comic_001_002.jpg", "123_2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

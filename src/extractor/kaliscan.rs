@@ -60,13 +60,16 @@ fn parse_chapter_images(
     else {
         return Vec::new();
     };
-    let chapter = chapter_slug
+    let chapter_raw = chapter_slug
         .strip_prefix("chapter-")
-        .unwrap_or(chapter_slug)
-        .to_string();
-    let title = unescape_html(between(html, r#"property="og:title" content=""#, "\""))
-        .trim()
-        .to_string();
+        .unwrap_or(chapter_slug);
+    let (chapter, chapter_minor) = match chapter_raw.split_once('.') {
+        Some((major, minor)) => (
+            major.trim_start_matches('0').to_string(),
+            format!(".{minor}"),
+        ),
+        None => (chapter_raw.trim_start_matches('0').to_string(), String::new()),
+    };
 
     let mut items = Vec::new();
     for raw in list_str.split(',').map(str::trim).filter(|s| !s.is_empty()) {
@@ -75,10 +78,10 @@ fn parse_chapter_images(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "kaliscan".into());
         fields.insert("manga".into(), slug.to_string());
-        if !title.is_empty() {
-            fields.insert("title".into(), title.clone());
-        }
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), String::new());
         fields.insert("chapter".into(), chapter.clone());
+        fields.insert("chapter_minor".into(), chapter_minor.clone());
         fields.insert("page".into(), idx.to_string());
         fields.insert("filename".into(), format!("kaliscan_{slug}_c{chapter}_{idx:03}"));
         if let Some(ext) = extension_from_url(&img_url) {
@@ -122,6 +125,18 @@ impl Extractor for KaliscanExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

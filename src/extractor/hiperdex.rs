@@ -125,9 +125,9 @@ fn parse_chapter_images(
             },
         );
         fields.insert("chapter".into(), ch.clone());
-        if !ch_minor.is_empty() {
-            fields.insert("chapter_minor".into(), ch_minor.clone());
-        }
+        fields.insert("chapter_minor".into(), ch_minor.clone());
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), String::new());
         fields.insert("page".into(), idx.to_string());
         fields.insert("filename".into(), format!("hiperdex_{manga_slug}_c{ch}{ch_minor}_{idx:03}"));
         if let Some(ext) = extension_from_url(&img_url) {
@@ -189,6 +189,18 @@ impl Extractor for HiperdexExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

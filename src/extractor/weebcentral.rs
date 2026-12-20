@@ -184,6 +184,9 @@ impl Extractor for WeebcentralExtractor {
                     fields.insert("chapter_minor".into(), ch_minor.clone());
                     fields.insert("chapter_type".into(), chapter_type.clone());
                     fields.insert("chapter_id".into(), chapter_id.clone());
+                    fields.insert("volume".into(), "0".into());
+                    fields.insert("title".into(), String::new());
+                    fields.insert("page".into(), num.to_string());
                     fields.insert("id".into(), format!("{chapter_id}_{num}"));
                     fields.insert("num".into(), num.to_string());
                     fields.insert("count".into(), total.to_string());
@@ -207,15 +210,15 @@ impl Extractor for WeebcentralExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "c{chapter:>03}{chapter_minor}_{num:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{chapter_id}_{num}"
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 }
 

@@ -62,6 +62,10 @@ fn parse_chapter_html(path: &str, manga_slug: &str, chapter_slug: &str, html: &s
         fields.insert("id".into(), format!("{manga_slug}_{chapter_slug}"));
         fields.insert("manga".into(), manga.clone());
         fields.insert("chapter".into(), chapter.clone());
+        fields.insert("chapter_minor".into(), String::new());
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), String::new());
+        fields.insert("page".into(), num.to_string());
         fields.insert("lang".into(), "ja".into());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -91,6 +95,18 @@ impl Extractor for SenmangaExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_chapter_path(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

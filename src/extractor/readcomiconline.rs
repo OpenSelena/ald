@@ -238,6 +238,18 @@ impl Extractor for ReadcomiconlineExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{comic}/{issue:>03}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{comic}_{issue:>03}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{issue_id}_{page}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported ReadComicOnline URL"))?;
         match mode {

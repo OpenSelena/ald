@@ -77,6 +77,29 @@ fn parse_chapter_images(root: &str, path: &str, html: &str) -> Vec<MediaItem> {
         .map(|u| join_url(root, &u))
         .collect();
     let slug = path.trim_matches('/').rsplit('/').next().unwrap_or("chapter");
+    let (manga_name, chapter_rest) = title
+        .rsplit_once(" Chapter ")
+        .map(|(m, r)| (m.trim().to_string(), r.trim()))
+        .unwrap_or((slug.to_string(), title.as_str()));
+    let (chapter_part, chapter_title) = chapter_rest
+        .split_once(" - ")
+        .map(|(c, t)| (c.trim(), t.trim()))
+        .unwrap_or((chapter_rest.trim(), ""));
+    let (chapter_major, chapter_minor) = match chapter_part.split_once('.') {
+        Some((major, minor)) => (
+            major.trim_start_matches('0').to_string(),
+            format!(".{minor}"),
+        ),
+        None => (
+            chapter_part.trim_start_matches('0').to_string(),
+            String::new(),
+        ),
+    };
+    let chapter_title = if chapter_title.to_ascii_lowercase().starts_with("bahasa indonesia") {
+        ""
+    } else {
+        chapter_title
+    };
     let count = urls.len();
     let mut items = Vec::with_capacity(count);
     for (idx, media_url) in urls.into_iter().enumerate() {
@@ -85,7 +108,12 @@ fn parse_chapter_images(root: &str, path: &str, html: &str) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "komikcast".into());
         fields.insert("id".into(), slug.to_string());
-        fields.insert("title".into(), title.clone());
+        fields.insert("manga".into(), manga_name.clone());
+        fields.insert("chapter".into(), chapter_major.clone());
+        fields.insert("chapter_minor".into(), chapter_minor.clone());
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), chapter_title.to_string());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("komikcast_{slug}_{num:03}"));
@@ -123,6 +151,18 @@ impl Extractor for KomikcastExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{manga}_{chapter}{chapter_minor}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
