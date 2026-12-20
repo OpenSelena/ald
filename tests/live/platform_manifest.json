@@ -57,7 +57,7 @@
       "status": "upstream-blocked"
     },
     "adultempire": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed gallery content not found on the fixture URL.",
       "smoke_url": "https://www.adultdvdempire.com/5683/gallery.html",
       "status": "upstream-blocked"
     },
@@ -252,7 +252,7 @@
       "status": "working"
     },
     "eporner": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed empty success on the smoke URL.",
       "smoke_url": "https://eporner.com/gallery/mHNhErACQFE",
       "status": "upstream-blocked"
     },
@@ -297,7 +297,7 @@
       "status": "upstream-blocked"
     },
     "fikfap": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed 404 for the fixture hashtag URL.",
       "smoke_url": "https://fikfap.com/hash/foo-bar",
       "status": "upstream-blocked"
     },
@@ -677,7 +677,7 @@
       "status": "upstream-blocked"
     },
     "motherless": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed request failure from the runner.",
       "smoke_url": "https://motherless.com/8850983",
       "status": "upstream-blocked"
     },
@@ -1232,12 +1232,12 @@
       "status": "upstream-blocked"
     },
     "xhamster": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed empty then failed responses on the smoke URL.",
       "smoke_url": "https://en.xhamster.com/photos/gallery/11748968",
       "status": "upstream-blocked"
     },
     "xvideos": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed empty success on the smoke URL.",
       "smoke_url": "https://www.xvideos.com/amateur-channels/pervertedcouple",
       "status": "upstream-blocked"
     },
