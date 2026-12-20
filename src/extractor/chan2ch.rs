@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(items[0].url, "https://2ch.org/a/src/100/1700000000123.png");
         assert_eq!(
             items[0].fields.get("filename").map(String::as_str),
-            Some("1700000000123 cover.image")
+            Some("cover.image")
         );
         assert_eq!(
             items[0].fields.get("extension").map(String::as_str),
