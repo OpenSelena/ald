@@ -90,7 +90,7 @@ fn extract_attachment(
     root: &str,
     board: &str,
     thread: &str,
-    post_no: &str,
+    _post_no: &str,
     num: usize,
 ) -> Option<MediaItem> {
     let fname = entry.get("filename").and_then(Value::as_str)?;
