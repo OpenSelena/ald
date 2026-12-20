@@ -342,7 +342,7 @@
       "status": "upstream-blocked"
     },
     "fuskator": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 observed request failure for fuskator from the runner.",
       "smoke_url": "https://fuskator.com/expanded/gXpKzjgIidA/index.html",
       "status": "upstream-blocked"
     },
@@ -402,7 +402,7 @@
       "status": "upstream-blocked"
     },
     "hotleak": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 timed out after 70s on the creator smoke URL.",
       "smoke_url": "https://hotleak.vip/creators",
       "status": "upstream-blocked"
     },
@@ -542,9 +542,9 @@
       "status": "working"
     },
     "leakgallery": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: profile smoke URL extracted 11937 items in GitHub smoke runs 50560981690 and 50561624176.",
       "smoke_url": "https://leakgallery.com/most-liked",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "lensdump": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50530909344/50532074955 observed \"image not found\" because the pinned 1.32.22 extractor expects og:image while the current image page omits it.",
@@ -752,9 +752,9 @@
       "status": "auth-required"
     },
     "okporn": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 100 items in GitHub smoke runs 50560981690 and 50561624176.",
       "smoke_url": "https://ok.porn/albums/66141/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "paheal": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -857,14 +857,14 @@
       "status": "upstream-blocked"
     },
     "pornpics": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 observed a connection failure then 1000 queued URLs (inconsistent).",
       "smoke_url": "https://pornpics.com/de/blonde",
       "status": "upstream-blocked"
     },
     "pornstarstube": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 100 items in GitHub smoke runs 50560981690 and 50561624176.",
       "smoke_url": "https://pornstars.tube/albums/40771-O",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "postmill": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -917,9 +917,9 @@
       "status": "upstream-blocked"
     },
     "s3ndpics": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: post smoke URL extracted 10 items in GitHub smoke runs 50560981690 and 50561624176.",
       "smoke_url": "https://s3nd.pics/post/68dce8098ef7a9effbdbafa1",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "safebooru": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1052,7 +1052,7 @@
       "status": "upstream-blocked"
     },
     "thefap": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 observed empty success on the fixture post URL.",
       "smoke_url": "https://thefap.net/analovesbananaas-979268/",
       "status": "upstream-blocked"
     },

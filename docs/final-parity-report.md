@@ -136,6 +136,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Piczel, and WallpaperCave to `working`; the other four observed
     403/404/500/Cloudflare failures and stay `upstream-blocked` with
     run-specific rationales.
+  - Continuation batch C15 (adult gallery sites): Okporn, Pornpics,
+    Fuskator, Pornstars.tube, Hotleak, LeakGallery, S3ndpics, and Thefap adopt
+    their pinned formats (including GalleryExtractor defaults, Hotleak and
+    LeakGallery filenames, S3ndpics nested user directory, and Thefap archive
+    names) with golden tests. Live smoke (GitHub runs 50560981690, 50561624176)
+    flipped LeakGallery, Okporn, Pornstars.tube, and S3ndpics to `working`;
+    the other four observed request/timeout/empty/inconsistent results and stay
+    `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -151,8 +159,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50557695537` on commit
-`54333d1` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50561219182` on commit
+`094e799` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
