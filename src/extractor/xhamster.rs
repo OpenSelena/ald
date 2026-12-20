@@ -380,8 +380,7 @@ impl Extractor for XhamsterExtractor {
             }
         }
     }
-
-
+}
 
 #[cfg(test)]
 mod tests {
