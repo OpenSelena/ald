@@ -536,8 +536,7 @@ fn picture_to_item(
     }
     fields.insert(
         "tags".into(),
-        serde_json::json!(titles_list(pic.get("tags").unwrap_or(&Value::Null), "text"))
-            .to_string(),
+        titles_list(pic.get("tags").unwrap_or(&Value::Null), "text").join(", "),
     );
     for (field, source) in [
         ("created", "created"),

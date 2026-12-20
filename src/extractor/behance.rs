@@ -554,18 +554,15 @@ fn project_metadata(
     fields.insert("gallery_id".into(), gallery_id.to_string());
     fields.insert("name".into(), name.clone());
     fields.insert("title".into(), name);
-    fields.insert(
-        "owners".into(),
-        serde_json::json!(owner_values).to_string(),
-    );
+    fields.insert("owners".into(), owners.clone());
     fields.insert("user".into(), owners);
     fields.insert(
         "fields".into(),
-        serde_json::json!(string_values(project.get("fields"), Some("label"))).to_string(),
+        string_values(project.get("fields"), Some("label")).join(", "),
     );
     fields.insert(
         "tags".into(),
-        serde_json::json!(string_values(project.get("tags"), Some("title"))).to_string(),
+        string_values(project.get("tags"), Some("title")).join(", "),
     );
     for (field, source) in [
         ("description", "description"),
