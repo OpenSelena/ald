@@ -252,6 +252,24 @@ and `cargo clippy --all-targets -- -D warnings`. Final green code CI run:
 `709f85b` (superseding earlier closeout runs as batches land); the subsequent
 manifest/report closeout commit is validated by required CI as well.
 
+- Local residential-IP smoke (2026-12-20): all 167 `upstream-blocked`/`auth-required`
+  categories with a smoke URL were retested from a residential IP using a
+  GitHub-built binary (Release workflow artifact; no local compile, so no local
+  cargo cache/target garbage). 41 categories produced results on the first pass
+  and 39 of them reproduced on a second pass (flickr and patreon were
+  inconsistent, 1 of 2 runs). Confirmed local flips include agnph, arcalive,
+  eporner, furaffinity, rawkuma, girlsreleased, warosu, weebcentral, and majors
+  that had only been pending verification (ao3, danbooru, deviantart, facebook,
+  fanbox, gelbooru, kemono, tumblr, wikimedia, xenforo; flickr and patreon were
+  the inconsistent pair). This confirms many
+  GitHub-smoke failures were datacenter-IP blocks rather than extractor bugs.
+  Statuses in `tests/live/platform_manifest.json` were kept (the manifest is
+  judged against the GitHub smoke reference); the local evidence is recorded in
+  each flipped category's rationale. Categories still failing locally include
+  nozomi and naver-blog (timeouts even residentially), pornhub (timeout),
+  pillowfort (invalid JSON), discord (missing token), fansly (empty without
+  token), and the 15 excluded modules with no ALD extractor.
+
 ## Remaining known limitations
 
 - Modules still marked `excluded` in `docs/output-parity.md` are explicit

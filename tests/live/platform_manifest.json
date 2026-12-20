@@ -2,12 +2,12 @@
   "description": "Reviewed per-platform live smoke status manifest. Required pull-request CI stays offline; the scheduled smoke workflow compares observed results against these statuses without gating pull-request CI.",
   "platforms": {
     "2ch": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 371 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://2ch.hk/a/",
       "status": "upstream-blocked"
     },
     "2chan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 8 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://dec.2chan.net/70/res/17222.htm",
       "status": "upstream-blocked"
     },
@@ -37,7 +37,7 @@
       "status": "upstream-blocked"
     },
     "4chanarchives": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 255 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://4chanarchives.com/board/c",
       "status": "upstream-blocked"
     },
@@ -62,7 +62,7 @@
       "status": "upstream-blocked"
     },
     "agnph": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 145 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://agn.ph/gallery/post/?search=azuu",
       "status": "upstream-blocked"
     },
@@ -77,12 +77,12 @@
       "status": "upstream-blocked"
     },
     "ao3": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 2 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://ao3.org/users/Fyrelass",
       "status": "upstream-blocked"
     },
     "arcalive": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50584930657/50586188823 observed Cloudflare/403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50584930657/50586188823 observed Cloudflare/403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 4553 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://arca.live/b/arknights",
       "status": "upstream-blocked"
     },
@@ -152,7 +152,7 @@
       "status": "upstream-blocked"
     },
     "bunkr": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50523267332/50523922307 observed Cloudflare 403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50523267332/50523922307 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 2 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://bunkr.ac/a/Lktg9Keq",
       "status": "upstream-blocked"
     },
@@ -182,7 +182,7 @@
       "status": "upstream-blocked"
     },
     "comedywildlifephoto": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed 403 Forbidden from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed 403 Forbidden from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 43 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://www.comedywildlifephoto.com/gallery/finalists/2022_finalists.php",
       "status": "upstream-blocked"
     },
@@ -207,7 +207,7 @@
       "status": "upstream-blocked"
     },
     "danbooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://aibooru.download/posts/1",
       "status": "upstream-blocked"
     },
@@ -227,7 +227,7 @@
       "status": "upstream-blocked"
     },
     "deviantart": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "http://www.deviantart.com/view-full.php?id=100842",
       "status": "upstream-blocked"
     },
@@ -252,7 +252,7 @@
       "status": "working"
     },
     "eporner": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed empty success on the smoke URL.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed empty success on the smoke URL. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 281 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://eporner.com/gallery/mHNhErACQFE",
       "status": "upstream-blocked"
     },
@@ -267,12 +267,12 @@
       "status": "working"
     },
     "facebook": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): public smoke URL extracted 7 item(s) without credentials. Status kept auth-required because protected resources still need login; GitHub datacenter-IP smoke remains blocked.",
       "smoke_url": "https://www.facebook.com/100064860875397/photos",
       "status": "auth-required"
     },
     "fanbox": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://etlabsotwe.fanbox.cc/posts/11070192",
       "status": "upstream-blocked"
     },
@@ -312,7 +312,7 @@
       "status": "working"
     },
     "flickr": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 was inconsistent (1 of 2 runs working) with the GitHub-built binary; needs re-test before any status change.",
       "smoke_url": "http://c2.staticflickr.com/2/1475/24531000464_9a7503ae68_b.jpg",
       "status": "upstream-blocked"
     },
@@ -332,7 +332,7 @@
       "status": "working"
     },
     "furaffinity": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://furaffinity.net/view/21835115/",
       "status": "upstream-blocked"
     },
@@ -347,12 +347,12 @@
       "status": "upstream-blocked"
     },
     "gelbooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 extracted the single-post smoke URL, but run 50515747889 timed out; status stays upstream-blocked until consistent.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 extracted the single-post smoke URL, but run 50515747889 timed out; status stays upstream-blocked until consistent. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://gelbooru.com/index.php?id=313638&page=post&s=view",
       "status": "upstream-blocked"
     },
     "gelbooru_v01": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 4 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://allgirl.booru.org/index.php?page=favorites&s=view&id=380",
       "status": "upstream-blocked"
     },
@@ -362,7 +362,7 @@
       "status": "working"
     },
     "girlsreleased": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 8 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://girlsreleased.com/model/11545/Ariana%20Regent",
       "status": "upstream-blocked"
     },
@@ -522,7 +522,7 @@
       "status": "upstream-blocked"
     },
     "kemono": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://beta.kemono.cr/subscribestar/user/alcorart/post/184330",
       "status": "upstream-blocked"
     },
@@ -687,7 +687,7 @@
       "status": "upstream-blocked"
     },
     "myportfolio": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed 7 queued URLs then a failed request on the second run (inconsistent).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed 7 queued URLs then a failed request on the second run (inconsistent). Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 7 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://andrewling.myportfolio.com/",
       "status": "upstream-blocked"
     },
@@ -742,7 +742,7 @@
       "status": "working"
     },
     "nudostar": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed Cloudflare 403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 54 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://nl.nudostar.tv/models/eva-joys/",
       "status": "upstream-blocked"
     },
@@ -757,12 +757,12 @@
       "status": "working"
     },
     "paheal": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 75 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://rule34.paheal.net/post/list/Ayane_Suzuki/1",
       "status": "upstream-blocked"
     },
     "patreon": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 was inconsistent (1 of 2 runs working) with the GitHub-built binary; needs re-test before any status change.",
       "smoke_url": "https://www.patreon.com/c/koveliana",
       "status": "auth-required"
     },
@@ -772,7 +772,7 @@
       "status": "upstream-blocked"
     },
     "philomena": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://derpibooru.org/1",
       "status": "upstream-blocked"
     },
@@ -842,7 +842,7 @@
       "status": "working"
     },
     "poipiku": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://poipiku.com/11329926/11669296.html",
       "status": "upstream-blocked"
     },
@@ -872,7 +872,7 @@
       "status": "upstream-blocked"
     },
     "rawkuma": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 61 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://rawkuma.net/manga/makutsu-no-ou-yomei-ikkagetsu-no-doutei-mahou-shoujo-harem-o-kizuite-ou-e-kunrinsu",
       "status": "upstream-blocked"
     },
@@ -922,7 +922,7 @@
       "status": "working"
     },
     "safebooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 3 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://hypnohub.net/index.php?page=favorites&s=view&id=43546",
       "status": "upstream-blocked"
     },
@@ -932,7 +932,7 @@
       "status": "upstream-blocked"
     },
     "sankakucomplex": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 observed 401, run 50515747889 extracted 58 items; status stays upstream-blocked until consistent.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50515374759 observed 401, run 50515747889 extracted 58 items; status stays upstream-blocked until consistent. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 58 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://news.sankakucomplex.com/2019/05/11/twitter-cosplayers",
       "status": "upstream-blocked"
     },
@@ -977,7 +977,7 @@
       "status": "upstream-blocked"
     },
     "sizebooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://sizebooru.com/Details/2",
       "status": "upstream-blocked"
     },
@@ -1012,7 +1012,7 @@
       "status": "working"
     },
     "steamgriddb": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 713 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://www.steamgriddb.com/collection/332/grids",
       "status": "upstream-blocked"
     },
@@ -1022,7 +1022,7 @@
       "status": "working"
     },
     "sxypix": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed 403 Forbidden from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed 403 Forbidden from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 35 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://sxypix.com/w/c42ec529474789f812dd8ba26103855f",
       "status": "upstream-blocked"
     },
@@ -1047,7 +1047,7 @@
       "status": "working"
     },
     "tenor": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 5000 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://tenor.com/en-GB/search/trees-gifs",
       "status": "upstream-blocked"
     },
@@ -1077,7 +1077,7 @@
       "status": "upstream-blocked"
     },
     "tumblr": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "http://demo.tumblr.com/",
       "status": "upstream-blocked"
     },
@@ -1152,7 +1152,7 @@
       "status": "upstream-blocked"
     },
     "wallhaven": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://w.wallhaven.cc/full/01/wallhaven-01w334.jpg",
       "status": "upstream-blocked"
     },
@@ -1162,7 +1162,7 @@
       "status": "working"
     },
     "warosu": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 21 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://warosu.org/fa/thread/18460691",
       "status": "upstream-blocked"
     },
@@ -1172,17 +1172,17 @@
       "status": "upstream-blocked"
     },
     "webmshare": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed Cloudflare 403 from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://s1.webmshare.com/zBGAg.webm",
       "status": "upstream-blocked"
     },
     "webtoons": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 4 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://www.webtoons.com/en/canvas/i-want-to-be-a-cute-anime-girl/174-not-194-it-was-a-typo-later/viewer?title_no=349416&episode_no=179",
       "status": "upstream-blocked"
     },
     "weebcentral": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed 403 Forbidden from the runner IP.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed 403 Forbidden from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 42 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://weebcentral.com/chapters/01J76XZ4PBJFDFCQA6NQP4HDNJ",
       "status": "upstream-blocked"
     },
@@ -1212,7 +1212,7 @@
       "status": "working"
     },
     "wikimedia": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed a failed bulbapedia MediaWiki API request from the runner.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed a failed bulbapedia MediaWiki API request from the runner. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 9 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://archives.bulbagarden.net/wiki/File:0460Abomasnow-Mega.png",
       "status": "upstream-blocked"
     },
@@ -1222,12 +1222,12 @@
       "status": "upstream-blocked"
     },
     "xenforo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/",
       "status": "upstream-blocked"
     },
     "xfolio": {
-      "rationale": "Offline work/creator/series regression tests cover current page parsing, fullsize and fallback images, and session-cookie gating; live Cloudflare/reCAPTCHA status pending smoke.",
+      "rationale": "Offline work/creator/series regression tests cover current page parsing, fullsize and fallback images, and session-cookie gating; live Cloudflare/reCAPTCHA status pending smoke. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked.",
       "smoke_url": "https://xfolio.jp/en/portfolio/amakawatamawono/works/87495",
       "status": "upstream-blocked"
     },
