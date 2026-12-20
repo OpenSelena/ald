@@ -225,6 +225,10 @@ impl Extractor for NsfwalbumExtractor {
         "{category}/{album_id} {title}"
     }
 
+    fn filename_format(&self) -> &'static str {
+        "{album_id}_{num:>03}_{id}.{extension}"
+    }
+
     fn archive_format(&self) -> &'static str {
         "{id}"
     }

@@ -279,11 +279,15 @@ impl Extractor for ThehentaiworldExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{id}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{title} ({id}{num}).{extension}"
+        "{title} ({id}{num:?-//}).{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
     }
 }
 

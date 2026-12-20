@@ -149,6 +149,8 @@ fn post_json_to_items(post_id: &str, post: &Value) -> Vec<MediaItem> {
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "nozomi".into());
         fields.insert("id".into(), post_id.to_string());
+        fields.insert("postid".into(), post_id.to_string());
+        fields.insert("post_id".into(), post_id.to_string());
         fields.insert("dataid".into(), did.to_string());
         fields.insert("tags".into(), tags.clone());
         fields.insert("artist".into(), artists.clone());
@@ -200,6 +202,18 @@ impl Extractor for NozomiExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{postid} {dataid}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{dataid}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

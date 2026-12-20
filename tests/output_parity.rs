@@ -299,6 +299,17 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("seiga", "{category}", "{category}_{image_id}.{extension}", "{image_id}"),
         ("pillowfort", "{category}/{username}", "{post_id} {title|original_post[title]:?/ /}{num:>02}.{extension}", "{id}"),
         ("vanillarock", "{category}/{path}", "{num:>02}.{extension}", "{filename}"),
+        // Continuation batch C22 (adult/archive galleries)
+        ("arcalive", "{category}/{boardSlug}", "{id}_{num}{title:? //[b:230]}.{extension}", "{id}_{num}"),
+        ("poringa", "{category}/{user}/{post_id}", "{post_id}_{title}_{num:>03}_{filename}.{extension}", "{post_id}_{num}"),
+        ("nozomi", "{category}", "{postid} {dataid}.{extension}", "{dataid}"),
+        ("tungsten", "{category}/{user[username]}", "{date} {title:?/ /}{uuid}.{extension}", "{uuid}"),
+        ("vipergirls", "{category}", "{filename}.{extension}", ""),
+        ("slickpic", "{category}/{user[name]}/{album[id]} {album[title]}", "{num:>03}_{id}{title:?_//}.{extension}", "{id}"),
+        ("thehentaiworld", "{category}", "{title} ({id}{num:?-//}).{extension}", "{id}_{num}"),
+        ("nsfwalbum", "{category}/{album_id} {title}", "{album_id}_{num:>03}_{id}.{extension}", "{id}"),
+        ("joyreactor", "{category}", "{post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension}", "{post_id}_{num}"),
+        ("dankefuerslesen", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -557,6 +568,18 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("seiga", vec![("category", "seiga"), ("image_id", "123"), ("extension", "jpg")], "seiga", "seiga_123.jpg", "123"),
         ("pillowfort", vec![("category", "pillowfort"), ("username", "alice"), ("post_id", "123"), ("title", "My Title"), ("num", "1"), ("id", "f1"), ("extension", "jpg")], "pillowfort/alice", "123 My Title 01.jpg", "f1"),
         ("vanillarock", vec![("category", "vanillarock"), ("path", "post"), ("num", "2"), ("filename", "photo"), ("extension", "jpg")], "vanillarock/post", "02.jpg", "photo"),
+        ("arcalive", vec![("category", "arcalive"), ("boardSlug", "breaking"), ("id", "123"), ("num", "2"), ("title", "Title"), ("extension", "jpg")], "arcalive/breaking", "123_2 Title.jpg", "123_2"),
+        ("poringa", vec![("category", "poringa"), ("user", "alice"), ("post_id", "123"), ("title", "Title"), ("num", "2"), ("filename", "img"), ("extension", "jpg")], "poringa/alice/123", "123_Title_002_img.jpg", "123_2"),
+        ("nozomi", vec![("category", "nozomi"), ("postid", "123"), ("dataid", "d1"), ("extension", "jpg")], "nozomi", "123 d1.jpg", "d1"),
+        ("tungsten", vec![("category", "tungsten"), ("user", r#"{"username":"alice"}"#), ("date", "2024-05-06"), ("title", "Title"), ("uuid", "u1"), ("extension", "webp")], "tungsten/alice", "2024-05-06 Title u1.webp", "u1"),
+        ("vipergirls", vec![("category", "vipergirls"), ("filename", "file"), ("extension", "jpg")], "vipergirls", "file.jpg", ""),
+        ("slickpic", vec![("category", "slickpic"), ("user", r#"{"name":"Alice"}"#), ("album", r#"{"id":"a1","title":"Album"}"#), ("num", "2"), ("id", "img1"), ("title", "Photo"), ("extension", "jpg")], "slickpic/Alice/a1 Album", "002_img1_Photo.jpg", "img1"),
+        ("thehentaiworld", vec![("category", "thehentaiworld"), ("title", "Title"), ("id", "123"), ("num", "2"), ("extension", "jpg")], "thehentaiworld", "Title (123-2).jpg", "123_2"),
+        ("nsfwalbum", vec![("category", "nsfwalbum"), ("album_id", "123"), ("title", "Album"), ("num", "2"), ("id", "img1"), ("extension", "jpg")], "nsfwalbum/123 Album", "123_002_img1.jpg", "img1"),
+        ("joyreactor", vec![("category", "joyreactor"), ("post_id", "123"), ("num", "2"), ("file_id", "f1"), ("title", "Title"), ("extension", "jpg")], "joyreactor", "123_02_f1_Title.jpg", "123_2"),
+        ("joyreactor", vec![("category", "joyreactor"), ("post_id", "123"), ("num", "2"), ("file_id", "f1"), ("title", ""), ("search_tags", "wolf"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "{search_tags}_{post_id}_{num}")], "joyreactor/wolf", "123_02_f1.jpg", "wolf_123_2"),
+        ("joyreactor", vec![("category", "joyreactor"), ("post_id", "123"), ("num", "2"), ("file_id", "f1"), ("title", ""), ("user", "alice"), ("extension", "jpg"), ("_directory_format", "{category}/user/{user}")], "joyreactor/user/alice", "123_02_f1.jpg", "123_2"),
+        ("dankefuerslesen", vec![("category", "dankefuerslesen"), ("manga", "Manga"), ("volume", "2"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "dankefuerslesen/Manga/v02 c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

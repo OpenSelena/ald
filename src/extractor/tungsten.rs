@@ -134,7 +134,10 @@ fn post_to_item(post: &Value, search_tags: &str, referer: &str) -> Option<MediaI
         fields.insert("date".into(), date);
     }
     fields.insert("username".into(), username.clone());
-    fields.insert("user".into(), username);
+    fields.insert(
+        "user".into(),
+        serde_json::json!({"username": username}).to_string(),
+    );
     if !search_tags.is_empty() {
         fields.insert("search_tags".into(), search_tags.to_string());
     }
@@ -227,11 +230,15 @@ impl Extractor for TungstenExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
+        "{category}/{user[username]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{date} {title:?/ /}{uuid}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{uuid}"
+        "{uuid}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

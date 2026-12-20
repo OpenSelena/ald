@@ -236,6 +236,18 @@ impl Extractor for ArcaliveExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}/{boardSlug}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{num}{title:? //[b:230]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Arca.live URL"))?;
         let token = device_token();

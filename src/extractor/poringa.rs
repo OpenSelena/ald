@@ -220,7 +220,7 @@ impl Extractor for PoringaExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{post_id}_{num}"
+        "{post_id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

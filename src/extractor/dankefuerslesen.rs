@@ -262,11 +262,11 @@ impl Extractor for DankefuerslesenExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/v{volume:>02}c{chapter:>03}{chapter_minor}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

@@ -310,6 +310,6 @@ mod tests {
         });
         let item = painting_to_item(&painting, Some("Claude Monet")).unwrap();
         assert_eq!(item.url, "https://uploads0.wikiart.org/images/claude-monet/water-lilies.jpg");
-        assert_eq!(item.fields.get("artist").map(String::as_str), Some("Claude Monet"));
+        assert_eq!(item.fields.get("artist").map(String::as_str), Some(r#"{"artistName":"Claude Monet"}"#));
     }
 }

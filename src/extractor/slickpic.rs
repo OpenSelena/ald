@@ -194,11 +194,18 @@ fn parse_album_images(
         fields.insert("description".into(), descr.to_string());
         fields.insert("album_id".into(), meta.aid.clone());
         fields.insert("album_title".into(), album_title.clone());
+        fields.insert(
+            "album".into(),
+            serde_json::json!({"id": meta.aid.clone(), "title": album_title.clone()}).to_string(),
+        );
         fields.insert("album_dir".into(), album_dir.clone());
         fields.insert("user_id".into(), meta.uid.clone());
         fields.insert("user_name".into(), user_name.clone());
         fields.insert("user_nick".into(), user_nick.to_string());
-        fields.insert("user".into(), user_name.clone());
+        fields.insert(
+            "user".into(),
+            serde_json::json!({"name": user_name.clone()}).to_string(),
+        );
         fields.insert("original_filename".into(), stem);
         fields.insert("filename".into(), filename);
         fields.insert("extension".into(), extension);
@@ -227,11 +234,15 @@ impl Extractor for SlickpicExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_name}/{album_dir}"
+        "{category}/{user[name]}/{album[id]} {album[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}_{id}{title:?_//}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

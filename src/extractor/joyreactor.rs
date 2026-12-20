@@ -149,6 +149,10 @@ fn parse_post_block(
             .and_then(|seg| seg.rsplit_once('.').map(|(s, _)| s.to_string()))
             .unwrap_or_default();
         let file_id = stem.rsplit_once('-').map(|(_, id)| id).unwrap_or(&stem);
+        fields.insert("file_id".into(), file_id.to_string());
+        if !fields.contains_key("title") {
+            fields.insert("title".into(), String::new());
+        }
         fields.insert(
             "filename".into(),
             if post_id.is_empty() {
@@ -237,6 +241,18 @@ impl Extractor for JoyreactorExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{post_id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported JoyReactor URL"))?;
         let embeds = ctx
@@ -265,7 +281,13 @@ impl Extractor for JoyreactorExtractor {
                     })
             });
 
-        let items = match mode {
+        let (mode_kind, extra_meta) = match &mode {
+            Mode::Post { .. } => ("post", None),
+            Mode::Tag { tag, .. } => ("tag", Some(tag.clone())),
+            Mode::Search { query, .. } => ("search", Some(query.clone())),
+            Mode::User { .. } => ("user", None),
+        };
+        let mut items = match mode {
             Mode::Post { category, root, id } => {
                 let page_url = format!("{root}/post/{id}");
                 let html = ctx.client.get_text(&page_url, &[]).await?;
@@ -320,6 +342,30 @@ impl Extractor for JoyreactorExtractor {
             }
         };
 
+        for item in &mut items {
+            match mode_kind {
+                "tag" | "search" => {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{search_tags}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "{search_tags}_{post_id}_{num}".into(),
+                    );
+                    if let Some(tag) = &extra_meta {
+                        item.fields.insert("search_tags".into(), tag.clone());
+                    }
+                }
+                "user" => {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/user/{user}".into(),
+                    );
+                }
+                _ => {}
+            }
+        }
         Ok(Extraction {
             items,
             queue: Vec::new(),

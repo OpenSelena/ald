@@ -280,7 +280,7 @@ mod tests {
         let items = parse_post_html(post_html, "sample-set", "https://vanilla-rock.com/sample-set");
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].fields["title"], "Sample & Set");
-        assert_eq!(items[0].fields["filename"], "01");
+        assert_eq!(items[0].fields["filename"], "a");
         assert_eq!(items[1].url, "https://vanilla-rock.com/img/b.png");
         assert_eq!(items[1].fields["extension"], "png");
         assert_eq!(items[1].fields["tags"], "Cosplay, Photo");
