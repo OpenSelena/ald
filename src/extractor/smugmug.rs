@@ -142,7 +142,13 @@ fn pick_best_size(details: &serde_json::Map<String, Value>, is_video: bool) -> O
         .map(|(_, v)| v)
 }
 
-fn image_to_item(image: &Value, user_hint: &str, album_title: &str, allow_videos: bool) -> Option<MediaItem> {
+fn image_to_item(
+    image: &Value,
+    user_hint: &str,
+    album_title: &str,
+    album_key: &str,
+    allow_videos: bool,
+) -> Option<MediaItem> {
     let key = image.get("ImageKey").and_then(Value::as_str)?.to_string();
     let is_video = image
         .get("IsVideo")
@@ -176,18 +182,36 @@ fn image_to_item(image: &Value, user_hint: &str, album_title: &str, allow_videos
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let upload_key = image.get("UploadKey").and_then(Value::as_str).unwrap_or("");
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "smugmug".into());
     fields.insert("id".into(), key.clone());
-    fields.insert("title".into(), title);
+    fields.insert("title".into(), title.clone());
     fields.insert("user".into(), user_hint.to_string());
+    fields.insert(
+        "User".into(),
+        serde_json::json!({"NickName": user_hint}).to_string(),
+    );
     if !album_title.is_empty() {
         fields.insert("album".into(), album_title.to_string());
     }
+    fields.insert(
+        "Album".into(),
+        serde_json::json!({"Name": album_title, "AlbumKey": album_key}).to_string(),
+    );
+    fields.insert(
+        "Image".into(),
+        serde_json::json!({
+            "ImageKey": key,
+            "UploadKey": upload_key,
+            "Title": title,
+        })
+        .to_string(),
+    );
     fields.insert("width".into(), width);
     fields.insert("height".into(), height);
-    fields.insert("filename".into(), format!("smugmug_{key}"));
+    fields.insert("filename".into(), key.clone());
     fields.insert("extension".into(), ext);
     Some(MediaItem {
         url: media_url,
@@ -303,6 +327,18 @@ impl Extractor for SmugmugExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{User[NickName]:?/_/}{Image[UploadKey]}_{Image[ImageKey]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported smugmug URL"))?;
         let key = api_key(ctx);
@@ -319,7 +355,12 @@ impl Extractor for SmugmugExtractor {
                 let img = imgs
                     .first()
                     .ok_or_else(|| anyhow!("smugmug image {image_id} not found"))?;
-                let items = image_to_item(img, "", "", allow_videos).into_iter().collect();
+                let mut items: Vec<MediaItem> =
+                    image_to_item(img, "", "", "", allow_videos).into_iter().collect();
+                for item in &mut items {
+                    item.fields
+                        .insert("_archive_format".into(), "{Image[ImageKey]}".into());
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -336,6 +377,7 @@ impl Extractor for SmugmugExtractor {
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 let album_title = album.get("Name").and_then(Value::as_str).unwrap_or("");
+                let album_key = album.get("AlbumKey").and_then(Value::as_str).unwrap_or("");
                 let imgs = paginate_api(
                     ctx,
                     &key,
@@ -343,10 +385,20 @@ impl Extractor for SmugmugExtractor {
                     &["ImageSizeDetails"],
                 )
                 .await?;
-                let items = imgs
+                let mut items: Vec<MediaItem> = imgs
                     .iter()
-                    .filter_map(|img| image_to_item(img, user, album_title, allow_videos))
+                    .filter_map(|img| image_to_item(img, user, album_title, album_key, allow_videos))
                     .collect();
+                for item in &mut items {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{User[NickName]}/{Album[Name]}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "a_{Album[AlbumKey]}_{Image[ImageKey]}".into(),
+                    );
+                }
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -439,7 +491,7 @@ mod tests {
             }
         });
         let expanded = apply_expansions(&resp, &["ImageSizeDetails"]);
-        let item = image_to_item(&expanded[0], "alice", "Trips", true).unwrap();
+        let item = image_to_item(&expanded[0], "alice", "Trips", "A1", true).unwrap();
         assert_eq!(item.url, "https://photos.smugmug.com/o.jpg");
         assert_eq!(item.fields["width"], "4000");
         assert_eq!(item.fields["album"], "Trips");

@@ -235,11 +235,15 @@ impl Extractor for FilesterExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{folder}"
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -278,7 +282,7 @@ impl Extractor for FilesterExtractor {
                     fields.insert("hash".into(), meta.hash);
                 }
                 fields.insert("original_filename".into(), stem.clone());
-                fields.insert("filename".into(), format!("{slug} {stem}"));
+                fields.insert("filename".into(), stem);
                 fields.insert("extension".into(), ext);
 
                 Ok(Extraction {
@@ -376,7 +380,15 @@ impl Extractor for FilesterExtractor {
                         fields.insert("uuid".into(), entry.uuid);
                     }
                     fields.insert("original_filename".into(), stem.clone());
-                    fields.insert("filename".into(), format!("{num:03} {} {stem}", entry.id));
+                    fields.insert("filename".into(), stem);
+                    fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{folder_name} ({folder_id})".into(),
+                    );
+                    fields.insert(
+                        "_filename_format".into(),
+                        "{num:>03} {id} {filename}.{extension}".into(),
+                    );
                     fields.insert("extension".into(), ext);
 
                     items.push(MediaItem {

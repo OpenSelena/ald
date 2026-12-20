@@ -148,9 +148,25 @@ fn post_to_item(post: &Value, meta: &SearchMeta<'_>) -> Option<MediaItem> {
     fields.insert("folder".into(), meta.folder.to_string());
     if let Some(pid) = meta.playlist_id {
         fields.insert("playlist_id".into(), pid.to_string());
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{playlist_id}".into(),
+        );
+        fields.insert(
+            "_archive_format".into(),
+            "p_{playlist_id}_{id}".into(),
+        );
     }
     if let Some(st) = meta.search_tags {
         fields.insert("search_tags".into(), st.to_string());
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{search_tags}".into(),
+        );
+        fields.insert(
+            "_archive_format".into(),
+            "t_{search_tags}_{id}".into(),
+        );
     }
     let archive_id = if meta.archive_prefix.is_empty() {
         id.to_string()
@@ -334,7 +350,7 @@ impl Extractor for YiffverseExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{folder}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -342,7 +358,7 @@ impl Extractor for YiffverseExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{archive_id}"
+        "{id}"
     }
 }
 

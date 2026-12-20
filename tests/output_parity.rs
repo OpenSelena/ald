@@ -310,6 +310,17 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("nsfwalbum", "{category}/{album_id} {title}", "{album_id}_{num:>03}_{id}.{extension}", "{id}"),
         ("joyreactor", "{category}", "{post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension}", "{post_id}_{num}"),
         ("dankefuerslesen", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        // Continuation batch C23 (misc social/archive galleries)
+        ("tumblrgallery", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}_{id}.{extension}", "{gallery_id}_{num}"),
+        ("nekohouse", "{category}/{service}/{username} ({user_id})/{post_id} {date} {title}", "{num:>02} {id|filename}.{extension}", "{service}_{user_id}_{post_id}_{hash}"),
+        ("shimmie2", "{category}", "{category}_{id}{md5:?_//}.{extension}", "{id}"),
+        ("yiffverse", "{category}", "{category}_{id}.{extension}", "{id}"),
+        ("agnph", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("smugmug", "{category}", "{category}_{User[NickName]:?/_/}{Image[UploadKey]}_{Image[ImageKey]}.{extension}", ""),
+        ("filester", "{category}", "{id} {filename}.{extension}", "{id}"),
+        ("turbo", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
+        ("pholder", "{category}/{subredditTitle}", "{id}{gallery_id:? / /}{title:? //[:225]}.{extension}", "{id}_{filename}_{gallery_id:? / /}"),
+        ("shopify", "{category}", "{product[title]}_{num:>02}_{id}.{extension}", "{id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -580,6 +591,25 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("joyreactor", vec![("category", "joyreactor"), ("post_id", "123"), ("num", "2"), ("file_id", "f1"), ("title", ""), ("search_tags", "wolf"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "{search_tags}_{post_id}_{num}")], "joyreactor/wolf", "123_02_f1.jpg", "wolf_123_2"),
         ("joyreactor", vec![("category", "joyreactor"), ("post_id", "123"), ("num", "2"), ("file_id", "f1"), ("title", ""), ("user", "alice"), ("extension", "jpg"), ("_directory_format", "{category}/user/{user}")], "joyreactor/user/alice", "123_02_f1.jpg", "123_2"),
         ("dankefuerslesen", vec![("category", "dankefuerslesen"), ("manga", "Manga"), ("volume", "2"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "dankefuerslesen/Manga/v02 c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
+        ("tumblrgallery", vec![("category", "tumblrgallery"), ("gallery_id", "123"), ("title", "Title"), ("id", "a1"), ("num", "2"), ("extension", "jpg")], "tumblrgallery/123 Title", "tumblrgallery_123_002_a1.jpg", "123_2"),
+        ("tumblrgallery", vec![("category", "tumblrgallery"), ("search_term", "cats"), ("gallery_id", "123"), ("title", "Title"), ("id", "a1"), ("num", "2"), ("extension", "jpg"), ("_directory_format", "{category}/{search_term}"), ("_filename_format", "{category}_{num:>03}_{gallery_id}_{id}_{title}.{extension}")], "tumblrgallery/cats", "tumblrgallery_002_123_a1_Title.jpg", "123_2"),
+        ("nekohouse", vec![("category", "nekohouse"), ("service", "kemono"), ("username", "alice"), ("user_id", "1"), ("post_id", "123"), ("date", "2024-05-06"), ("title", "Title"), ("num", "2"), ("id", "f1"), ("filename", "f1"), ("hash", "h1"), ("extension", "jpg")], "nekohouse/kemono/alice (1)/123 2024-05-06 Title", "02 f1.jpg", "kemono_1_123_h1"),
+        ("shimmie2", vec![("category", "shimmie2"), ("id", "123"), ("md5", "abc"), ("extension", "jpg")], "shimmie2", "shimmie2_123_abc.jpg", "123"),
+        ("shimmie2", vec![("category", "shimmie2"), ("search_tags", "wolf"), ("id", "123"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}")], "shimmie2/wolf", "shimmie2_123.jpg", "123"),
+        ("yiffverse", vec![("category", "yiffverse"), ("id", "123"), ("extension", "jpg")], "yiffverse", "yiffverse_123.jpg", "123"),
+        ("yiffverse", vec![("category", "yiffverse"), ("playlist_id", "99"), ("id", "123"), ("extension", "jpg"), ("_directory_format", "{category}/{playlist_id}"), ("_archive_format", "p_{playlist_id}_{id}")], "yiffverse/99", "yiffverse_123.jpg", "p_99_123"),
+        ("yiffverse", vec![("category", "yiffverse"), ("search_tags", "wolf"), ("id", "123"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "yiffverse/wolf", "yiffverse_123.jpg", "t_wolf_123"),
+        ("agnph", vec![("category", "agnph"), ("id", "123"), ("md5", "abc"), ("extension", "jpg")], "agnph", "agnph_123_abc.jpg", "123"),
+        ("agnph", vec![("category", "agnph"), ("search_tags", "wolf"), ("id", "123"), ("md5", "abc"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "agnph/wolf", "agnph_123_abc.jpg", "t_wolf_123"),
+        ("smugmug", vec![("category", "smugmug"), ("User", r#"{"NickName":"alice"}"#), ("Image", r#"{"UploadKey":"u1","ImageKey":"i1"}"#), ("extension", "jpg")], "smugmug", "smugmug_alice_u1_i1.jpg", ""),
+        ("smugmug", vec![("category", "smugmug"), ("User", r#"{"NickName":"alice"}"#), ("Album", r#"{"Name":"Trips","AlbumKey":"A1"}"#), ("Image", r#"{"UploadKey":"u1","ImageKey":"i1"}"#), ("extension", "jpg"), ("_directory_format", "{category}/{User[NickName]}/{Album[Name]}"), ("_archive_format", "a_{Album[AlbumKey]}_{Image[ImageKey]}")], "smugmug/alice/Trips", "smugmug_alice_u1_i1.jpg", "a_A1_i1"),
+        ("filester", vec![("category", "filester"), ("id", "abc"), ("filename", "photo"), ("extension", "jpg")], "filester", "abc photo.jpg", "abc"),
+        ("filester", vec![("category", "filester"), ("folder_id", "fld"), ("folder_name", "Folder"), ("id", "abc"), ("num", "2"), ("filename", "photo"), ("extension", "jpg"), ("_directory_format", "{category}/{folder_name} ({folder_id})"), ("_filename_format", "{num:>03} {id} {filename}.{extension}")], "filester/Folder (fld)", "002 abc photo.jpg", "abc"),
+        ("turbo", vec![("category", "turbo"), ("album_id", "a1"), ("album_name", "Album"), ("id", "f1"), ("filename", "file"), ("extension", "jpg")], "turbo/Album (a1)", "file.jpg", "a1_f1"),
+        ("turbo", vec![("category", "turbo"), ("album_id", ""), ("album_name", ""), ("id", "f1"), ("filename", "file"), ("extension", "jpg"), ("_directory_format", "{category}")], "turbo", "file.jpg", "_f1"),
+        ("pholder", vec![("category", "pholder"), ("id", "123"), ("gallery_id", ""), ("subredditTitle", "Pics"), ("title", "Title"), ("filename", "photo"), ("extension", "jpg")], "pholder/Pics", "123 Title.jpg", "123_photo_"),
+        ("shopify", vec![("category", "shopify"), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg")], "shopify", "Shirt_02_i1.jpg", "i1"),
+        ("shopify", vec![("category", "shopify"), ("collection", r#"{"title":"Dresses"}"#), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg"), ("_directory_format", "{category}/{collection[title]}")], "shopify/Dresses", "Shirt_02_i1.jpg", "i1"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

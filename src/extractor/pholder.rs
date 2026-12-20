@@ -390,11 +390,11 @@ impl Extractor for PholderExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{name}.{extension}"
+        "{id}{gallery_id:? / /}{title:? //[:225]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{id}_{filename}_{gallery_id}"
+        "{id}_{filename}_{gallery_id:? / /}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

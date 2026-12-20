@@ -235,6 +235,8 @@ fn build_post_item(
     post.insert("category".into(), "agnph".into());
     if let Some(tags) = search_tags {
         post.insert("search_tags".into(), tags.to_string());
+        post.insert("_directory_format".into(), "{category}/{search_tags}".into());
+        post.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
     }
 
     Some(MediaItem {
@@ -359,11 +361,15 @@ impl Extractor for AgnphExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

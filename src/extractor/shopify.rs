@@ -305,6 +305,10 @@ fn product_to_items(
         fields.insert("id".into(), id_part);
         fields.insert("product_id".into(), product_id.clone());
         fields.insert("product_title".into(), product_title.clone());
+        fields.insert(
+            "product".into(),
+            serde_json::json!({"title": product_title.clone()}).to_string(),
+        );
         fields.insert("title".into(), product_title.clone());
         if !product_handle.is_empty() {
             fields.insert("handle".into(), product_handle.clone());
@@ -320,6 +324,22 @@ fn product_to_items(
         }
         if !collection_title.is_empty() {
             fields.insert("collection_title".into(), collection_title.clone());
+        }
+        fields.insert(
+            "collection".into(),
+            serde_json::json!({"id": collection_id.clone(), "title": collection_title.clone()})
+                .to_string(),
+        );
+        if !collection_id.is_empty() {
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/{collection[title]}".into(),
+            );
+        } else {
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/Products".into(),
+            );
         }
         fields.insert("folder".into(), folder.clone());
         fields.insert("num".into(), num.to_string());
@@ -350,11 +370,15 @@ impl Extractor for ShopifyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{folder}"
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{product[title]}_{num:>02}_{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

@@ -127,6 +127,11 @@ fn build_item(
     fields.insert("folder".into(), folder.to_string());
     if let Some(term) = search_term {
         fields.insert("search_term".into(), term.to_string());
+        fields.insert("_directory_format".into(), "{category}/{search_term}".into());
+        fields.insert(
+            "_filename_format".into(),
+            "{category}_{num:>03}_{gallery_id}_{id}_{title}.{extension}".into(),
+        );
     }
     fields.insert("id".into(), id.clone());
     fields.insert("num".into(), num.to_string());
@@ -193,7 +198,7 @@ impl Extractor for TumblrgalleryExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{folder}"
+        "{category}/{gallery_id} {title}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -201,7 +206,7 @@ impl Extractor for TumblrgalleryExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{id}_{num}"
+        "{gallery_id}_{num}"
     }
 }
 

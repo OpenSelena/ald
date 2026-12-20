@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{between, extension_from_url, join_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, join_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
 
 #[derive(Debug, Clone)]
 enum Mode {

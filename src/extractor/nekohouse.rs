@@ -222,7 +222,7 @@ fn parse_post_items(
         fields.insert("id".into(), file.id.clone());
         fields.insert("hash".into(), hash);
         fields.insert("type".into(), file.ftype.to_string());
-        fields.insert("filename".into(), format!("{num:02} {display_id}"));
+        fields.insert("filename".into(), display_id.to_string());
         fields.insert("extension".into(), ext);
 
         items.push(MediaItem {
@@ -274,6 +274,10 @@ impl Extractor for NekohouseExtractor {
 
     fn archive_format(&self) -> &'static str {
         "{service}_{user_id}_{post_id}_{hash}"
+    }
+
+        fn filename_format(&self) -> &'static str {
+        "{num:>02} {id|filename}.{extension}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

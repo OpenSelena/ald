@@ -195,6 +195,12 @@ fn parse_list_page(page: &str, inst: &Instance, search_tags: &str, next_pnum: u3
         fields.insert("category".into(), inst.site.to_string());
         fields.insert("id".into(), pid.to_string());
         fields.insert("search_tags".into(), search_tags.to_string());
+        if !search_tags.is_empty() {
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/{search_tags}".into(),
+            );
+        }
         if !md5.is_empty() {
             fields.insert("md5".into(), md5.to_string());
         }
@@ -300,6 +306,18 @@ impl Extractor for Shimmie2Extractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}{md5:?_//}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

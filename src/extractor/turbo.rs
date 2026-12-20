@@ -325,7 +325,7 @@ impl Extractor for TurboExtractor {
                     .client
                     .get_json(&sign_url, &[("Referer", page_url.as_str())])
                     .await?;
-                let items = build_media_item(
+                let mut items: Vec<MediaItem> = build_media_item(
                     &data,
                     &id,
                     meta.size,
@@ -342,6 +342,9 @@ impl Extractor for TurboExtractor {
                 )
                 .into_iter()
                 .collect();
+                for item in &mut items {
+                    item.fields.insert("_directory_format".into(), "{category}".into());
+                }
 
                 Ok(Extraction {
                     items,
@@ -352,11 +355,11 @@ impl Extractor for TurboExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_name}"
+        "{category}/{album_name} ({album_id})"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{album_id}_{id}"
     }
 }
 
