@@ -127,6 +127,15 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     tests. Live smoke (GitHub runs 50552409445, 50552899169) flipped Fapachi,
     FitNakedGirls, and YTDL to `working`; the others observed 403/markup/429
     failures and stay documented with run-specific rationales.
+  - Continuation batch C14 (art/photo platforms): Picarto, Piczel,
+    Toyhouse, Pexels, PhotoVogue, Foriio, Are.na, and WallpaperCave adopt
+    their pinned formats (including Piczel folder overrides, Pexels
+    collection/search/user directories, PhotoVogue/Foriio/Are.na nested
+    JSON fields, and WallpaperCave archive disabled) with golden tests. Live
+    smoke (GitHub runs 50557145824, 50557938438) flipped Foriio, Picarto,
+    Piczel, and WallpaperCave to `working`; the other four observed
+    403/404/500/Cloudflare failures and stay `upstream-blocked` with
+    run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -142,8 +151,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50552637249` on commit
-`65eed83` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50557695537` on commit
+`54333d1` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

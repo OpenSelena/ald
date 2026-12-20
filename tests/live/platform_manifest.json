@@ -92,7 +92,7 @@
       "status": "upstream-blocked"
     },
     "arena": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed 403 Automated access blocked from the API.",
       "smoke_url": "https://are.na/evan-collins-1522646491/cassette-futurism",
       "status": "upstream-blocked"
     },
@@ -327,9 +327,9 @@
       "status": "upstream-blocked"
     },
     "foriio": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: user smoke URL queued 6 URLs in GitHub smoke runs 50557145824 and 50557938438.",
       "smoke_url": "https://www.foriio.com/konoha-inc",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "furaffinity": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP.",
@@ -767,7 +767,7 @@
       "status": "auth-required"
     },
     "pexels": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed User Not Found for the fixture user URL.",
       "smoke_url": "https://www.pexels.com/@109764575",
       "status": "upstream-blocked"
     },
@@ -782,14 +782,14 @@
       "status": "upstream-blocked"
     },
     "photovogue": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed 500 Internal Server Error from the API.",
       "smoke_url": "https://vogue.com/photovogue/photographers/221252",
       "status": "upstream-blocked"
     },
     "picarto": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: gallery smoke URL extracted 17 items in GitHub smoke runs 50557145824 and 50557938438.",
       "smoke_url": "https://picarto.tv/fnook/gallery/default/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "picazor": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -802,9 +802,9 @@
       "status": "upstream-blocked"
     },
     "piczel": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: gallery smoke URL extracted 813 items in GitHub smoke runs 50557145824 and 50557938438.",
       "smoke_url": "https://piczel.tv/gallery/Bikupan",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pillowfort": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1072,7 +1072,7 @@
       "status": "upstream-blocked"
     },
     "toyhouse": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
       "status": "upstream-blocked"
     },
@@ -1157,9 +1157,9 @@
       "status": "upstream-blocked"
     },
     "wallpapercave": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: collection smoke URL extracted 4 items in GitHub smoke runs 50557145824 and 50557938438.",
       "smoke_url": "https://wallpapercave.com/apple-wwdc-2024-wallpapers",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "warosu": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
