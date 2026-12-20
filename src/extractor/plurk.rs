@@ -172,6 +172,10 @@ impl Extractor for PlurkExtractor {
         parse_mode(url).is_some()
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Plurk URL"))?;
         let include_comments = ctx

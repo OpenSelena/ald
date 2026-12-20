@@ -518,7 +518,6 @@ async fn resolve_and_parse_pin(
     ctx: &Ctx<'_>,
     raw_pin_url: &str,
     gifs: bool,
-    folder: &str,
 ) -> Option<MediaItem> {
     let norm_url = if raw_pin_url.contains("/pin/") {
         if raw_pin_url.ends_with('/') {
@@ -563,18 +562,13 @@ async fn resolve_and_parse_pin(
         .client
         .cookie_value(ROOT, "CloudFront-Key-Pair-Id")
         .is_some();
-    let mut item = if final_str.contains("/pin/") {
+    if final_str.contains("/pin/") {
         parse_pin_legacy(final_str, &html)
     } else if final_str.contains("/videos/") {
         parse_pin_video(has_cf, final_str, &html)
     } else {
         parse_pin_image(final_str, &html, gifs)
-    }?;
-
-    if !folder.is_empty() {
-        item.fields.insert("folder".into(), folder.to_string());
     }
-    Some(item)
 }
 
 fn build_search_api_url(
@@ -693,15 +687,15 @@ impl Extractor for SexcomExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{folder}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{pin_id}{title:? //}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{pin_id}"
+        "{pin_id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -750,6 +744,13 @@ impl Extractor for SexcomExtractor {
                 media_type.as_str()
             };
 
+            let mut search_map = serde_json::Map::new();
+            for (key, value) in &params {
+                search_map.insert(key.clone(), Value::String(value.clone()));
+            }
+            search_map.insert("type".into(), Value::String(media_type.clone()));
+            let search_json = Value::Object(search_map).to_string();
+
             let start_page = params
                 .get("page")
                 .and_then(|s| s.parse::<usize>().ok())
@@ -760,8 +761,15 @@ impl Extractor for SexcomExtractor {
             for page in (start_page..).take(500) {
                 let api_url = build_search_api_url(endpoint_type, &params, page);
                 let data = ctx.client.get_json(&api_url, &[]).await?;
-                let (batch, any_new) =
+                let (mut batch, any_new) =
                     parse_search_json_items(&data, &media_type, gifs, &folder, &mut seen_ids);
+                for item in &mut batch {
+                    item.fields.insert("search".into(), search_json.clone());
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/search/{search[search]}".into(),
+                    );
+                }
                 items.extend(batch);
                 let total_pages = data
                     .pointer("/paging/numberOfPages")
@@ -778,27 +786,33 @@ impl Extractor for SexcomExtractor {
             });
         }
 
-        let (pin_urls, folder, orig_pin) = match mode {
-            Mode::Pin { path } => (vec![format!("{ROOT}{path}")], String::new(), None),
+        let (pin_urls, dir_fmt, extra_fields, orig_pin): (
+            Vec<String>,
+            Option<&'static str>,
+            BTreeMap<String, String>,
+            Option<MediaItem>,
+        ) = match mode {
+            Mode::Pin { path } => (vec![format!("{ROOT}{path}")], None, BTreeMap::new(), None),
             Mode::RelatedPin { pin_id } => {
-                let orig = resolve_and_parse_pin(
-                    ctx,
-                    &format!("{ROOT}/pin/{pin_id}/"),
-                    gifs,
-                    &format!("related {pin_id}"),
-                )
-                .await;
+                let orig = resolve_and_parse_pin(ctx, &format!("{ROOT}/pin/{pin_id}/"), gifs).await;
                 let related_url =
                     format!("{ROOT}/pin/related?pinId={pin_id}&limit=24&offset=0");
                 let pins = collect_paginated_pins(ctx, &related_url).await?;
-                (pins, format!("related {pin_id}"), orig)
+                (
+                    pins,
+                    Some("{category}/related {original_pin[pin_id]}"),
+                    BTreeMap::new(),
+                    orig,
+                )
             }
             Mode::Pins { user } => {
                 let display_user = percent_decode_str(&user)
                     .decode_utf8_lossy()
                     .replace('/', "_");
                 let pins = collect_paginated_pins(ctx, &format!("{ROOT}/user/{user}/pins/")).await?;
-                (pins, display_user, None)
+                let mut extra = BTreeMap::new();
+                extra.insert("user".into(), display_user);
+                (pins, Some("{category}/{user}"), extra, None)
             }
             Mode::Likes { user } => {
                 let display_user = percent_decode_str(&user)
@@ -806,7 +820,9 @@ impl Extractor for SexcomExtractor {
                     .replace('/', "_");
                 let pins =
                     collect_paginated_pins(ctx, &format!("{ROOT}/user/{user}/likes/")).await?;
-                (pins, format!("{display_user}/Likes"), None)
+                let mut extra = BTreeMap::new();
+                extra.insert("user".into(), display_user);
+                (pins, Some("{category}/{user}/Likes"), extra, None)
             }
             Mode::Board { user, board } => {
                 let display_user = percent_decode_str(&user)
@@ -817,24 +833,40 @@ impl Extractor for SexcomExtractor {
                     .replace('/', "_");
                 let pins =
                     collect_paginated_pins(ctx, &format!("{ROOT}/user/{user}/{board}/")).await?;
-                (pins, format!("{display_user}/{display_board}"), None)
+                let mut extra = BTreeMap::new();
+                extra.insert("user".into(), display_user);
+                extra.insert("board".into(), display_board);
+                (pins, Some("{category}/{user}/{board}"), extra, None)
             }
             Mode::Feed => {
                 if ctx.client.cookie_value(ROOT, "sess_sex").is_none() {
                     eprintln!("warning: sexcom: no 'sess_sex' cookie set");
                 }
                 let pins = collect_paginated_pins(ctx, &format!("{ROOT}/feed/")).await?;
-                (pins, "feed".to_string(), None)
+                (pins, Some("{category}/feed"), BTreeMap::new(), None)
             }
             Mode::Search { .. } => unreachable!(),
         };
 
         let mut items = Vec::new();
         for pin_url in pin_urls {
-            if let Some(mut item) = resolve_and_parse_pin(ctx, &pin_url, gifs, &folder).await {
-                if let Some(orig_id) = orig_pin.as_ref().and_then(|o| o.fields.get("pin_id")) {
+            if let Some(mut item) = resolve_and_parse_pin(ctx, &pin_url, gifs).await {
+                for (key, value) in &extra_fields {
+                    item.fields.insert(key.clone(), value.clone());
+                }
+                if let Some(fmt) = dir_fmt {
                     item.fields
-                        .insert("original_pin_id".into(), orig_id.clone());
+                        .insert("_directory_format".into(), fmt.into());
+                }
+                if let Some(orig) = orig_pin.as_ref() {
+                    if let Some(orig_id) = orig.fields.get("pin_id") {
+                        item.fields
+                            .insert("original_pin_id".into(), orig_id.clone());
+                    }
+                    item.fields.insert(
+                        "original_pin".into(),
+                        serde_json::json!(&orig.fields).to_string(),
+                    );
                 }
                 items.push(item);
             }

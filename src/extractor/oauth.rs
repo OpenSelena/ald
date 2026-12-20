@@ -556,6 +556,10 @@ impl Extractor for OAuthExtractor {
         parse_provider(url).is_some()
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let provider = parse_provider(&url)
             .ok_or_else(|| anyhow!("unsupported oauth URL: {url}"))?;

@@ -331,6 +331,16 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("lolisafe", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
         ("luscious", "{category}/{album[id]} {album[title]}", "{category}_{album[id]}_{num:>03}.{extension}", "{album[id]}_{id}"),
         ("naver-blog", "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}", "{num:>03}.{extension}", "{blog[id]}_{post[num]}_{num}"),
+        // Continuation batch C25 (final social/helper extractors)
+        ("naver-chzzk", "{category}/{user[userNickname]}", "{uid}_{id}_{num}.{extension}", "{uid}_{id}_{num}"),
+        ("pinterest", "{category}", "{category}_{id}{media_id|page_id:?_//}.{extension}", "{id}{media_id|page_id}"),
+        ("plurk", "{category}", "{filename}.{extension}", ""),
+        ("pornhub", "{category}/{user}/{gallery[id]} {gallery[title]}", "{num:>03}_{id}.{extension}", "{id}"),
+        ("scrolller", "{category}/{subredditTitle}", "{id}{num:?_//>03}{title:? //[:230]}.{extension}", "{id}_{num}"),
+        ("sexcom", "{category}", "{pin_id}{title:? //}.{extension}", "{pin_id}"),
+        ("simplyhentai", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{id}"),
+        ("oauth", "{category}", "{filename}.{extension}", ""),
+        ("urlshortener", "{category}", "{filename}.{extension}", ""),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -632,6 +642,28 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("lolisafe", vec![("category", "lolisafe"), ("album_id", "alb1"), ("album_name", "Album"), ("id", "f1"), ("filename", "photo"), ("extension", "jpg")], "lolisafe/Album (alb1)", "photo.jpg", "alb1_f1"),
         ("luscious", vec![("category", "luscious"), ("album", r#"{"id":"12345","title":"Sample"}"#), ("id", "88"), ("num", "2"), ("extension", "jpg")], "luscious/12345 Sample", "luscious_12345_002.jpg", "12345_88"),
         ("naver-blog", vec![("category", "naver-blog"), ("blog", r#"{"id":"myid","user":"alice"}"#), ("post", r#"{"title":"Title","date":"2024-05-06T14:30:00","num":"123"}"#), ("num", "2"), ("extension", "jpg")], "naver-blog/alice myid/2024-05-06 Title", "002.jpg", "myid_123_2"),
+        ("naver-chzzk", vec![("category", "naver-chzzk"), ("user", r#"{"userNickname":"StreamerOne"}"#), ("uid", "0123abcd"), ("id", "42"), ("num", "2"), ("extension", "png")], "naver-chzzk/StreamerOne", "0123abcd_42_2.png", "0123abcd_42_2"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("extension", "jpg")], "pinterest", "pinterest_987.jpg", "987"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", "m1"), ("page_id", ""), ("extension", "jpg")], "pinterest", "pinterest_987_m1.jpg", "987m1"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", "p1"), ("extension", "jpg")], "pinterest", "pinterest_987_p1.jpg", "987p1"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("board", r#"{"id":"b1","name":"Travel","owner":{"username":"alice"}}"#), ("extension", "jpg"), ("_directory_format", "{category}/{board[owner][username]}/{board[name]}"), ("_archive_format", "{board[id]}_{id}")], "pinterest/alice/Travel", "pinterest_987.jpg", "b1_987"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("user", "alice"), ("extension", "jpg"), ("_directory_format", "{category}/{user}")], "pinterest/alice", "pinterest_987.jpg", "987"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("search", "cats"), ("extension", "jpg"), ("_directory_format", "{category}/Search/{search}")], "pinterest/Search/cats", "pinterest_987.jpg", "987"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("original_pin", r#"{"id":"555"}"#), ("extension", "jpg"), ("_directory_format", "{category}/related {original_pin[id]}")], "pinterest/related 555", "pinterest_987.jpg", "987"),
+        ("pinterest", vec![("category", "pinterest"), ("id", "987"), ("media_id", ""), ("page_id", ""), ("board", r#"{"id":"b1","name":"Travel","owner":{"username":"alice"}}"#), ("section", r#"{"title":"Summer"}"#), ("extension", "jpg"), ("_directory_format", "{category}/{board[owner][username]}/{board[name]}/{section[title]}"), ("_archive_format", "{board[id]}_{id}")], "pinterest/alice/Travel/Summer", "pinterest_987.jpg", "b1_987"),
+        ("plurk", vec![("category", "plurk"), ("filename", "note"), ("extension", "txt")], "plurk", "note.txt", ""),
+        ("pornhub", vec![("category", "pornhub"), ("user", "alice"), ("gallery", r#"{"id":"123","title":"Album"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg")], "pornhub/alice/123 Album", "002_i1.jpg", "i1"),
+        ("pornhub", vec![("category", "pornhub"), ("user", "alice"), ("id", "123"), ("title", "Fun"), ("extension", "mp4"), ("_directory_format", "{category}/{user}/gifs"), ("_filename_format", "{id} {title}.{extension}")], "pornhub/alice/gifs", "123 Fun.mp4", "123"),
+        ("scrolller", vec![("category", "scrolller"), ("subredditTitle", "Landscapes"), ("id", "999"), ("num", "0"), ("title", "Vista"), ("extension", "jpg")], "scrolller/Landscapes", "999 Vista.jpg", "999_0"),
+        ("scrolller", vec![("category", "scrolller"), ("subredditTitle", "Landscapes"), ("id", "999"), ("num", "2"), ("title", "Vista"), ("extension", "jpg")], "scrolller/Landscapes", "999_002 Vista.jpg", "999_2"),
+        ("scrolller", vec![("category", "scrolller"), ("id", "999"), ("num", "0"), ("title", "Vista"), ("posted_by", "alice"), ("extension", "jpg"), ("_directory_format", "{category}/User/{posted_by}")], "scrolller/User/alice", "999 Vista.jpg", "999_0"),
+        ("sexcom", vec![("category", "sexcom"), ("pin_id", "555"), ("title", "Cute & Sunny"), ("extension", "jpg")], "sexcom", "555 Cute & Sunny.jpg", "555"),
+        ("sexcom", vec![("category", "sexcom"), ("pin_id", "777"), ("title", ""), ("original_pin", r#"{"pin_id":"555"}"#), ("extension", "jpg"), ("_directory_format", "{category}/related {original_pin[pin_id]}")], "sexcom/related 555", "777.jpg", "777"),
+        ("sexcom", vec![("category", "sexcom"), ("pin_id", "777"), ("title", ""), ("search", r#"{"search":"cats"}"#), ("extension", "jpg"), ("_directory_format", "{category}/search/{search[search]}")], "sexcom/search/cats", "777.jpg", "777"),
+        ("sexcom", vec![("category", "sexcom"), ("pin_id", "777"), ("title", ""), ("user", "alice"), ("board", "Travel"), ("extension", "jpg"), ("_directory_format", "{category}/{user}/{board}")], "sexcom/alice/Travel", "777.jpg", "777"),
+        ("simplyhentai", vec![("category", "simplyhentai"), ("gallery_id", "42"), ("title", "Sample"), ("num", "2"), ("id", "7"), ("extension", "jpg")], "simplyhentai/42 Sample", "simplyhentai_42_002.jpg", "7"),
+        ("oauth", vec![("category", "oauth"), ("filename", "note"), ("extension", "txt")], "oauth", "note.txt", ""),
+        ("urlshortener", vec![("category", "urlshortener"), ("filename", "note"), ("extension", "txt")], "urlshortener", "note.txt", ""),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

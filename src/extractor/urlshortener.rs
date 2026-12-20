@@ -64,6 +64,10 @@ impl Extractor for UrlshortenerExtractor {
             .is_some_and(|first| !first.is_empty())
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         if shortener_host(&url).is_none() {
             return Err(anyhow!("unsupported shortener URL: {url}"));

@@ -118,6 +118,10 @@ fn extract_comment_items(entry: &Value) -> Vec<MediaItem> {
     let date = format_yyyymmddhhmmss(&json_str(comment.get("createdDate")));
     let content = json_str(comment.get("contents"));
     let referer = format!("https://chzzk.naver.com/{uid}/community/detail/{id}");
+    let user_obj = entry
+        .get("user")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({"userNickname": user_nickname}));
 
     let mut merged_files: Vec<(String, String, String)> = Vec::new();
     for file in files {
@@ -157,7 +161,7 @@ fn extract_comment_items(entry: &Value) -> Vec<MediaItem> {
             fields.insert("uid".into(), uid.clone());
             fields.insert("id".into(), id.clone());
             fields.insert("user_nickname".into(), user_nickname.clone());
-            fields.insert("user".into(), user_nickname.clone());
+            fields.insert("user".into(), user_obj.to_string());
             fields.insert("date".into(), date.clone());
             fields.insert("content".into(), content.clone());
             fields.insert("file_date".into(), file_date);
@@ -256,7 +260,7 @@ impl Extractor for NaverchzzkExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_nickname}"
+        "{category}/{user[userNickname]}"
     }
 
     fn filename_format(&self) -> &'static str {

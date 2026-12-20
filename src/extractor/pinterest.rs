@@ -199,13 +199,17 @@ fn pick_video_url(videos: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
+fn extract_pin_items(
+    pin: &Value,
+    extra_fields: &BTreeMap<String, String>,
+    out: &mut Vec<MediaItem>,
+) {
     let pin_id = str_val(pin.get("id"));
     if pin_id.is_empty() {
         return;
     }
     let title = str_val(pin.get("title"));
-    let mut urls: Vec<(String, String)> = Vec::new();
+    let mut urls: Vec<(String, String, String)> = Vec::new();
 
     if let Some(slots) = pin.pointer("/carousel_data/carousel_slots").and_then(Value::as_array) {
         for slot in slots {
@@ -214,7 +218,7 @@ fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
                 if let Some((size, img_obj)) = imgs.iter().next() {
                     if let Some(u) = img_obj.get("url").and_then(Value::as_str) {
                         let orig = u.replacen(&format!("/{size}/"), "/originals/", 1);
-                        urls.push((orig, sid));
+                        urls.push((orig, sid.clone(), String::new()));
                     }
                 }
             }
@@ -222,20 +226,28 @@ fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
     } else if let Some(pages) = pin.pointer("/story_pin_data/pages").and_then(Value::as_array) {
         for page in pages {
             let pid = str_val(page.get("id"));
+            let page_sig = page
+                .get("image_signature")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() >= 6);
             if let Some(blocks) = page.get("blocks").and_then(Value::as_array) {
                 for block in blocks {
-                    if let Some(v) = block.get("video") {
-                        if let Some(vu) = pick_video_url(v) {
-                            urls.push((vu, pid.clone()));
-                        }
-                    } else if let Some(u) = block.pointer("/image/images/originals/url").and_then(Value::as_str) {
-                        urls.push((u.to_string(), pid.clone()));
-                    } else if let Some(sig) = block
+                    let sig = block
                         .get("image_signature")
-                        .or_else(|| page.get("image_signature"))
                         .and_then(Value::as_str)
                         .filter(|s| s.len() >= 6)
-                    {
+                        .or(page_sig);
+                    if let Some(v) = block.get("video") {
+                        let vid = str_val(v.get("id"));
+                        if let Some(vu) = pick_video_url(v) {
+                            urls.push((vu, vid, pid.clone()));
+                        }
+                    } else if let Some(u) = block.pointer("/image/images/originals/url").and_then(Value::as_str) {
+                        let mid = sig
+                            .map(str::to_string)
+                            .unwrap_or_else(|| str_val(block.get("id")));
+                        urls.push((u.to_string(), mid, pid.clone()));
+                    } else if let Some(sig) = sig {
                         urls.push((
                             format!(
                                 "https://i.pinimg.com/originals/{}/{}/{}/{sig}.jpg",
@@ -243,6 +255,7 @@ fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
                                 &sig[2..4],
                                 &sig[4..6]
                             ),
+                            sig.to_string(),
                             pid.clone(),
                         ));
                     }
@@ -254,39 +267,39 @@ fn extract_pin_items(pin: &Value, folder_hint: &str, out: &mut Vec<MediaItem>) {
     if urls.is_empty() {
         if let Some(videos) = pin.get("videos") {
             if let Some(vu) = pick_video_url(videos) {
-                urls.push((vu, String::new()));
+                urls.push((vu, String::new(), String::new()));
             }
         }
     }
     if urls.is_empty() {
         if let Some(orig) = pin.pointer("/images/orig/url").and_then(Value::as_str) {
-            urls.push((orig.to_string(), String::new()));
+            urls.push((orig.to_string(), String::new(), String::new()));
         }
     }
 
     let count = urls.len();
-    for (idx, (media_url, sub_id)) in urls.into_iter().enumerate() {
+    for (idx, (media_url, media_id, page_id)) in urls.into_iter().enumerate() {
         let is_hls = media_url.starts_with("ytdl:");
         let ext = if is_hls {
             "mp4".to_string()
         } else {
             extension_from_url(&media_url).unwrap_or_else(|| "jpg".into())
         };
-        let stem = if sub_id.is_empty() {
-            format!("pinterest_{pin_id}")
-        } else {
-            format!("pinterest_{pin_id}_{sub_id}")
-        };
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "pinterest".into());
         fields.insert("id".into(), pin_id.clone());
-        fields.insert("media_id".into(), sub_id);
+        fields.insert("media_id".into(), media_id);
+        fields.insert("page_id".into(), page_id);
         fields.insert("title".into(), title.clone());
-        fields.insert("board".into(), folder_hint.to_string());
         fields.insert("num".into(), (idx + 1).to_string());
         fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), stem);
         fields.insert("extension".into(), ext);
+        if is_hls {
+            fields.insert("_ytdl_manifest".into(), "hls".into());
+        }
+        for (key, value) in extra_fields {
+            fields.insert(key.clone(), value.clone());
+        }
         out.push(MediaItem {
             url: media_url,
             fields,
@@ -337,13 +350,30 @@ impl Extractor for PinterestExtractor {
                     .pointer("/resource_response/data")
                     .ok_or_else(|| anyhow!("pinterest pin {id}: missing data"))?;
                 let mut items = Vec::new();
-                extract_pin_items(pin, "", &mut items);
+                extract_pin_items(pin, &BTreeMap::new(), &mut items);
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
                 })
             }
             Mode::RelatedPin { root, id } => {
+                let orig_resp = call_resource(
+                    ctx,
+                    &root,
+                    "Pin",
+                    &json!({ "id": id, "field_set_key": "detailed" }),
+                )
+                .await?;
+                let orig_pin = orig_resp
+                    .pointer("/resource_response/data")
+                    .cloned()
+                    .unwrap_or_else(|| json!({ "id": id }));
+                let mut extra = BTreeMap::new();
+                extra.insert("original_pin".into(), orig_pin.to_string());
+                extra.insert(
+                    "_directory_format".into(),
+                    "{category}/related {original_pin[id]}".into(),
+                );
                 let pins = paginate_resource(
                     ctx,
                     &root,
@@ -353,7 +383,7 @@ impl Extractor for PinterestExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &format!("related_{id}"), &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
                 Ok(Extraction {
                     items,
@@ -372,11 +402,13 @@ impl Extractor for PinterestExtractor {
                     .pointer("/resource_response/data")
                     .ok_or_else(|| anyhow!("pinterest board {user}/{board} not found"))?;
                 let board_id = str_val(board_data.get("id"));
-                let board_name = board_data
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&board)
-                    .to_string();
+                let mut extra = BTreeMap::new();
+                extra.insert("board".into(), board_data.to_string());
+                extra.insert(
+                    "_directory_format".into(),
+                    "{category}/{board[owner][username]}/{board[name]}/related".into(),
+                );
+                extra.insert("_archive_format".into(), "{board[id]}_{id}".into());
                 let pins = paginate_resource(
                     ctx,
                     &root,
@@ -386,7 +418,7 @@ impl Extractor for PinterestExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &format!("{board_name}/related"), &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
                 Ok(Extraction {
                     items,
@@ -446,9 +478,12 @@ impl Extractor for PinterestExtractor {
                     )
                 };
                 let pins = paginate_resource(ctx, &root, resource, opts).await?;
+                let mut extra = BTreeMap::new();
+                extra.insert("user".into(), user);
+                extra.insert("_directory_format".into(), "{category}/{user}".into());
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &user, &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
                 Ok(Extraction {
                     items,
@@ -467,11 +502,13 @@ impl Extractor for PinterestExtractor {
                     .pointer("/resource_response/data")
                     .ok_or_else(|| anyhow!("pinterest board {user}/{board} not found"))?;
                 let board_id = str_val(board_data.get("id"));
-                let board_name = board_data
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&board)
-                    .to_string();
+                let mut extra = BTreeMap::new();
+                extra.insert("board".into(), board_data.to_string());
+                extra.insert(
+                    "_directory_format".into(),
+                    "{category}/{board[owner][username]}/{board[name]}".into(),
+                );
+                extra.insert("_archive_format".into(), "{board[id]}_{id}".into());
                 let pins = paginate_resource(
                     ctx,
                     &root,
@@ -486,7 +523,7 @@ impl Extractor for PinterestExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &board_name, &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
 
                 let mut queue = Vec::new();
@@ -535,7 +572,35 @@ impl Extractor for PinterestExtractor {
                     json!({ "board_slug": board, "section_slug": section, "username": user })
                 };
                 let sec_resp = call_resource(ctx, &root, "BoardSection", &sec_opts).await?;
-                let sec_id = str_val(sec_resp.pointer("/resource_response/data/id"));
+                let sec_data = sec_resp
+                    .pointer("/resource_response/data")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                let mut section_map = sec_data.as_object().cloned().unwrap_or_default();
+                let board_val = section_map.remove("board");
+                let section_value = Value::Object(section_map);
+                let sec_id = str_val(section_value.get("id"));
+                let board_data = match board_val {
+                    Some(value) => value,
+                    None => {
+                        let binfo = call_resource(
+                            ctx,
+                            &root,
+                            "Board",
+                            &json!({ "slug": board, "username": user, "field_set_key": "detailed" }),
+                        )
+                        .await?;
+                        binfo.pointer("/resource_response/data").cloned().unwrap_or(Value::Null)
+                    }
+                };
+                let mut extra = BTreeMap::new();
+                extra.insert("board".into(), board_data.to_string());
+                extra.insert("section".into(), section_value.to_string());
+                extra.insert(
+                    "_directory_format".into(),
+                    "{category}/{board[owner][username]}/{board[name]}/{section[title]}".into(),
+                );
+                extra.insert("_archive_format".into(), "{board[id]}_{id}".into());
                 let pins = paginate_resource(
                     ctx,
                     &root,
@@ -545,7 +610,7 @@ impl Extractor for PinterestExtractor {
                 .await?;
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &board, &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
                 Ok(Extraction {
                     items,
@@ -553,16 +618,22 @@ impl Extractor for PinterestExtractor {
                 })
             }
             Mode::Search { root, query } => {
+                let mut extra = BTreeMap::new();
+                extra.insert("search".into(), query.clone());
+                extra.insert(
+                    "_directory_format".into(),
+                    "{category}/Search/{search}".into(),
+                );
                 let pins = paginate_resource(
                     ctx,
                     &root,
                     "BaseSearch",
-                    json!({ "query": query, "scope": "pins", "rs": "typed" }),
+                    json!({ "query": &query, "scope": "pins", "rs": "typed" }),
                 )
                 .await?;
                 let mut items = Vec::new();
                 for pin in &pins {
-                    extract_pin_items(pin, &query, &mut items);
+                    extract_pin_items(pin, &extra, &mut items);
                 }
                 Ok(Extraction {
                     items,
@@ -573,15 +644,15 @@ impl Extractor for PinterestExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{board}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}{media_id|page_id:?_//}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}_{media_id}"
+        "{id}{media_id|page_id}"
     }
 }
 
@@ -622,7 +693,7 @@ mod tests {
             "images": { "orig": { "url": "https://i.pinimg.com/originals/ab/cd/ef/pic.png" } }
         });
         let mut items = Vec::new();
-        extract_pin_items(&pin, "board", &mut items);
+        extract_pin_items(&pin, &BTreeMap::new(), &mut items);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://i.pinimg.com/originals/ab/cd/ef/pic.png");
     }

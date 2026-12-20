@@ -317,6 +317,23 @@ fn parse_album_json(gallery_id: &str, meta: &GalleryMeta, data: &Value) -> Resul
         fields.insert("gallery_score".into(), meta.score.clone());
         fields.insert("gallery_views".into(), meta.views.clone());
         fields.insert("tags".into(), meta.tags.clone());
+        let gallery_tags: Vec<String> = meta
+            .tags
+            .split(", ")
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_string)
+            .collect();
+        fields.insert(
+            "gallery".into(),
+            serde_json::json!({
+                "id": gallery_id,
+                "title": &meta.title,
+                "score": &meta.score,
+                "views": &meta.views,
+                "tags": gallery_tags,
+            })
+            .to_string(),
+        );
         fields.insert("folder".into(), folder.clone());
         fields.insert("id".into(), img_id.clone());
         fields.insert("caption".into(), caption);
@@ -382,6 +399,8 @@ fn parse_gif_html(gif_id: &str, html: &str) -> Result<MediaItem> {
     fields.insert("folder".into(), "gifs".into());
     fields.insert("filename".into(), filename);
     fields.insert("extension".into(), ext);
+    fields.insert("_directory_format".into(), "{category}/{user}/gifs".into());
+    fields.insert("_filename_format".into(), "{id} {title}.{extension}".into());
 
     Ok(MediaItem {
         url: media_url,
@@ -512,15 +531,15 @@ impl Extractor for PornhubExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}/{folder}"
+        "{category}/{user}/{gallery[id]} {gallery[title]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{num:>03}_{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

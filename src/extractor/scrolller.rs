@@ -370,6 +370,19 @@ fn post_to_items(post: &Value) -> Vec<MediaItem> {
         fields.insert("category".into(), "scrolller".into());
         fields.insert("id".into(), id.clone());
         fields.insert("title".into(), title.clone());
+        if post.get("posted_by").is_some() {
+            let posted_by = post
+                .get("posted_by")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .or_else(|| post.get("username").and_then(Value::as_str))
+                .unwrap_or("");
+            fields.insert("posted_by".into(), posted_by.to_string());
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/User/{posted_by}".into(),
+            );
+        }
         fields.insert("subreddit".into(), subreddit.clone());
         fields.insert("subredditTitle".into(), subreddit.clone());
         fields.insert("user".into(), user.clone());
@@ -669,6 +682,18 @@ impl Extractor for ScrolllerExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{subredditTitle}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}{num:?_//>03}{title:? //[:230]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
