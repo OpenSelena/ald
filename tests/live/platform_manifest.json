@@ -397,7 +397,7 @@
       "status": "upstream-blocked"
     },
     "hiperdex": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed request failure for the artist URL from the runner.",
       "smoke_url": "https://1sthiperdex.com/manga-artist/beck-ho-an/",
       "status": "upstream-blocked"
     },
@@ -512,7 +512,7 @@
       "status": "upstream-blocked"
     },
     "kaliscan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed request failure for the manga URL from the runner.",
       "smoke_url": "https://kaliscan.me/manga/2142-whats-wrong-with-secretary-kim",
       "status": "upstream-blocked"
     },
@@ -532,7 +532,7 @@
       "status": "upstream-blocked"
     },
     "komikcast": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed request failure for the chapter URL from the runner.",
       "smoke_url": "https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/",
       "status": "upstream-blocked"
     },
@@ -607,7 +607,7 @@
       "status": "upstream-blocked"
     },
     "mangafox": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed 404 on the mobile chapter URL.",
       "smoke_url": "http://fanfox.net/manga/black_clover/vTBD/c295/1.html",
       "status": "upstream-blocked"
     },
@@ -877,7 +877,7 @@
       "status": "upstream-blocked"
     },
     "readcomiconline": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed request failure for the listing URL from the runner.",
       "smoke_url": "https://readcomiconline.li/Artist/Simone-Buonfantino/LatestUpdate",
       "status": "upstream-blocked"
     },
@@ -952,7 +952,7 @@
       "status": "upstream-blocked"
     },
     "senmanga": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed empty success on the fixture chapter URL.",
       "smoke_url": "http://raw.senmanga.com/Love-Lab/2016-03/1",
       "status": "upstream-blocked"
     },
@@ -1037,7 +1037,7 @@
       "status": "working"
     },
     "tcbscans": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed request failure for the chapter URL from the runner.",
       "smoke_url": "https://onepiecechapters.com/chapters/44/ace-novel-manga-adaptation-chapter-1",
       "status": "upstream-blocked"
     },
@@ -1182,7 +1182,7 @@
       "status": "upstream-blocked"
     },
     "weebcentral": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed 403 Forbidden from the runner IP.",
       "smoke_url": "https://weebcentral.com/chapters/01J76XZ4PBJFDFCQA6NQP4HDNJ",
       "status": "upstream-blocked"
     },

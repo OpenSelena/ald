@@ -153,6 +153,13 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     keeps Directlink/Noop/Recursive `working`; the other five observed
     request/timeout/403 failures and stay `upstream-blocked` with
     run-specific rationales.
+  - Continuation batch C17 (manga readers part 2): SenManga, TCBScans,
+    Kaliscan, Komikcast, Hiperdex, MangaFox, ReadComicOnline, and WeebCentral
+    adopt the shared ChapterExtractor directory/filename/archive formats
+    (with chapter-minor parsing and ReadComicOnline comic/issue formats) with
+    golden tests. Live smoke (GitHub runs 50565863690, 50566458662) observed
+    request/404/403/empty failures for all eight, which stay
+    `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -168,8 +175,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50563445201` on commit
-`27c85fe` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50566149910` on commit
+`13b9d4e` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 
