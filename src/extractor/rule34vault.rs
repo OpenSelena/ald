@@ -132,8 +132,25 @@ impl Extractor for Rule34vaultExtractor {
                 post_to_item(&post, "").into_iter().collect()
             }
             Mode::Playlist { id } => {
-                paginate_search(ctx, &format!("/v2/post/search/playlist/{id}"), json!({}), &id)
-                    .await?
+                let mut items = paginate_search(
+                    ctx,
+                    &format!("/v2/post/search/playlist/{id}"),
+                    json!({}),
+                    &id,
+                )
+                .await?;
+                for item in &mut items {
+                    item.fields.insert("playlist_id".into(), id.clone());
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{playlist_id}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "p_{playlist_id}_{id}".into(),
+                    );
+                }
+                items
             }
             Mode::Tag { raw } => {
                 let decoded = percent_decode_str(&raw).decode_utf8_lossy().into_owned();
@@ -143,13 +160,24 @@ impl Extractor for Rule34vaultExtractor {
                     .filter(|t| !t.is_empty())
                     .collect();
                 let hint = tags.join(" ");
-                paginate_search(
+                let mut items = paginate_search(
                     ctx,
                     "/v2/post/search/root",
                     json!({ "includeTags": tags }),
                     &hint,
                 )
-                .await?
+                .await?;
+                for item in &mut items {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/{search_tags}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "t_{search_tags}_{id}".into(),
+                    );
+                }
+                items
             }
         };
         Ok(Extraction {
@@ -159,15 +187,15 @@ impl Extractor for Rule34vaultExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

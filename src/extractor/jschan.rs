@@ -169,13 +169,7 @@ fn collect_post_files(
         fields.insert("originalFilename".into(), original_filename.to_string());
         fields.insert(
             "filename".into(),
-            if stem.is_empty() {
-                post_id.clone()
-            } else if num == 0 {
-                format!("{post_id} {stem}")
-            } else {
-                format!("{post_id}-{num} {stem}")
-            },
+            if stem.is_empty() { post_id.clone() } else { stem.to_string() },
         );
         if !ext.is_empty() {
             fields.insert("extension".into(), ext);
@@ -276,15 +270,15 @@ impl Extractor for JschanExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{board}/{threadId} {title}"
+        "{category}/{board}/{threadId} {subject|nomarkup[:50]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{postId}{num:?-//} {filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{postId}_{num}"
+        "{board}_{postId}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

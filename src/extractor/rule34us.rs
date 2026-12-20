@@ -131,6 +131,18 @@ impl Extractor for Rule34usExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported rule34.us URL"))?;
         match mode {

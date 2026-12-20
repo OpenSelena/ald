@@ -106,14 +106,12 @@ fn extract_attachment(
     fields.insert("thread".into(), thread.to_string());
     fields.insert("tim".into(), tim);
     fields.insert("num".into(), num.to_string());
-    fields.insert(
-        "filename".into(),
-        if num == 0 {
-            format!("{post_no} {fname}")
-        } else {
-            format!("{post_no}-{num} {fname}")
-        },
-    );
+    let time = entry
+        .get("time")
+        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+        .unwrap_or_default();
+    fields.insert("time".into(), time);
+    fields.insert("filename".into(), fname.to_string());
     fields.insert("extension".into(), ext.trim_start_matches('.').to_string());
 
     Some(MediaItem {
@@ -124,6 +122,17 @@ fn extract_attachment(
 }
 
 fn parse_thread_posts(posts: &[Value], site: &str, root: &str, board: &str, thread: &str) -> Vec<MediaItem> {
+    let title = posts
+        .first()
+        .and_then(|p| {
+            p.get("sub")
+                .and_then(Value::as_str)
+                .or_else(|| p.get("com").and_then(Value::as_str))
+        })
+        .unwrap_or("")
+        .chars()
+        .take(50)
+        .collect::<String>();
     let mut items = Vec::new();
     for post in posts {
         let post_no = post
@@ -143,6 +152,9 @@ fn parse_thread_posts(posts: &[Value], site: &str, root: &str, board: &str, thre
             }
         }
     }
+    for item in &mut items {
+        item.fields.insert("title".into(), title.clone());
+    }
     items
 }
 
@@ -158,6 +170,18 @@ impl Extractor for VichanExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{board}/{thread} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{time}{num:?-//} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{board}_{thread}_{tim}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

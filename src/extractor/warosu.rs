@@ -91,8 +91,8 @@ fn parse_thread_html(html: &str, board: &str, thread: &str) -> Vec<MediaItem> {
         }
         fields.insert(
             "filename".into(),
-            if !orig_stem.is_empty() && !tim.is_empty() {
-                format!("{tim} {orig_stem}")
+            if !orig_stem.is_empty() {
+                orig_stem.to_string()
             } else if !tim.is_empty() {
                 tim.to_string()
             } else {
@@ -124,6 +124,18 @@ impl Extractor for WarosuExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_route(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{board}/{thread} - {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{tim} {filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{board}_{thread}_{tim}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

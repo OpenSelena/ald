@@ -270,6 +270,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("xhamster", "{category}/{user[name]}/{gallery[id]} {gallery[title]}", "{num:>03}_{id}.{extension}", "{id}"),
         ("fikfap", "{category}/{author[username]}", "{postId} {label[:240]}.{extension}", "{postId}"),
         ("motherless", "{category}", "{id} {title}.{extension}", "{id}"),
+        // Continuation batch C19 (imageboards/chan archives)
+        ("warosu", "{category}/{board}/{thread} - {title}", "{tim} {filename}.{extension}", "{board}_{thread}_{tim}"),
+        ("vichan", "{category}/{board}/{thread} {title}", "{time}{num:?-//} {filename}.{extension}", "{board}_{thread}_{tim}"),
+        ("jschan", "{category}/{board}/{threadId} {subject|nomarkup[:50]}", "{postId}{num:?-//} {filename}.{extension}", "{board}_{postId}_{num}"),
+        ("lynxchan", "{category}/{boardUri}/{threadId} {subject|message[:50]}", "{postId}{num:?-//} {filename}.{extension}", "{boardUri}_{postId}_{num}"),
+        ("foolfuuka", "{category}", "{timestamp_ms} {filename_media}.{extension}", "{board[shortname]}_{num}_{timestamp}"),
+        ("szurubooru", "{category}", "{id}_{version}_{checksumMD5}.{extension}", "{id}_{version}"),
+        ("rule34us", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
+        ("rule34vault", "{category}", "{category}_{id}.{extension}", "{id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -493,6 +502,19 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("fikfap", vec![("category", "fikfap"), ("hashtag", "dance"), ("author", r#"{"username":"alice"}"#), ("postId", "123"), ("label", "Clip"), ("extension", "mp4"), ("_directory_format", "{category}/{hashtag}")], "fikfap/dance", "123 Clip.mp4", "123"),
         ("motherless", vec![("category", "motherless"), ("id", "abc"), ("title", "Title"), ("extension", "jpg")], "motherless", "abc Title.jpg", "abc"),
         ("motherless", vec![("category", "motherless"), ("uploader", "alice"), ("gallery_id", "G1"), ("gallery_title", "Gallery"), ("id", "abc"), ("title", "Title"), ("extension", "jpg"), ("_directory_format", "{category}/{uploader}/{gallery_id} {gallery_title}"), ("_archive_format", "{gallery_id}_{id}")], "motherless/alice/G1 Gallery", "abc Title.jpg", "G1_abc"),
+        ("warosu", vec![("category", "warosu"), ("board", "jp"), ("thread", "123"), ("title", "Title"), ("tim", "456"), ("filename", "img"), ("extension", "jpg")], "warosu/jp/123 - Title", "456 img.jpg", "jp_123_456"),
+        ("vichan", vec![("category", "vichan"), ("board", "a"), ("thread", "123"), ("title", "Title"), ("time", "1700000000"), ("num", "0"), ("filename", "img"), ("tim", "456"), ("extension", "jpg")], "vichan/a/123 Title", "1700000000 img.jpg", "a_123_456"),
+        ("vichan", vec![("category", "vichan"), ("board", "a"), ("thread", "123"), ("title", "Title"), ("time", "1700000000"), ("num", "1"), ("filename", "img"), ("tim", "456"), ("extension", "jpg")], "vichan/a/123 Title", "1700000000-1 img.jpg", "a_123_456"),
+        ("jschan", vec![("category", "94chan"), ("board", "a"), ("threadId", "123"), ("postId", "456"), ("subject", "Subject"), ("num", "0"), ("filename", "img"), ("extension", "jpg")], "94chan/a/123 Subject", "456 img.jpg", "a_456_0"),
+        ("lynxchan", vec![("category", "endchan"), ("boardUri", "a"), ("threadId", "123"), ("postId", "456"), ("subject", "Subject"), ("num", "1"), ("filename", "img"), ("extension", "jpg")], "endchan/a/123 Subject", "456-1 img.jpg", "a_456_1"),
+        ("foolfuuka", vec![("category", "archivedmoe"), ("board", r#"{"shortname":"a"}"#), ("timestamp_ms", "1700000000000"), ("filename_media", "img"), ("num", "100"), ("timestamp", "1700000000"), ("extension", "jpg")], "archivedmoe", "1700000000000 img.jpg", "a_100_1700000000"),
+        ("foolfuuka", vec![("category", "archivedmoe"), ("board", r#"{"shortname":"a"}"#), ("thread_num", "123"), ("title", "Title"), ("timestamp_ms", "1700000000000"), ("filename_media", "img"), ("num", "100"), ("timestamp", "1700000000"), ("extension", "jpg"), ("_directory_format", "{category}/{board[shortname]}/{thread_num} {title|comment[:50]}")], "archivedmoe/a/123 Title", "1700000000000 img.jpg", "a_100_1700000000"),
+        ("szurubooru", vec![("category", "bcbnsfw"), ("id", "7"), ("version", "3"), ("checksumMD5", "deadbeef"), ("extension", "jpg")], "bcbnsfw", "7_3_deadbeef.jpg", "7_3"),
+        ("szurubooru", vec![("category", "bcbnsfw"), ("search_tags", "wolf"), ("id", "7"), ("version", "3"), ("checksumMD5", "deadbeef"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}_{version}")], "bcbnsfw/wolf", "7_3_deadbeef.jpg", "t_wolf_7_3"),
+        ("rule34us", vec![("category", "rule34us"), ("id", "7"), ("md5", "abc"), ("extension", "jpg")], "rule34us", "rule34us_7_abc.jpg", "7"),
+        ("rule34vault", vec![("category", "rule34vault"), ("id", "7"), ("extension", "jpg")], "rule34vault", "rule34vault_7.jpg", "7"),
+        ("rule34vault", vec![("category", "rule34vault"), ("playlist_id", "99"), ("id", "7"), ("extension", "jpg"), ("_directory_format", "{category}/{playlist_id}"), ("_archive_format", "p_{playlist_id}_{id}")], "rule34vault/99", "rule34vault_7.jpg", "p_99_7"),
+        ("rule34vault", vec![("category", "rule34vault"), ("search_tags", "wolf"), ("id", "7"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "rule34vault/wolf", "rule34vault_7.jpg", "t_wolf_7"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

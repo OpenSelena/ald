@@ -167,13 +167,7 @@ fn collect_post_files(
         fields.insert("originalName".into(), original_name.to_string());
         fields.insert(
             "filename".into(),
-            if stem.is_empty() {
-                post_id.to_string()
-            } else if num == 0 {
-                format!("{post_id} {stem}")
-            } else {
-                format!("{post_id}-{num} {stem}")
-            },
+            if stem.is_empty() { post_id.to_string() } else { stem.to_string() },
         );
         if !ext.is_empty() {
             fields.insert("extension".into(), ext);
@@ -286,15 +280,15 @@ impl Extractor for LynxchanExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{boardUri}/{threadId} {title}"
+        "{category}/{boardUri}/{threadId} {subject|message[:50]}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{postId}{num:?-//} {filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{boardUri}_{postId}_{num}"
+        "{boardUri}_{postId}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

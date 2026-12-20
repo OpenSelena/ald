@@ -222,6 +222,8 @@ impl Extractor for SzurubooruExtractor {
             Mode::Search { query } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), query.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+                extra.insert("_archive_format".into(), "t_{search_tags}_{id}_{version}".into());
                 let mut offset = 0usize;
                 loop {
                     let endpoint = {
@@ -260,11 +262,15 @@ impl Extractor for SzurubooruExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
         "{id}_{version}_{checksumMD5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{version}"
     }
 }
 

@@ -229,7 +229,11 @@ async fn resolve_post_item(
 
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), site.to_string());
-    fields.insert("board".into(), board.to_string());
+    fields.insert(
+        "board".into(),
+        serde_json::json!({"shortname": board}).to_string(),
+    );
+    fields.insert("board_short".into(), board.to_string());
     if !num.is_empty() {
         fields.insert("num".into(), num);
     }
@@ -239,17 +243,24 @@ async fn resolve_post_item(
     if !timestamp_ms.is_empty() {
         fields.insert("timestamp_ms".into(), timestamp_ms.to_string());
     }
+    let timestamp = post
+        .get("timestamp")
+        .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
+        .unwrap_or_default();
+    if !timestamp.is_empty() {
+        fields.insert("timestamp".into(), timestamp);
+    }
     if let Some(hint) = search_hint.filter(|s| !s.is_empty()) {
         fields.insert("search".into(), hint.to_string());
     }
-    fields.insert(
-        "filename".into(),
-        if timestamp_ms.is_empty() {
-            fname_stem.to_string()
-        } else {
-            format!("{timestamp_ms} {fname_stem}")
-        },
-    );
+    fields.insert("filename_media".into(), fname_stem.to_string());
+    fields.insert("filename".into(), fname_stem.to_string());
+    if let Some(title) = post.get("title").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        fields.insert("title".into(), title.to_string());
+    }
+    if let Some(comment) = post.get("comment").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        fields.insert("comment".into(), comment.to_string());
+    }
     if !ext_from_media.is_empty() {
         fields.insert("extension".into(), ext_from_media.to_string());
     }
@@ -294,6 +305,18 @@ impl Extractor for FoolfuukaExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{timestamp_ms} {filename_media}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{board[shortname]}_{num}_{timestamp}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported FoolFuuka URL"))?;
         match mode {
@@ -319,7 +342,11 @@ impl Extractor for FoolfuukaExtractor {
                 }
                 let mut items = Vec::new();
                 for post in &posts {
-                    if let Some(item) = resolve_post_item(ctx, post, site, root, None).await {
+                    if let Some(mut item) = resolve_post_item(ctx, post, site, root, None).await {
+                        item.fields.insert(
+                            "_directory_format".into(),
+                            "{category}/{board[shortname]}/{thread_num} {title|comment[:50]}".into(),
+                        );
                         items.push(item);
                     }
                 }
@@ -380,9 +407,13 @@ impl Extractor for FoolfuukaExtractor {
                         .cloned()
                         .unwrap_or_default();
                     for post in &posts {
-                        if let Some(item) =
+                        if let Some(mut item) =
                             resolve_post_item(ctx, post, site, root, search_text.as_deref()).await
                         {
+                            item.fields.insert(
+                                "_directory_format".into(),
+                                "{category}/search/{search}".into(),
+                            );
                             items.push(item);
                         }
                     }
@@ -415,7 +446,11 @@ impl Extractor for FoolfuukaExtractor {
                         break;
                     }
                     for post in posts {
-                        if let Some(item) = resolve_post_item(ctx, post, site, root, None).await {
+                        if let Some(mut item) = resolve_post_item(ctx, post, site, root, None).await {
+                            item.fields.insert(
+                                "_directory_format".into(),
+                                "{category}/{board}/gallery".into(),
+                            );
                             items.push(item);
                         }
                     }
