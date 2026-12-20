@@ -144,6 +144,15 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     flipped LeakGallery, Okporn, Pornstars.tube, and S3ndpics to `working`;
     the other four observed request/timeout/empty/inconsistent results and stay
     `upstream-blocked` with run-specific rationales.
+  - Continuation batch C16 (small utility/gallery modules): Noop,
+    Directlink, Recursive, URLGalleries, SxyPix, Lexica, TMOHentai, and
+    HentaiCosplays adopt their pinned formats (including disabled archives
+    for Noop/Recursive, GalleryExtractor defaults for URLGalleries/SxyPix/
+    TMOHentai, Lexica search tags, and HentaiCosplays site/filename fields)
+    with golden tests. Live smoke (GitHub runs 50563235890, 50563911198)
+    keeps Directlink/Noop/Recursive `working`; the other five observed
+    request/timeout/403 failures and stay `upstream-blocked` with
+    run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -159,8 +168,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50561219182` on commit
-`094e799` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50563445201` on commit
+`27c85fe` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

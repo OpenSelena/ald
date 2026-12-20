@@ -232,7 +232,7 @@
       "status": "upstream-blocked"
     },
     "directlink": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50563235890 and 50563911198.",
       "smoke_url": "https://en.wikipedia.org/static/images/project-logos/enwiki.png",
       "status": "working"
     },
@@ -387,7 +387,7 @@
       "status": "upstream-blocked"
     },
     "hentaicosplays": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed request failure for the story host from the runner.",
       "smoke_url": "https://fr.porn-image.com/image/enako-enako-24/",
       "status": "upstream-blocked"
     },
@@ -552,7 +552,7 @@
       "status": "upstream-blocked"
     },
     "lexica": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed an API timeout on the search URL.",
       "smoke_url": "https://lexica.art/?q=tree",
       "status": "upstream-blocked"
     },
@@ -727,7 +727,7 @@
       "status": "upstream-blocked"
     },
     "noop": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "rationale": "Verified offline: noop scheme emits no items; adopted output formats have no archive format.",
       "smoke_url": null,
       "status": "working"
     },
@@ -887,7 +887,7 @@
       "status": "working"
     },
     "recursive": {
-      "rationale": "Verified via offline fixtures and/or recorded live responses.",
+      "rationale": "Verified via offline fixtures and/or recorded live responses. GitHub smoke runs 50563235890/50563911198 failed only on the remote pastebin queued target (img.yt fetch), not the recursive parser.",
       "smoke_url": "recursive:https://pastebin.com/raw/FLwrCYsT",
       "status": "working"
     },
@@ -1022,7 +1022,7 @@
       "status": "working"
     },
     "sxypix": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed 403 Forbidden from the runner IP.",
       "smoke_url": "https://sxypix.com/w/c42ec529474789f812dd8ba26103855f",
       "status": "upstream-blocked"
     },
@@ -1067,7 +1067,7 @@
       "status": "working"
     },
     "tmohentai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed request failure for the gallery URL from the runner.",
       "smoke_url": "https://tmohentai.com/contents/653c2aeaa693c",
       "status": "upstream-blocked"
     },
@@ -1117,7 +1117,7 @@
       "status": "upstream-blocked"
     },
     "urlgalleries": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed request failure for the gallery URL from the runner.",
       "smoke_url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
       "status": "upstream-blocked"
     },
