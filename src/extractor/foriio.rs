@@ -75,6 +75,13 @@ fn work_to_extraction(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let author_json = work
+        .get("author")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({"id": "", "screen_name": user.clone()}))
+        .to_string();
+    let work_id = id.to_string();
 
     let mut items = Vec::new();
     let mut queue = Vec::new();
@@ -117,11 +124,17 @@ fn work_to_extraction(
         let count = videos.len();
         for (idx, v) in videos.iter().enumerate() {
             let num = idx + 1;
+            let file_id = v
+                .get("video_id")
+                .and_then(|x| x.as_str().map(str::to_string).or_else(|| x.as_u64().map(|n| n.to_string())))
+                .or_else(|| v.get("title").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_else(|| num.to_string());
             if allow_videos {
                 if let Some(u) = v.get("url").and_then(Value::as_str) {
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "foriio".into());
                     fields.insert("id".into(), id.to_string());
+                    fields.insert("file_id".into(), file_id.clone());
                     fields.insert("title".into(), title.clone());
                     fields.insert("user".into(), user.clone());
                     fields.insert("num".into(), num.to_string());
@@ -142,8 +155,11 @@ fn work_to_extraction(
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "foriio".into());
                     fields.insert("id".into(), id.to_string());
+                    fields.insert("file_id".into(), file_id.clone());
                     fields.insert("title".into(), title.clone());
                     fields.insert("user".into(), user.clone());
+                    fields.insert("num".into(), num.to_string());
+                    fields.insert("count".into(), count.to_string());
                     fields.insert("filename".into(), format!("foriio_{id}_{num:02}_preview"));
                     fields.insert("extension".into(), ext);
                     items.push(MediaItem {
@@ -158,11 +174,17 @@ fn work_to_extraction(
         let count = sounds.len();
         for (idx, s) in sounds.iter().enumerate() {
             let num = idx + 1;
+            let file_id = s
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| num.to_string());
             if allow_audio {
                 if let Some(u) = s.get("url").and_then(Value::as_str) {
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "foriio".into());
                     fields.insert("id".into(), id.to_string());
+                    fields.insert("file_id".into(), file_id.clone());
                     fields.insert("title".into(), title.clone());
                     fields.insert("user".into(), user.clone());
                     fields.insert("num".into(), num.to_string());
@@ -178,7 +200,9 @@ fn work_to_extraction(
             }
         }
     } else if let Some(articles) = work.get("web_articles").and_then(Value::as_array) {
-        for a in articles {
+        let count = articles.len();
+        for (idx, a) in articles.iter().enumerate() {
+            let num = idx + 1;
             if allow_external {
                 if let Some(u) = a.get("url").and_then(Value::as_str) {
                     queue.push(u.to_string());
@@ -191,7 +215,10 @@ fn work_to_extraction(
                     let mut fields = BTreeMap::new();
                     fields.insert("category".into(), "foriio".into());
                     fields.insert("id".into(), id.to_string());
+                    fields.insert("file_id".into(), title.clone());
                     fields.insert("title".into(), title.clone());
+                    fields.insert("num".into(), num.to_string());
+                    fields.insert("count".into(), count.to_string());
                     fields.insert("user".into(), user.clone());
                     fields.insert("filename".into(), format!("foriio_{id}_preview"));
                     fields.insert("extension".into(), ext);
@@ -209,6 +236,14 @@ fn work_to_extraction(
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "foriio".into());
         fields.insert("id".into(), id.to_string());
+        let copy_id = match work.pointer("/copy_writing/id") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        fields.insert("file_id".into(), copy_id);
+        fields.insert("num".into(), "1".into());
+        fields.insert("count".into(), "1".into());
         fields.insert("title".into(), title);
         fields.insert("user".into(), user);
         fields.insert("filename".into(), format!("foriio_{id}"));
@@ -220,6 +255,19 @@ fn work_to_extraction(
         });
     }
 
+    for item in &mut items {
+        item.fields
+            .entry("author".into())
+            .or_insert_with(|| author_json.clone());
+        item.fields
+            .entry("work_id".into())
+            .or_insert_with(|| work_id.clone());
+        if !date.is_empty() {
+            item.fields
+                .entry("date".into())
+                .or_insert_with(|| date.clone());
+        }
+    }
     Extraction { items, queue }
 }
 
@@ -235,6 +283,18 @@ impl Extractor for ForiioExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{author[screen_name]} ({author[id]})/{date:%Y-%m-%d} {title[b:230]} ({work_id})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>02} {file_id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{work_id}/{file_id}/{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

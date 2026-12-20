@@ -47,7 +47,7 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-fn post_to_items(post: &Value) -> Vec<MediaItem> {
+fn post_to_items(post: &Value, folder_mode: bool) -> Vec<MediaItem> {
     let id = post
         .get("id")
         .and_then(|v| v.as_u64().map(|n| n.to_string()).or_else(|| v.as_str().map(str::to_string)))
@@ -87,11 +87,27 @@ fn post_to_items(post: &Value) -> Vec<MediaItem> {
         if !id.is_empty() {
             fields.insert("id".into(), id.clone());
         }
-        if !user.is_empty() {
-            fields.insert("user".into(), user.to_string());
-        }
-        if !folder.is_empty() {
-            fields.insert("folder".into(), folder.to_string());
+        let user_obj = post
+            .get("user")
+            .filter(|v| v.is_object())
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({"username": user}));
+        fields.insert("user".into(), user_obj.to_string());
+        let folder_obj = post
+            .get("folder")
+            .filter(|v| v.is_object())
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({"name": folder}));
+        fields.insert("folder".into(), folder_obj.to_string());
+        if folder_mode {
+            fields.insert(
+                "_directory_format".into(),
+                "{category}/{user[username]}/{folder[name]}".into(),
+            );
+            fields.insert(
+                "_archive_format".into(),
+                "f{folder[id]}_{id}_{num}".into(),
+            );
         }
         if !title.is_empty() {
             fields.insert("title".into(), title.to_string());
@@ -117,7 +133,7 @@ fn post_to_items(post: &Value) -> Vec<MediaItem> {
     items
 }
 
-async fn paginate_endpoint(ctx: &Ctx<'_>, base: &str) -> Result<Vec<MediaItem>> {
+async fn paginate_endpoint(ctx: &Ctx<'_>, base: &str, folder_mode: bool) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     let mut page = 1u64;
     for _ in 0..200 {
@@ -130,7 +146,7 @@ async fn paginate_endpoint(ctx: &Ctx<'_>, base: &str) -> Result<Vec<MediaItem>> 
                 break;
             }
             for post in arr {
-                items.extend(post_to_items(post));
+                items.extend(post_to_items(post, folder_mode));
             }
         } else {
             break;
@@ -165,6 +181,18 @@ impl Extractor for PiczelExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[username]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{title}_{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Piczel URL"))?;
         let items = match mode {
@@ -173,13 +201,13 @@ impl Extractor for PiczelExtractor {
                     .client
                     .get_json(&format!("{API_ROOT}/gallery/{id}"), &[])
                     .await?;
-                post_to_items(&post)
+                post_to_items(&post, false)
             }
             Mode::User { user } => {
-                paginate_endpoint(ctx, &format!("{API_ROOT}/users/{user}/gallery")).await?
+                paginate_endpoint(ctx, &format!("{API_ROOT}/users/{user}/gallery"), false).await?
             }
             Mode::Folder { folder_id } => {
-                paginate_endpoint(ctx, &format!("{API_ROOT}/gallery/folder/{folder_id}/page")).await?
+                paginate_endpoint(ctx, &format!("{API_ROOT}/gallery/folder/{folder_id}/page"), true).await?
             }
         };
         Ok(Extraction {
@@ -217,7 +245,7 @@ mod tests {
                 { "image": { "url": "https://piczel.tv/img/2.jpg" } }
             ]
         });
-        let items = post_to_items(&post);
+        let items = post_to_items(&post, false);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://piczel.tv/img/1.png");
         assert_eq!(items[1].fields.get("num").map(String::as_str), Some("1"));

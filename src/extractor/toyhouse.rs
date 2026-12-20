@@ -183,15 +183,11 @@ impl Extractor for ToyhouseExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}/{user|artists!S}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 

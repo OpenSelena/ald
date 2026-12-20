@@ -88,6 +88,10 @@ impl Extractor for WallpapercaveExtractor {
         is_valid_url(url)
     }
 
+    fn archive_format(&self) -> &'static str {
+        ""
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         if !is_valid_url(&url) {
             return Err(anyhow!("unsupported WallpaperCave URL"));

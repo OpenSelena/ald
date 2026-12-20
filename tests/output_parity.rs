@@ -227,6 +227,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("nudostar", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
         ("ytdl", "{category}/{subcategory}", "{title}-{id}.{extension}", "{extractor_key} {id}"),
         ("generic", "{category}/{subcategory}/{path}", "{filename}.{extension}", "{imageurl}"),
+        // Continuation batch C14 (art/photo platforms)
+        ("picarto", "{category}/{channel[name]}", "{id} {title}.{extension}", "{id}"),
+        ("piczel", "{category}/{user[username]}", "{category}_{id}_{title}_{num:>02}.{extension}", "{id}_{num}"),
+        ("toyhouse", "{category}/{user|artists!S}", "{filename}.{extension}", "{id}"),
+        ("pexels", "{category}", "{filename}.{extension}", "{id}"),
+        ("photovogue", "{category}/{photographer[id]} {photographer[name]}", "{id} {title}.{extension}", "{id}"),
+        ("foriio", "{category}/{author[screen_name]} ({author[id]})/{date:%Y-%m-%d} {title[b:230]} ({work_id})", "{num:>02} {file_id}.{extension}", "{work_id}/{file_id}/{num}"),
+        ("arena", "{category}/{user[full_name]} ({user[id]})/{channel[title]} ({channel[id]})", "{num:>03}{block[id]:? //}.{extension}", "{channel[id]}/{block[id]}"),
+        ("wallpapercave", "{category}", "{filename}.{extension}", ""),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -408,6 +417,16 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("nudostar", vec![("category", "nudostar"), ("gallery_id", "slug"), ("title", "Title"), ("num", "2"), ("extension", "jpg")], "nudostar/slug Title", "nudostar_slug_002.jpg", "slug_2"),
         ("ytdl", vec![("category", "ytdl"), ("subcategory", "default"), ("title", "Trailer"), ("id", "abc"), ("extractor_key", "YoutubeDL"), ("extension", "mp4")], "ytdl/default", "Trailer-abc.mp4", "YoutubeDL abc"),
         ("generic", vec![("category", "generic"), ("subcategory", "default"), ("path", "a/b"), ("filename", "img"), ("imageurl", "https://x/y.jpg"), ("extension", "jpg")], "generic/default/a/b", "img.jpg", "https://x/y.jpg"),
+        ("picarto", vec![("category", "picarto"), ("channel", r#"{"name":"alice"}"#), ("id", "100"), ("title", "Portrait"), ("extension", "png")], "picarto/alice", "100 Portrait.png", "100"),
+        ("piczel", vec![("category", "piczel"), ("user", r#"{"username":"alice"}"#), ("id", "99"), ("title", "Sketchbook"), ("num", "1"), ("extension", "png")], "piczel/alice", "piczel_99_Sketchbook_01.png", "99_1"),
+        ("piczel", vec![("category", "piczel"), ("user", r#"{"username":"alice"}"#), ("folder", r#"{"id":"7","name":"Folder"}"#), ("id", "99"), ("title", "Sketchbook"), ("num", "1"), ("extension", "png"), ("_directory_format", "{category}/{user[username]}/{folder[name]}"), ("_archive_format", "f{folder[id]}_{id}_{num}")], "piczel/alice/Folder", "piczel_99_Sketchbook_01.png", "f7_99_1"),
+        ("toyhouse", vec![("category", "toyhouse"), ("user", "alice"), ("filename", "img"), ("id", "123"), ("extension", "png")], "toyhouse/alice", "img.png", "123"),
+        ("pexels", vec![("category", "pexels"), ("filename", "sunset"), ("id", "999"), ("extension", "jpg")], "pexels", "sunset.jpg", "999"),
+        ("pexels", vec![("category", "pexels"), ("collection", "nature-a1b2c3"), ("filename", "photo"), ("id", "1"), ("extension", "jpg"), ("_directory_format", "{category}/Collections/{collection}")], "pexels/Collections/nature-a1b2c3", "photo.jpg", "1"),
+        ("photovogue", vec![("category", "photovogue"), ("photographer", r#"{"id":"12345","name":"Jane Doe"}"#), ("id", "42"), ("title", "Autumn Light"), ("extension", "jpg")], "photovogue/12345 Jane Doe", "42 Autumn Light.jpg", "42"),
+        ("foriio", vec![("category", "foriio"), ("author", r#"{"screen_name":"Alice","id":"42"}"#), ("date", "2024-05-06T00:00:00Z"), ("title", "Work"), ("work_id", "123"), ("num", "2"), ("file_id", "f1"), ("extension", "jpg")], "foriio/Alice (42)/2024-05-06 Work (123)", "02 f1.jpg", "123/f1/2"),
+        ("arena", vec![("category", "arena"), ("user", r#"{"full_name":"Evan Collins","id":"12"}"#), ("channel", r#"{"title":"Cassette Futurism","id":"99"}"#), ("block", r#"{"id":"1001"}"#), ("num", "1"), ("extension", "pdf")], "arena/Evan Collins (12)/Cassette Futurism (99)", "001 1001.pdf", "99/1001"),
+        ("wallpapercave", vec![("category", "wallpapercave"), ("filename", "wallpaper"), ("extension", "jpg")], "wallpapercave", "wallpaper.jpg", ""),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

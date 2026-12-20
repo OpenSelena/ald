@@ -73,6 +73,14 @@ fn api_headers() -> [(&'static str, &'static str); 7] {
     ]
 }
 
+fn nameext_from_name(raw: &str) -> (String, String) {
+    let tail = raw.split(['?', '#']).next().unwrap_or(raw).rsplit('/').next().unwrap_or(raw);
+    match tail.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), ext.to_ascii_lowercase()),
+        None => (tail.to_string(), String::new()),
+    }
+}
+
 fn post_to_item(raw: &Value, folder_hint: &str) -> Option<MediaItem> {
     let post = raw.get("attributes").unwrap_or(raw);
     let id = post
@@ -81,17 +89,40 @@ fn post_to_item(raw: &Value, folder_hint: &str) -> Option<MediaItem> {
         .or_else(|| raw.get("id").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_default();
 
-    let (dl_url, ext) = if let Some(img) = post.get("image") {
+    let (dl_url, filename, ext) = if let Some(img) = post.get("image") {
         let dl = img.get("download_link").and_then(Value::as_str)?;
         let clean = dl.split('?').next().unwrap_or(dl).to_string();
-        let e = extension_from_url(&clean).unwrap_or_else(|| "jpg".into());
-        (clean, e)
+        let dl_name = Url::parse(dl)
+            .ok()
+            .and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "dl")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .filter(|s| !s.is_empty());
+        let (mut stem, mut e) = dl_name
+            .as_deref()
+            .map(nameext_from_name)
+            .unwrap_or_else(|| nameext_from_name(&clean));
+        if e.is_empty() {
+            e = extension_from_url(&clean).unwrap_or_else(|| "jpg".into());
+        }
+        if stem.is_empty() {
+            stem = id.clone();
+        }
+        (clean, stem, e)
     } else {
         let vid = post.get("video")?;
         let dl = vid.get("download_link").and_then(Value::as_str)?.to_string();
         let src = vid.get("src").and_then(Value::as_str).unwrap_or(&dl);
-        let e = extension_from_url(src).unwrap_or_else(|| "mp4".into());
-        (dl, e)
+        let (mut stem, mut e) = nameext_from_name(src);
+        if e.is_empty() {
+            e = extension_from_url(src).unwrap_or_else(|| "mp4".into());
+        }
+        if stem.is_empty() {
+            stem = id.clone();
+        }
+        (dl, stem, e)
     };
 
     let user = post
@@ -100,11 +131,16 @@ fn post_to_item(raw: &Value, folder_hint: &str) -> Option<MediaItem> {
         .filter(|s| !s.is_empty())
         .unwrap_or(folder_hint)
         .to_string();
+    let user_obj = post
+        .get("user")
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({"slug": user}));
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "pexels".into());
-    fields.insert("id".into(), id.clone());
-    fields.insert("user".into(), user);
-    fields.insert("filename".into(), id);
+    fields.insert("id".into(), id);
+    fields.insert("user".into(), user_obj.to_string());
+    fields.insert("filename".into(), filename);
     fields.insert("extension".into(), ext);
     Some(MediaItem {
         url: dl_url,
@@ -118,6 +154,8 @@ async fn paginate_v3(
     endpoint: &str,
     extra: &[(&str, &str)],
     folder_hint: &str,
+    meta_fields: &[(&str, &str)],
+    directory_override: Option<&str>,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
     for page in 1..=100u64 {
@@ -133,7 +171,13 @@ async fn paginate_v3(
         let resp = ctx.client.get_json(url.as_str(), &api_headers()).await?;
         if let Some(arr) = resp.get("data").and_then(Value::as_array) {
             for post in arr {
-                if let Some(item) = post_to_item(post, folder_hint) {
+                if let Some(mut item) = post_to_item(post, folder_hint) {
+                    for (k, v) in meta_fields {
+                        item.fields.insert((*k).into(), (*v).to_string());
+                    }
+                    if let Some(dir) = directory_override {
+                        item.fields.insert("_directory_format".into(), dir.to_string());
+                    }
                     items.push(item);
                 }
             }
@@ -193,8 +237,15 @@ impl Extractor for PexelsExtractor {
                 })
             }
             Mode::Collection { id, slug } => {
-                let items =
-                    paginate_v3(ctx, &format!("/v3/collections/{id}/media"), &[], &slug).await?;
+                let items = paginate_v3(
+                    ctx,
+                    &format!("/v3/collections/{id}/media"),
+                    &[],
+                    &slug,
+                    &[("collection", slug.as_str()), ("collection_id", id.as_str())],
+                    Some("{category}/Collections/{collection}"),
+                )
+                .await?;
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -212,6 +263,8 @@ impl Extractor for PexelsExtractor {
                         ("sort", "popular"),
                     ],
                     &query,
+                    &[("search_tags", query.as_str())],
+                    Some("{category}/Searches/{search_tags}"),
                 )
                 .await?;
                 Ok(Extraction {
@@ -220,8 +273,15 @@ impl Extractor for PexelsExtractor {
                 })
             }
             Mode::User { id } => {
-                let items =
-                    paginate_v3(ctx, &format!("/v3/users/{id}/media/recent"), &[], &id).await?;
+                let items = paginate_v3(
+                    ctx,
+                    &format!("/v3/users/{id}/media/recent"),
+                    &[],
+                    &id,
+                    &[],
+                    Some("{category}/@{user[slug]}"),
+                )
+                .await?;
                 Ok(Extraction {
                     items,
                     queue: Vec::new(),
@@ -231,15 +291,11 @@ impl Extractor for PexelsExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 }
 
@@ -270,6 +326,7 @@ mod tests {
         });
         let item = post_to_item(&raw, "alice").unwrap();
         assert_eq!(item.url, "https://images.pexels.com/photos/999/pexels-photo-999.jpeg");
-        assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpeg"));
+        assert_eq!(item.fields.get("extension").map(String::as_str), Some("jpg"));
+        assert_eq!(item.fields.get("filename").map(String::as_str), Some("sunset"));
     }
 }

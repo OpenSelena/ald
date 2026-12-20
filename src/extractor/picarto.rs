@@ -65,7 +65,11 @@ fn push_image_item(
     let url = format!("{IMG_BASE}{img_name}");
     let mut fields = BTreeMap::new();
     fields.insert("category".into(), "picarto".into());
-    fields.insert("channel".into(), channel.to_string());
+    fields.insert(
+        "channel".into(),
+        serde_json::json!({"name": channel}).to_string(),
+    );
+    fields.insert("channel_name".into(), channel.to_string());
     if !id.is_empty() {
         fields.insert("id".into(), id.clone());
     }
@@ -125,6 +129,18 @@ impl Extractor for PicartoExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_username(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{channel[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

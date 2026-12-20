@@ -128,9 +128,13 @@ fn parse_photo_item(photo: &Value, fallback_user_id: &str, referer: &str) -> Opt
     if !date.is_empty() {
         fields.insert("date".into(), date);
     }
-    fields.insert("photographer_id".into(), photographer_id);
-    fields.insert("photographer_name".into(), photographer_name);
-    fields.insert("photographer".into(), photographer);
+    fields.insert("photographer_id".into(), photographer_id.clone());
+    fields.insert("photographer_name".into(), photographer_name.clone());
+    fields.insert(
+        "photographer".into(),
+        serde_json::json!({"id": photographer_id, "name": photographer_name}).to_string(),
+    );
+    fields.insert("photographer_label".into(), photographer);
     fields.insert("filename".into(), filename);
     fields.insert("extension".into(), extension);
 
@@ -186,11 +190,15 @@ impl Extractor for PhotovogueExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{photographer}"
+        "{category}/{photographer[id]} {photographer[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -280,6 +288,9 @@ mod tests {
         assert_eq!(items[0].fields["title"], "Autumn Light");
         assert_eq!(items[0].fields["filename"], "42 Autumn Light");
         assert_eq!(items[0].fields["extension"], "jpg");
-        assert_eq!(items[0].fields["photographer"], "12345 Jane Doe");
+        assert_eq!(
+            items[0].fields["photographer"],
+            r#"{"id":"12345","name":"Jane Doe"}"#
+        );
     }
 }

@@ -139,11 +139,23 @@ fn parse_contents_blocks(contents: &[Value], meta: &ChannelMeta, start_num: usiz
 
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "arena".into());
-        fields.insert("channel".into(), meta.channel_slug.clone());
+        fields.insert("channel_slug".into(), meta.channel_slug.clone());
+        fields.insert(
+            "channel".into(),
+            serde_json::json!({"id": meta.channel_id.clone(), "title": meta.channel_title.clone()}).to_string(),
+        );
         fields.insert("channel_id".into(), meta.channel_id.clone());
         fields.insert("channel_title".into(), meta.channel_title.clone());
         fields.insert("user_id".into(), meta.user_id.clone());
         fields.insert("user_name".into(), meta.user_name.clone());
+        fields.insert(
+            "user".into(),
+            serde_json::json!({"id": meta.user_id.clone(), "full_name": meta.user_name.clone()}).to_string(),
+        );
+        fields.insert(
+            "block".into(),
+            serde_json::json!({"id": block_id.clone()}).to_string(),
+        );
         if !meta.date.is_empty() {
             fields.insert("channel_date".into(), meta.date.clone());
         }
@@ -197,11 +209,15 @@ impl Extractor for ArenaExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user_name}/{channel_title}"
+        "{category}/{user[full_name]} ({user[id]})/{channel[title]} ({channel[id]})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}{block[id]:? //}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{channel_id}_{id}"
+        "{channel[id]}/{block[id]}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
