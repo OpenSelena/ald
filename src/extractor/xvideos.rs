@@ -222,8 +222,7 @@ impl Extractor for XvideosExtractor {
         }
         Ok(out.queue)
     }
-
-
+}
 
 async fn extract_xvideos_impl(
     ctx: &Ctx<'_>,
