@@ -89,7 +89,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     (GitHub runs 50534739862, 50536360182) flipped BBC, Blogger, HatenaBlog,
     Livedoor, and Lofter to `working`; Pixnet's new /albums layout and Weibo's
     403 ajax response stay `upstream-blocked` with run-specific rationales.
-    Plurk remains excluded as a queue-only extractor without item formats.
+    Plurk was subsequently adopted in C25 as a queue-only extractor with
+    default directory/filename formats and archive disabled.
   - Continuation batch C9 (remaining image/file hosts): Erome, Cyberdrop,
     Cyberfile, Imagepond, ImageShack, Imgth, Imgpile, and Koofr adopt their
     pinned formats (including Cyberdrop media directory override, ImageShack
@@ -175,6 +176,63 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     50570955836, 50572620522) flipped FoolFuuka, LynxChan, and Vichan to
     `working`; the other five observed 403/timeout/400/request failures and
     stay `upstream-blocked` with run-specific rationales.
+  - Continuation batch C20 (manga readers part 3): HentaiHere, WeebDex,
+    Rawkuma, MangaReader, Hentai2Read, Dandadan, MyHentaiGallery, and Imhentai
+    adopt their pinned formats (including ChapterExtractor defaults and
+    reader-specific metadata normalization) with golden tests. Live smoke (GitHub runs 50582527414,
+    50583176030) flipped Dandadan and Imhentai to `working`; the other six
+    observed empty/DNS/timeout/403/522 failures and stay `upstream-blocked`
+    with run-specific rationales.
+  - Continuation batch C21 (misc galleries): Kabeuchi, GirlsReleased, Picazor,
+    Furry34, Pictoa, Issuu, WikiArt, Seiga, Pillowfort, and Vanillarock adopt
+    their pinned formats (including nested document metadata for Issuu,
+    Pillowfort post/title fallbacks, and Seiga gallery defaults) with golden
+    tests. Live smoke (GitHub runs 50582532041, 50583181246 and 50584930657,
+    50586188823) flipped Furry34, Pictoa, Seiga, and Vanillarock to `working`;
+    the other six observed 403/user-not-found/404/empty/invalid-JSON failures
+    and stay `upstream-blocked` with run-specific rationales.
+  - Continuation batch C22 (adult/archive galleries): ArcaLive, Poringa,
+    Nozomi, Tungsten, Vipergirls, Slickpic, TheHentaiWorld, NSFWAlbum,
+    JoyReactor, and DankeFuerLesen adopt their pinned formats (including
+    per-mode directory/archive overrides, nested user/album/tag metadata, and
+    chapter extraction formats) with golden tests. Live smoke (GitHub runs
+    50582541324, 50583186417, 50584930657, 50586188823, 50586202087,
+    50586206458, 50586197965, 50586726490) flipped Poringa, Tungsten,
+    Vipergirls, NSFWAlbum, JoyReactor, and DankeFuerLesen to `working`; the
+    other four observed 403/timeouts; Nozomi's home URL smoke was cancelled
+    after ~82s and remains `upstream-blocked`.
+  - Continuation batch C23 (misc social/archive galleries): Tumblrgallery,
+    NekoHouse, Shimmie2, Yiffverse, AGNPH, SmugMug, Filester, Turbo, Pholder,
+    and Shopify adopt their pinned formats (including search/tag/playlist
+    overrides, SmugMug nested user/album/image JSON, Filester folder
+    overrides, Turbo album-less overrides, Pholder subreddit naming, and
+    Shopify collection/product JSON) with golden tests. Live smoke (GitHub
+    runs 50582541324, 50583186417, 50582545902, 50583191843) flipped
+    Yiffverse, Filester, Turbo, and Shopify to `working`; the other six
+    observed 403/timeout/DNS/404 failures and stay `upstream-blocked`.
+  - Continuation batch C24 (manga/social/adult parity): AllPornComic, Behance,
+    Bellazon, Bilibili, Discord, Fansly, Lolisafe, Luscious, and Naver Blog
+    adopt their pinned formats (including allporncomic JSON path slicing,
+    Behance owners joins, Bellazon nested thread/post JSON, Discord server/DM/
+    asset overrides, Fansly nested account/file JSON, Lolisafe album naming,
+    Luscious nested album JSON, and Naver Blog nested blog/post/date parsing)
+    with golden tests. Live smoke (GitHub runs 50582545902, 50583191843,
+    50582550838, 50583584597) flipped Behance and Bilibili to `working`;
+    Naver Blog observed timeout; Lolisafe skipped (category-prefixed
+    requirement), Discord and Fansly remain `auth-required`, and the other
+    modules observed 403/404/timeout failures with run-specific rationales.
+  - Continuation batch C25 (final social/helper extractors): Naver Chzzk,
+    OAuth, Pinterest, Plurk, Pornhub, Scrolller, Sex.com, SimplyHentai, and
+    URL shortener adopt their pinned formats (including Naver Chzzk nested
+    user JSON, Pinterest mode-specific board/section/search/user/related
+    overrides, Pornhub gallery/gif overrides, Scrolller user override,
+    Sex.com folder-mode overrides, and queue-only helper defaults with
+    archives disabled) with golden tests. Live smoke (GitHub runs 50582550838,
+    50583584597, 50582555524, 50583591502) flipped Naver Chzzk, Pinterest,
+    Plurk, Scrolller, and Sex.com to `working`; OAuth remains `auth-required`,
+    Pornhub observed 404, SimplyHentai Cloudflare 403, and URL shortener's
+    resolved target had no registered extractor, so they remain
+    `upstream-blocked`.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -189,16 +247,16 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
-and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50572372091` on commit
-`0aca735` (superseding earlier closeout runs as batches land).
+and `cargo clippy --all-targets -- -D warnings`. Final green code CI run:
+`https://github.com/OpenSelena/ald/actions/runs/50582128904` on commit
+`709f85b` (superseding earlier closeout runs as batches land); the subsequent
+manifest/report closeout commit is validated by required CI as well.
 
 ## Remaining known limitations
 
-- Modules still marked `excluded` in `docs/output-parity.md` retain their
-  legacy ALD layout/defaults; each is explicitly documented rather than
-  silently claimed as gallery-dl output parity. They can be migrated in
-  follow-up family-specific batches without changing the adopted modules.
+- Modules still marked `excluded` in `docs/output-parity.md` are explicit
+  permanent exclusions for gallery-dl modules without an ALD extractor source
+  module; each is documented rather than silently claimed as output parity.
 - Live network smoke tests remain subject to auth-required or upstream-blocked
   statuses recorded in `tests/live/platform_manifest.json`; CI validation is
   offline-only as required.

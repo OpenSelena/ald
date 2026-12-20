@@ -62,7 +62,7 @@
       "status": "upstream-blocked"
     },
     "agnph": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://agn.ph/gallery/post/?search=azuu",
       "status": "upstream-blocked"
     },
@@ -72,7 +72,7 @@
       "status": "upstream-blocked"
     },
     "allporncomic": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
       "status": "upstream-blocked"
     },
@@ -82,7 +82,7 @@
       "status": "upstream-blocked"
     },
     "arcalive": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50584930657/50586188823 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://arca.live/b/arknights",
       "status": "upstream-blocked"
     },
@@ -117,19 +117,19 @@
       "status": "working"
     },
     "behance": {
-      "rationale": "Offline contract tests cover complete profile/moodboard GraphQL queries, project metadata, and module filtering; live smoke verification pending.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 11 URLs in GitHub smoke runs 50582545902/50583191843.",
       "smoke_url": "https://www.behance.net/alexstrohl",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "bellazon": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://www.bellazon.com/main/forum/3-actresses/",
       "status": "upstream-blocked"
     },
     "bilibili": {
-      "rationale": "Offline article, user-feed, blocked-article, and livephoto regression tests cover state extraction and risk-control retry behavior; live smoke verification pending.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 103 URLs in GitHub smoke runs 50582550838/50583584597.",
       "smoke_url": "https://space.bilibili.com/405279279/article",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "blogger": {
       "rationale": "Live-verified 2026-12-20: label search smoke URL extracted 201 items in GitHub smoke runs 50534739862 and 50536360182.",
@@ -212,14 +212,14 @@
       "status": "upstream-blocked"
     },
     "dandadan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 1 URL in GitHub smoke runs 50582527414/50583176030.",
       "smoke_url": "https://dandadan.net/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "dankefuerslesen": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 4 URLs in GitHub smoke runs 50582541324/50583186417.",
       "smoke_url": "https://danke.moe/read/manga/awana-chan-wa-kyou-mo-shiawase/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "desktopography": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed connection reset from the runner.",
@@ -237,7 +237,7 @@
       "status": "working"
     },
     "discord": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. GitHub smoke runs 50582550838/50583584597 observed missing API token.",
       "smoke_url": "https://discord.com/channels/1067148002722062416/search?from=429235270664060948",
       "status": "auth-required"
     },
@@ -277,7 +277,7 @@
       "status": "upstream-blocked"
     },
     "fansly": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources.",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. GitHub smoke runs 50582550838/50583584597 observed empty results without a configured token.",
       "smoke_url": "https://fansly.com/Oliviaus/media",
       "status": "auth-required"
     },
@@ -302,9 +302,9 @@
       "status": "upstream-blocked"
     },
     "filester": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582545902/50583191843.",
       "smoke_url": "https://filester.me/d/aPc9D5g",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "fitnakedgirls": {
       "rationale": "Live-verified 2026-12-20: blog smoke URL extracted 10 items in GitHub smoke runs 50552409445 and 50552899169.",
@@ -337,9 +337,9 @@
       "status": "upstream-blocked"
     },
     "furry34": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 6000 items in GitHub smoke runs 50582532041/50583181246.",
       "smoke_url": "https://furry34.com/dariana_%2528quetzaly%2529%257Canimated?type=video",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "fuskator": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 observed request failure for fuskator from the runner.",
@@ -362,7 +362,7 @@
       "status": "working"
     },
     "girlsreleased": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://girlsreleased.com/model/11545/Ariana%20Regent",
       "status": "upstream-blocked"
     },
@@ -382,7 +382,7 @@
       "status": "working"
     },
     "hentai2read": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://hentai2read.com/amazon_elixir/",
       "status": "upstream-blocked"
     },
@@ -392,7 +392,7 @@
       "status": "upstream-blocked"
     },
     "hentaihere": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed empty success with no items or queued URLs.",
       "smoke_url": "https://hentaihere.com/m/S13812",
       "status": "upstream-blocked"
     },
@@ -462,9 +462,9 @@
       "status": "working"
     },
     "imhentai": {
-      "rationale": "Offline regressions cover gallery metadata parsing, MirHentai/Mirror hosts, fallback image extension chains, and listing pagination; live status pending smoke.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 28 URLs in GitHub smoke runs 50582527414/50583176030.",
       "smoke_url": "https://hentaienvy.com/advanced-search/?key=%2Btag%3A%22Monster+Girl%22+%2Bcharacter%3A%22Gardevoir%22&lt=1&m=1&d=1&w=1&i=1&a=1&g=1&en=1",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "inkbunny": {
       "rationale": "Live-verified 2026-12-19: gallery smoke URL extracted 502 items in GitHub smoke runs 50518409415 and 50519205832.",
@@ -477,7 +477,7 @@
       "status": "auth-required"
     },
     "issuu": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed HTTP 404 (resource missing or changed).",
       "smoke_url": "https://issuu.com/foodhome1955/docs/fh_winter2025-issuu-011625",
       "status": "upstream-blocked"
     },
@@ -497,9 +497,9 @@
       "status": "working"
     },
     "joyreactor": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 13 items in GitHub smoke runs 50582541324/50583186417.",
       "smoke_url": "http://anime.reactor.cc/post/3576250",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "jschan": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP.",
@@ -507,7 +507,7 @@
       "status": "upstream-blocked"
     },
     "kabeuchi": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed user-not-found response for the smoke URL.",
       "smoke_url": "https://kabe-uchiroom.com/mypage/?id=123456789",
       "status": "upstream-blocked"
     },
@@ -582,7 +582,7 @@
       "status": "auth-required"
     },
     "luscious": {
-      "rationale": "Offline GraphQL contract tests cover AlbumGet, AlbumListOwnPictures, AlbumListWithPeek, and album metadata; live smoke verification pending.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://luscious.net/albums/not-found_277035/",
       "status": "upstream-blocked"
     },
@@ -637,7 +637,7 @@
       "status": "working"
     },
     "mangareader": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed HTTP 522 from the runner IP.",
       "smoke_url": "https://mangareader.to/mashle-magic-and-muscles-1616",
       "status": "upstream-blocked"
     },
@@ -682,7 +682,7 @@
       "status": "upstream-blocked"
     },
     "myhentaigallery": {
-      "rationale": "Offline regressions cover Referer header parity, gallery metadata sections, thumbnail-to-original rewriting, and tag listing pagination; live status pending smoke.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://myhentaigallery.com/g/16247",
       "status": "upstream-blocked"
     },
@@ -692,14 +692,14 @@
       "status": "upstream-blocked"
     },
     "naver-blog": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed request timeout from the runner IP.",
       "smoke_url": "https://blog.naver.com/PostList.naver?blogId=gukjung",
       "status": "upstream-blocked"
     },
     "naver-chzzk": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1095 items in GitHub smoke runs 50582550838/50583584597.",
       "smoke_url": "https://chzzk.naver.com/f30b95fc9af53a75b781d7d3dd933892/community",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "naver-webtoon": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -707,7 +707,7 @@
       "status": "upstream-blocked"
     },
     "nekohouse": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed DNS resolution failure from the runner IP.",
       "smoke_url": "https://nekohouse.su/fantia/user/19235",
       "status": "upstream-blocked"
     },
@@ -732,14 +732,14 @@
       "status": "working"
     },
     "nozomi": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke run 50586193542 was cancelled after ~82s while extracting the nozomi.la home URL (request did not complete within runner limits); earlier grouped smoke attempts also timed out on this URL.",
       "smoke_url": "https://nozomi.la/",
       "status": "upstream-blocked"
     },
     "nsfwalbum": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 51 items in GitHub smoke runs 50582541324/50583186417.",
       "smoke_url": "https://nsfwalbum.com/album/401611",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "nudostar": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50552409445/50552899169 observed Cloudflare 403 from the runner IP.",
@@ -777,7 +777,7 @@
       "status": "upstream-blocked"
     },
     "pholder": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://pholder.com/r/lavaporn",
       "status": "upstream-blocked"
     },
@@ -792,14 +792,14 @@
       "status": "working"
     },
     "picazor": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://picazor.com/en/kailey-mae",
       "status": "upstream-blocked"
     },
     "pictoa": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 1 URL in GitHub smoke runs 50582532041/50583181246.",
       "smoke_url": "https://it.pictoa.com/albums/carl-virkus-149024.html",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "piczel": {
       "rationale": "Live-verified 2026-12-20: gallery smoke URL extracted 813 items in GitHub smoke runs 50557145824 and 50557938438.",
@@ -807,14 +807,14 @@
       "status": "working"
     },
     "pillowfort": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50584930657/50586188823 observed invalid JSON/markup from the profile API.",
       "smoke_url": "https://www.pillowfort.social/Pome",
       "status": "upstream-blocked"
     },
     "pinterest": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 10 items in GitHub smoke runs 50582555524/50583591502.",
       "smoke_url": "https://jp.pinterest.com/pin/851532242064221228/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pixeldrain": {
       "rationale": "Live-verified 2026-12-19: folder smoke URL extracted 1 item in GitHub smoke runs 50523267332 and 50523922307.",
@@ -837,9 +837,9 @@
       "status": "upstream-blocked"
     },
     "plurk": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 3 URLs in GitHub smoke runs 50582555524/50583591502.",
       "smoke_url": "https://www.plurk.com/p/i701j1",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "poipiku": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -847,12 +847,12 @@
       "status": "upstream-blocked"
     },
     "poringa": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 521 items in GitHub smoke runs 50584930657/50586188823.",
       "smoke_url": "http://www.poringa.net/Expectro007",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pornhub": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed HTTP 404 (resource missing or changed).",
       "smoke_url": "https://www.pornhub.com/album/19289801",
       "status": "upstream-blocked"
     },
@@ -872,7 +872,7 @@
       "status": "upstream-blocked"
     },
     "rawkuma": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://rawkuma.net/manga/makutsu-no-ou-yomei-ikkagetsu-no-doutei-mahou-shoujo-harem-o-kizuite-ou-e-kunrinsu",
       "status": "upstream-blocked"
     },
@@ -942,14 +942,14 @@
       "status": "upstream-blocked"
     },
     "scrolller": {
-      "rationale": "Offline contract tests cover admin/public GraphQL endpoints, request headers, isNsfw variables, and metadata; live smoke verification pending.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582555524/50583591502.",
       "smoke_url": "https://scrolller.com/cabin-in-northern-finland-7nagf1929p",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "seiga": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582532041/50583181246.",
       "smoke_url": "https://lohas.nicoseiga.jp/o/759a4ef1c639106ba4d665ee6333832e647d0e4e/1549727594/5977527",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "senmanga": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50565863690/50566458662 observed empty success on the fixture chapter URL.",
@@ -957,22 +957,22 @@
       "status": "upstream-blocked"
     },
     "sexcom": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582555524/50583591502.",
       "smoke_url": "https://www.sex.com/en/gifs/209061",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "shimmie2": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed request timeout from the runner IP.",
       "smoke_url": "https://booru.cavemanon.xyz/index.php?q=post/list/Amber/1",
       "status": "upstream-blocked"
     },
     "shopify": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 389 items in GitHub smoke runs 50582545902/50583191843.",
       "smoke_url": "https://chelseacrew.com/collections/flats",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "simplyhentai": {
-      "rationale": "Offline regressions cover browser-default request headers, API gallery/pages endpoints, image metadata, and listing queueing; live Cloudflare status pending smoke.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://www.simply-hentai.com/2-mangas",
       "status": "upstream-blocked"
     },
@@ -987,7 +987,7 @@
       "status": "upstream-blocked"
     },
     "slickpic": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50586197965/50586726490 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://mattcrandall.slickpic.com/",
       "status": "upstream-blocked"
     },
@@ -997,7 +997,7 @@
       "status": "upstream-blocked"
     },
     "smugmug": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed HTTP 404 (resource missing or changed).",
       "smoke_url": "https://tdm.smugmug.com/",
       "status": "upstream-blocked"
     },
@@ -1057,7 +1057,7 @@
       "status": "upstream-blocked"
     },
     "thehentaiworld": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed Cloudflare/403 from the runner IP.",
       "smoke_url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
       "status": "upstream-blocked"
     },
@@ -1082,19 +1082,19 @@
       "status": "upstream-blocked"
     },
     "tumblrgallery": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed request timeout from the runner IP.",
       "smoke_url": "https://tumblrgallery.xyz/post/405674.html",
       "status": "upstream-blocked"
     },
     "tungsten": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL reported working in GitHub smoke runs 50586202087/50586726490 (run 50586202087: extracted 239 items; run 50586726490: extracted 238 items).",
       "smoke_url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "turbo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582545902/50583191843.",
       "smoke_url": "https://saint.to/embed/6lC7mKrJst8",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "twibooru": {
       "rationale": "Live-verified 2026-12-19: single-post smoke URL extracted 1 item in GitHub smoke runs 50515374759 and 50515747889.",
@@ -1122,14 +1122,14 @@
       "status": "upstream-blocked"
     },
     "urlshortener": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed queued target URL had no registered extractor.",
       "smoke_url": "https://bit.ly/3cWIUgq",
       "status": "upstream-blocked"
     },
     "vanillarock": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 26 URLs in GitHub smoke runs 50584930657/50586188823.",
       "smoke_url": "https://vanilla-rock.com/category/%e4%ba%8c%e6%ac%a1%e3%82%a8%e3%83%ad%e7%94%bb%e5%83%8f/%e8%90%8c%e3%81%88%e3%83%bb%e3%82%bd%e3%83%95%e3%83%88%e3%82%a8%e3%83%ad",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "vichan": {
       "rationale": "Live-verified 2026-12-20: thread smoke URL extracted 10 items in GitHub smoke runs 50570955836 and 50572620522.",
@@ -1137,9 +1137,9 @@
       "status": "working"
     },
     "vipergirls": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 225 URLs in GitHub smoke runs 50586206458/50586726490.",
       "smoke_url": "https://vipergirls.to/threads/4328304",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "vk": {
       "rationale": "Live-verified 2026-12-20: album smoke URL extracted 38 items in GitHub smoke runs 50540252206 and 50541937228.",
@@ -1187,7 +1187,7 @@
       "status": "upstream-blocked"
     },
     "weebdex": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed run 50582527414: DNS resolution failure from the runner IP; run 50583176030: request timeout from the runner IP.",
       "smoke_url": "https://weebdex.org/chapter/0fignihbv8",
       "status": "upstream-blocked"
     },
@@ -1202,7 +1202,7 @@
       "status": "working"
     },
     "wikiart": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed empty success with no items or queued URLs.",
       "smoke_url": "https://www.wikiart.org/en/artists-by-century/12",
       "status": "upstream-blocked"
     },
@@ -1242,9 +1242,9 @@
       "status": "upstream-blocked"
     },
     "yiffverse": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 51 items in GitHub smoke runs 50582541324/50583186417.",
       "smoke_url": "https://yiffverse.com/playlist/6842",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "yourlesbians": {
       "rationale": "Live-verified 2026-12-20: album smoke URL extracted 30 items in GitHub smoke runs 50549567852 and 50549987941.",
@@ -1262,7 +1262,7 @@
       "status": "upstream-blocked"
     }
   },
-  "reviewed_at": "2026-12-19",
+  "reviewed_at": "2026-12-20",
   "schema_version": 1,
   "states": [
     "working",

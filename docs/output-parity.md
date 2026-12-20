@@ -7,17 +7,17 @@ reviewed exclusions recorded for final parity acceptance.
 
 | Module | Batch | Status | Directory format | Filename format | Archive format | Golden / metadata coverage |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2ch | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 2chan | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 2chen | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 35photo | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 3dbooru | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 4archive | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 4chan | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 4chanarchives | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 500px | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 8chan | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
-| 8muses | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| 2ch | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 2chan | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 2chen | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 35photo | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 3dbooru | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 4archive | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 4chan | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 4chanarchives | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 500px | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 8chan | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
+| 8muses | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
 | adultempire | C18 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | agnph | C23 | adopted | {category} | {category}_{id}_{md5}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | ahottie | C11 | adopted | {category}/{date:%Y-%m-%d} {title} ({gallery_id}) | {num:>03}.{extension} | {gallery_id}_{num}_{filename} | golden tests in tests/output_parity.rs |
@@ -35,7 +35,7 @@ reviewed exclusions recorded for final parity acceptance.
 | bilibili | C24 | adopted | {category}/{username} | {id}_{num}{suffix}.{extension} | {id}_{num}{suffix} | golden tests in tests/output_parity.rs |
 | blogger | C8 | adopted | blogger/{blog[name]}/{post[date]:%Y-%m-%d} {post[title]} | {num:>03}.{extension} | {post[id]}_{num} | golden tests in tests/output_parity.rs |
 | bluesky | core | adopted | {category}/{author[handle]} | {createdAt[:19]}_{post_id}_{num}.{extension} | {filename} | golden tests in tests/output_parity.rs |
-| booru | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| booru | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
 | boosty | C5 | adopted | {category}/{user[blogUrl]} ({user[id]})/{post[date]:%Y-%m-%d} {post[int_id]} | {num:>02} {file[id]}.{extension} | {file[id]} | golden tests in tests/output_parity.rs |
 | booth | B | adopted | {category}/{shop[name]}/{id} {name} | {num:>02} {filename}.{extension} | {id}_{filename} | golden tests in tests/output_parity.rs |
 | bunkr | C4 | adopted | {category} | {filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
@@ -93,7 +93,7 @@ reviewed exclusions recorded for final parity acceptance.
 | imagebam | C6 | adopted | {category}/{title} {gallery_key} | {num:>03} {filename}.{extension} | {gallery_key}_{image_key} | golden tests in tests/output_parity.rs |
 | imagechest | C4 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | imagefap | C6 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:?/_/>04}{filename}.{extension} | {gallery_id}_{image_id} | golden tests in tests/output_parity.rs |
-| imagehost | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| imagehost | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
 | imagepond | C9 | adopted | {category}/{user}/{album} | {filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | imageshack | C9 | adopted | {category}/{owner[username]} | {date:%Y-%m-%d} {id}{title:? - //[:230]}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | imgbb | C6 | adopted | {category}/{user[name]:?//}{user[id]:? (/)/}/{album[title]} ({album[id]}) | {title} ({id}).{extension} | {user[id]} {id} | golden tests in tests/output_parity.rs |
@@ -149,7 +149,7 @@ reviewed exclusions recorded for final parity acceptance.
 | myportfolio | C11 | adopted | {category}/{user}/{title} | {num:>02}.{extension} | {user}_{filename} | golden tests in tests/output_parity.rs |
 | naver-blog | C24 | adopted | {category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]} | {num:>03}.{extension} | {blog[id]}_{post[num]}_{num} | golden tests in tests/output_parity.rs |
 | naver-chzzk | C25 | adopted | {category}/{user[userNickname]} | {uid}_{id}_{num}.{extension} | {uid}_{id}_{num} | golden tests in tests/output_parity.rs |
-| naver-webtoon | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| naver-webtoon | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
 | naverblog | C24 | adopted | {category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]} | {num:>03}.{extension} | {blog[id]}_{post[num]}_{num} | golden tests in tests/output_parity.rs |
 | naverchzzk | C25 | adopted | {category}/{user[userNickname]} | {uid}_{id}_{num}.{extension} | {uid}_{id}_{num} | golden tests in tests/output_parity.rs |
 | nekohouse | C23 | adopted | {category}/{service}/{username} ({user_id})/{post_id} {date} {title} | {num:>02} {id&#124;filename}.{extension} | {service}_{user_id}_{post_id}_{hash} | golden tests in tests/output_parity.rs |
@@ -186,7 +186,7 @@ reviewed exclusions recorded for final parity acceptance.
 | pornstarstube | C15 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | postmill | B | adopted | {category}/{instance}/{forum} | {id}_{title[:220]}.{extension} | {filename} | golden tests in tests/output_parity.rs |
 | rawkuma | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {chapter_id}_{page} | golden tests in tests/output_parity.rs |
-| reactor | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| reactor | - | excluded | n/a | n/a | n/a | Explicit permanent exclusion: no ALD extractor module exists for this gallery-dl module. |
 | readcomiconline | C17 | adopted | {category}/{comic}/{issue:>03} | {comic}_{issue:>03}_{page:>03}.{extension} | {issue_id}_{page} | golden tests in tests/output_parity.rs |
 | realbooru | C1 | adopted | {category} | {category}_{id}_{md5}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | recursive | C16 | adopted | {category} | {filename}.{extension} | (none) | golden tests in tests/output_parity.rs |
