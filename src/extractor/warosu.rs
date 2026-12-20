@@ -169,7 +169,7 @@ mod tests {
         let items = parse_thread_html(html, "jp", "123");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://warosu.org/jp/full_image/1700000000000.png");
-        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("1700000000000 sample art"));
+        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("sample art"));
         assert_eq!(items[0].fields.get("extension").map(String::as_str), Some("png"));
     }
 }

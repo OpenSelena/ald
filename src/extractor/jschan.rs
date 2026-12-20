@@ -363,9 +363,9 @@ mod tests {
         let items = parse_thread_json(&thread, &inst, "a", "100");
         assert_eq!(items.len(), 3);
         assert_eq!(items[0].url, "https://94chan.org/file/abc123.png");
-        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("100 cover"));
-        assert_eq!(items[1].fields.get("filename").map(String::as_str), Some("100-1 clip"));
-        assert_eq!(items[2].fields.get("filename").map(String::as_str), Some("105 reply"));
+        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("cover"));
+        assert_eq!(items[1].fields.get("filename").map(String::as_str), Some("clip"));
+        assert_eq!(items[2].fields.get("filename").map(String::as_str), Some("reply"));
         assert_eq!(
             items[0].fields.get("title").map(String::as_str),
             Some("Thread body text")

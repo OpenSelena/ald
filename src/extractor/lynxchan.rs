@@ -379,9 +379,9 @@ mod tests {
         let items = parse_thread_json(&thread, &inst, "a", "500");
         assert_eq!(items.len(), 3);
         assert_eq!(items[0].url, "https://endchan.org/.media/abc.png");
-        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("500 op"));
-        assert_eq!(items[1].fields.get("filename").map(String::as_str), Some("501 r1"));
-        assert_eq!(items[2].fields.get("filename").map(String::as_str), Some("501-1 r2"));
+        assert_eq!(items[0].fields.get("filename").map(String::as_str), Some("op"));
+        assert_eq!(items[1].fields.get("filename").map(String::as_str), Some("r1"));
+        assert_eq!(items[2].fields.get("filename").map(String::as_str), Some("r2"));
 
         let catalog = json!([{ "threadId": 500 }, { "threadId": 600 }]);
         assert_eq!(
