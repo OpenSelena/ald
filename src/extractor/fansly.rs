@@ -206,6 +206,10 @@ fn extract_media_items_from_response(
             .and_then(Value::as_str)
             .unwrap_or(&account_id)
             .to_string();
+        let account_obj = accounts
+            .get(&account_id)
+            .map(|a| (*a).clone())
+            .unwrap_or_else(|| serde_json::json!({"id": account_id, "username": username}));
 
         let Some(raw_attachments) = post.get("attachments").and_then(Value::as_array) else {
             continue;
@@ -272,6 +276,8 @@ fn extract_media_items_from_response(
             };
 
             let num = idx + 1;
+            let mut file_obj = variant.as_object().cloned().unwrap_or_default();
+            file_obj.insert("id".into(), Value::String(file_id.clone()));
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "fansly".into());
             fields.insert("id".into(), post_id.clone());
@@ -280,9 +286,10 @@ fn extract_media_items_from_response(
             fields.insert("account_id".into(), account_id.clone());
             fields.insert("username".into(), username.clone());
             fields.insert("user".into(), username.clone());
+            fields.insert("account".into(), account_obj.to_string());
+            fields.insert("file".into(), Value::Object(file_obj).to_string());
             fields.insert("num".into(), num.to_string());
             fields.insert("count".into(), count.to_string());
-            fields.insert("filename".into(), format!("{post_id}_{num:02}_{file_id}"));
             fields.insert("extension".into(), ext);
             items_out.push(MediaItem {
                 url: final_url,
@@ -563,15 +570,15 @@ impl Extractor for FanslyExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
+        "{category}/{account[username]} ({account[id]})"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{id}_{num:>02}_{file_id}.{extension}"
+        "{id}_{num}_{file[id]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{file_id}"
+        "{file[id]}"
     }
 }
 

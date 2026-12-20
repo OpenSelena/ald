@@ -509,7 +509,7 @@ fn configured_modules(ctx: &Ctx<'_>) -> std::collections::BTreeSet<String> {
     }
 }
 
-fn joined_strings(value: Option<&Value>, key: Option<&str>) -> String {
+fn string_values(value: Option<&Value>, key: Option<&str>) -> Vec<String> {
     value
         .and_then(Value::as_array)
         .map(|items| {
@@ -522,11 +522,12 @@ fn joined_strings(value: Option<&Value>, key: Option<&str>) -> String {
                         .and_then(Value::as_str),
                     None => item.as_str(),
                 })
-                .collect::<Vec<_>>()
-                .join(", ")
+                .map(str::to_string)
+                .collect()
         })
         .unwrap_or_default()
 }
+
 
 fn project_metadata(
     gallery_id: &str,
@@ -537,12 +538,11 @@ fn project_metadata(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let owners = joined_strings(project.get("owners"), Some("display_name"));
-    let owners = if owners.is_empty() {
-        joined_strings(project.get("owners"), Some("displayName"))
-    } else {
-        owners
-    };
+    let mut owner_values = string_values(project.get("owners"), Some("display_name"));
+    if owner_values.is_empty() {
+        owner_values = string_values(project.get("owners"), Some("displayName"));
+    }
+    let owners = owner_values.join(", ");
     let date = project
         .get("publishedOn")
         .or_else(|| project.get("conceived_on"))
@@ -554,15 +554,18 @@ fn project_metadata(
     fields.insert("gallery_id".into(), gallery_id.to_string());
     fields.insert("name".into(), name.clone());
     fields.insert("title".into(), name);
-    fields.insert("owners".into(), owners.clone());
+    fields.insert(
+        "owners".into(),
+        serde_json::json!(owner_values).to_string(),
+    );
     fields.insert("user".into(), owners);
     fields.insert(
         "fields".into(),
-        joined_strings(project.get("fields"), Some("label")),
+        serde_json::json!(string_values(project.get("fields"), Some("label"))).to_string(),
     );
     fields.insert(
         "tags".into(),
-        joined_strings(project.get("tags"), Some("title")),
+        serde_json::json!(string_values(project.get("tags"), Some("title"))).to_string(),
     );
     for (field, source) in [
         ("description", "description"),
@@ -881,11 +884,11 @@ impl Extractor for BehanceExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{owners}/{id} {name}"
+        "{category}/{owners:J, }/{id} {name}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{category}_{id}_{num:>02}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

@@ -163,6 +163,7 @@ struct ThreadMeta {
     slug: String,
     url: String,
     title: String,
+    path: Vec<String>,
     section: String,
     views: String,
     posts: String,
@@ -269,12 +270,16 @@ fn parse_thread_meta(html: &str) -> ThreadMeta {
         .split_once('>')
         .map_or(breadcrumb_raw, |(_, r)| r);
     let path_parts = split_html_text(breadcrumb);
-    let section = if path_parts.len() > 3 {
-        let inner = &path_parts[2..path_parts.len() - 1];
-        if inner.len() >= 2 {
-            inner[inner.len() - 2].clone()
+    let thread_path = if path_parts.len() > 3 {
+        path_parts[2..path_parts.len() - 1].to_vec()
+    } else {
+        Vec::new()
+    };
+    let section = if !thread_path.is_empty() {
+        if thread_path.len() >= 2 {
+            thread_path[thread_path.len() - 2].clone()
         } else {
-            inner.first().cloned().unwrap_or_default()
+            thread_path.first().cloned().unwrap_or_default()
         }
     } else {
         String::new()
@@ -292,6 +297,7 @@ fn parse_thread_meta(html: &str) -> ThreadMeta {
         slug,
         url: url_t,
         title,
+        path: thread_path,
         section,
         views,
         posts,
@@ -561,6 +567,39 @@ fn extract_post_media(
             if !ext.is_empty() {
                 fields.insert("extension".into(), ext);
             }
+            fields.insert(
+                "thread".into(),
+                serde_json::json!({
+                    "id": &thread.id,
+                    "slug": &thread.slug,
+                    "url": &thread.url,
+                    "title": &thread.title,
+                    "path": &thread.path,
+                    "section": &thread.section,
+                    "views": &thread.views,
+                    "posts": &thread.posts,
+                    "date": &thread.date,
+                    "date_updated": &thread.date_updated,
+                    "description": &thread.description,
+                    "author": &thread.author,
+                    "author_url": &thread.author_url,
+                    "author_id": &thread.author_id,
+                    "author_slug": &thread.author_slug,
+                })
+                .to_string(),
+            );
+            fields.insert(
+                "post".into(),
+                serde_json::json!({
+                    "id": &post.id,
+                    "author_url": &post.author_url,
+                    "author_id": &post.author_id,
+                    "author_slug": &post.author_slug,
+                    "date": &post.date,
+                    "content": &post.content,
+                })
+                .to_string(),
+            );
 
             items.push(MediaItem {
                 url: raw_url,
@@ -684,15 +723,15 @@ impl Extractor for BellazonExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{thread_section}/{thread_title} ({thread_id})"
+        "{category}/{thread[section]}/{thread[title]} ({thread[id]})"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{post_id}_{num:>02}_{id}_{filename}.{extension}"
+        "{post[id]}_{num:>02}_{id}_{filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{post_id}_{id}_{filename}"
+        "{post[id]}/{id}_{filename}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

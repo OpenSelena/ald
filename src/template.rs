@@ -501,7 +501,26 @@ fn apply_value_slice(val: FmtVal, range: &str) -> FmtVal {
                     .collect(),
             )
         }
-        FmtVal::Str(s) => FmtVal::Str(apply_slice(&s, range)),
+        FmtVal::Str(s) => {
+            let trimmed = s.trim();
+            if trimmed.starts_with('[') {
+                if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(trimmed) {
+                    let items: Vec<String> = arr.iter().map(json_val_to_string).collect();
+                    let (start, end, step) = parse_slice_bounds(range, items.len() as isize);
+                    if start >= end {
+                        return FmtVal::List(Vec::new());
+                    }
+                    return FmtVal::List(
+                        items[start..end]
+                            .iter()
+                            .step_by(step as usize)
+                            .cloned()
+                            .collect(),
+                    );
+                }
+            }
+            FmtVal::Str(apply_slice(&s, range))
+        }
     }
 }
 
@@ -809,7 +828,15 @@ fn apply_spec_chain(val: FmtVal, raw_spec: &str) -> String {
             );
             apply_spec_chain(FmtVal::Str(iso), rest)
         }
-        'I' => val.into_string(),
+        'I' => {
+            let rest = &spec[1..];
+            match val {
+                FmtVal::List(items) => {
+                    apply_spec_chain(FmtVal::Str(items.join("/")), rest)
+                }
+                other => apply_spec_chain(other, rest),
+            }
+        }
         'J' => {
             let body = &spec[1..];
             let (sep, rest) = body.split_once('/').unwrap_or((body, ""));

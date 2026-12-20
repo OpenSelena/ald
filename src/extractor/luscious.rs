@@ -315,18 +315,19 @@ fn json_id_string(value: &Value) -> String {
     }
 }
 
-fn joined_titles(value: &Value, key: &str) -> String {
+fn titles_list(value: &Value, key: &str) -> Vec<String> {
     value
         .as_array()
         .map(|items| {
             items
                 .iter()
                 .filter_map(|item| item.get(key).and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join(", ")
+                .map(str::to_string)
+                .collect()
         })
         .unwrap_or_default()
 }
+
 
 fn album_metadata(album: &Value, fallback_id: &str) -> BTreeMap<String, String> {
     let id = {
@@ -355,9 +356,51 @@ fn album_metadata(album: &Value, fallback_id: &str) -> BTreeMap<String, String> 
         .next()
         .unwrap_or("")
         .to_string();
+    let cover = album
+        .pointer("/cover/url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let content = album
+        .pointer("/content/title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let audiences = titles_list(album.get("audiences").unwrap_or(&Value::Null), "title");
+    let genres = titles_list(album.get("genres").unwrap_or(&Value::Null), "title");
+    let tags = titles_list(album.get("tags").unwrap_or(&Value::Null), "text");
+    let created = album.get("created").unwrap_or(&Value::Null);
+    let date = timestamp_to_iso(created);
+
+    let mut album_obj = album.as_object().cloned().unwrap_or_default();
+    album_obj.insert("id".into(), Value::String(id.clone()));
+    album_obj.insert("title".into(), Value::String(title.clone()));
+    album_obj.insert("cover".into(), Value::String(cover.clone()));
+    album_obj.insert("content".into(), Value::String(content.clone()));
+    album_obj.insert("language".into(), Value::String(language.clone()));
+    album_obj.insert("created_by".into(), Value::String(user.clone()));
+    album_obj.insert(
+        "audiences".into(),
+        Value::Array(audiences.iter().cloned().map(Value::String).collect()),
+    );
+    album_obj.insert(
+        "genres".into(),
+        Value::Array(genres.iter().cloned().map(Value::String).collect()),
+    );
+    album_obj.insert(
+        "tags".into(),
+        Value::Array(tags.iter().cloned().map(Value::String).collect()),
+    );
+    if !date.is_empty() {
+        album_obj.insert("date".into(), Value::String(date.clone()));
+    }
+
     let mut fields = BTreeMap::new();
     fields.insert("album_id".into(), id);
-    fields.insert("album".into(), title.clone());
+    fields.insert(
+        "album".into(),
+        Value::Object(album_obj).to_string(),
+    );
     fields.insert("album_title".into(), title);
     fields.insert("user".into(), user.clone());
     fields.insert("created_by".into(), user);
@@ -393,35 +436,12 @@ fn album_metadata(album: &Value, fallback_id: &str) -> BTreeMap<String, String> 
             .unwrap_or("")
             .to_string(),
     );
-    fields.insert(
-        "album_cover".into(),
-        album
-            .pointer("/cover/url")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-    );
-    fields.insert(
-        "album_content".into(),
-        album
-            .pointer("/content/title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-    );
+    fields.insert("album_cover".into(), cover);
+    fields.insert("album_content".into(), content);
     fields.insert("album_language".into(), language);
-    fields.insert(
-        "album_audiences".into(),
-        joined_titles(album.get("audiences").unwrap_or(&Value::Null), "title"),
-    );
-    fields.insert(
-        "album_genres".into(),
-        joined_titles(album.get("genres").unwrap_or(&Value::Null), "title"),
-    );
-    fields.insert(
-        "album_tags".into(),
-        joined_titles(album.get("tags").unwrap_or(&Value::Null), "text"),
-    );
+    fields.insert("album_audiences".into(), audiences.join(", "));
+    fields.insert("album_genres".into(), genres.join(", "));
+    fields.insert("album_tags".into(), tags.join(", "));
     for (field, source) in [
         ("album_created", "created"),
         ("album_modified", "modified"),
@@ -445,8 +465,6 @@ fn album_metadata(album: &Value, fallback_id: &str) -> BTreeMap<String, String> 
             }
         }
     }
-    let created = album.get("created").unwrap_or(&Value::Null);
-    let date = timestamp_to_iso(created);
     if !date.is_empty() {
         fields.insert("album_date".into(), date);
     }
@@ -493,17 +511,19 @@ fn picture_to_item(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let album_id = album_fields
-        .get("album_id")
-        .map(String::as_str)
-        .unwrap_or("");
-
     let mut fields = album_fields.clone();
     fields.insert("category".into(), "luscious".into());
     fields.insert("id".into(), id);
     fields.insert("title".into(), title);
     fields.insert("num".into(), num.to_string());
-    fields.insert("filename".into(), format!("luscious_{album_id}_{num:03}"));
+    let file_stem = media_url
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
+        .unwrap_or("");
+    fields.insert("filename".into(), file_stem.to_string());
     fields.insert("extension".into(), ext);
     if let Some(value) = thumb {
         fields.insert("thumbnail".into(), value.to_string());
@@ -516,7 +536,8 @@ fn picture_to_item(
     }
     fields.insert(
         "tags".into(),
-        joined_titles(pic.get("tags").unwrap_or(&Value::Null), "text"),
+        serde_json::json!(titles_list(pic.get("tags").unwrap_or(&Value::Null), "text"))
+            .to_string(),
     );
     for (field, source) in [
         ("created", "created"),
@@ -674,11 +695,15 @@ impl Extractor for LusciousExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_id} {album_title}"
+        "{category}/{album[id]} {album[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{album[id]}_{num:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{album_id}_{id}"
+        "{album[id]}_{id}"
     }
 }
 

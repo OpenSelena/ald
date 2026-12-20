@@ -321,6 +321,16 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("turbo", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
         ("pholder", "{category}/{subredditTitle}", "{id}{gallery_id:? / /}{title:? //[:225]}.{extension}", "{id}_{filename}_{gallery_id:? / /}"),
         ("shopify", "{category}", "{product[title]}_{num:>02}_{id}.{extension}", "{id}"),
+        // Continuation batch C24 (manga/social/adult parity)
+        ("allporncomic", "{category}/{path[:-1]:I}/{title}", "{page:>03}.{extension}", "{manga_id}_{chapter_id}_{page}"),
+        ("behance", "{category}/{owners:J, }/{id} {name}", "{category}_{id}_{num:>02}.{extension}", "{id}_{num}"),
+        ("bellazon", "{category}/{thread[section]}/{thread[title]} ({thread[id]})", "{post[id]}_{num:>02}_{id}_{filename}.{extension}", "{post[id]}/{id}_{filename}"),
+        ("bilibili", "{category}/{username}", "{id}_{num}{suffix}.{extension}", "{id}_{num}{suffix}"),
+        ("discord", "{category}/{server_id}_{server}/{channel_id}_{channel}", "{message_id}_{num:>02}_{filename[:220]}.{extension}", "{message_id}_{num}"),
+        ("fansly", "{category}/{account[username]} ({account[id]})", "{id}_{num}_{file[id]}.{extension}", "{file[id]}"),
+        ("lolisafe", "{category}/{album_name} ({album_id})", "{filename}.{extension}", "{album_id}_{id}"),
+        ("luscious", "{category}/{album[id]} {album[title]}", "{category}_{album[id]}_{num:>03}.{extension}", "{album[id]}_{id}"),
+        ("naverblog", "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}", "{num:>03}.{extension}", "{blog[id]}_{post[num]}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -610,6 +620,18 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("pholder", vec![("category", "pholder"), ("id", "123"), ("gallery_id", ""), ("subredditTitle", "Pics"), ("title", "Title"), ("filename", "photo"), ("extension", "jpg")], "pholder/Pics", "123 Title.jpg", "123_photo_"),
         ("shopify", vec![("category", "shopify"), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg")], "shopify", "Shirt_02_i1.jpg", "i1"),
         ("shopify", vec![("category", "shopify"), ("collection", r#"{"title":"Dresses"}"#), ("product", r#"{"title":"Shirt"}"#), ("num", "2"), ("id", "i1"), ("extension", "jpg"), ("_directory_format", "{category}/{collection[title]}")], "shopify/Dresses", "Shirt_02_i1.jpg", "i1"),
+        ("allporncomic", vec![("category", "allporncomic"), ("path", r#"["Genre","Manga","Chapter"]"#), ("title", "Title"), ("page", "7"), ("manga_id", "999"), ("chapter_id", "555"), ("extension", "jpg")], "allporncomic/Genre/Manga", "007.jpg", "999_555_7"),
+        ("behance", vec![("category", "behance"), ("owners", r#"["Alice","Bob"]"#), ("id", "123"), ("name", "Showcase"), ("num", "2"), ("extension", "jpg")], "behance/Alice, Bob/123 Showcase", "behance_123_02.jpg", "123_2"),
+        ("bellazon", vec![("category", "bellazon"), ("thread", r#"{"id":"123","title":"Jane Doe","section":"Female Models"}"#), ("post", r#"{"id":"777"}"#), ("num", "2"), ("id", "555"), ("filename", "full"), ("extension", "jpg")], "bellazon/Female Models/Jane Doe (123)", "777_02_555_full.jpg", "777/555_full"),
+        ("bilibili", vec![("category", "bilibili"), ("username", "alice"), ("id", "123"), ("num", "2"), ("suffix", ""), ("extension", "jpg")], "bilibili/alice", "123_2.jpg", "123_2"),
+        ("bilibili", vec![("category", "bilibili"), ("username", "alice"), ("id", "123"), ("num", "2"), ("suffix", "l"), ("extension", "jpg")], "bilibili/alice", "123_2l.jpg", "123_2l"),
+        ("discord", vec![("category", "discord"), ("server_id", "100"), ("server", "Guild"), ("channel_id", "200"), ("channel", "art"), ("message_id", "999"), ("num", "2"), ("filename", "pic"), ("extension", "png")], "discord/100_Guild/200_art", "999_02_pic.png", "999_2"),
+        ("discord", vec![("category", "discord"), ("channel_id", "200"), ("recipients", r#"["alice","bob"]"#), ("message_id", "999"), ("num", "1"), ("filename", "a"), ("extension", "jpg"), ("_directory_format", "{category}/Direct Messages/{channel_id}_{recipients:J,}")], "discord/Direct Messages/200_alice,bob", "999_01_a.jpg", "999_1"),
+        ("discord", vec![("category", "discord"), ("server_id", "100"), ("server", "Guild"), ("label", "emojis"), ("name", "wave"), ("id", "555"), ("extension", "png"), ("_directory_format", "{category}/{server_id}_{server}/Assets/{label}"), ("_filename_format", "{name} ({id}).{extension}"), ("_archive_format", "asset_{server_id}_{id}")], "discord/100_Guild/Assets/emojis", "wave (555).png", "asset_100_555"),
+        ("fansly", vec![("category", "fansly"), ("account", r#"{"id":"10","username":"alice"}"#), ("id", "p1"), ("num", "2"), ("file", r#"{"id":"555"}"#), ("extension", "jpg")], "fansly/alice (10)", "p1_2_555.jpg", "555"),
+        ("lolisafe", vec![("category", "lolisafe"), ("album_id", "alb1"), ("album_name", "Album"), ("id", "f1"), ("filename", "photo"), ("extension", "jpg")], "lolisafe/Album (alb1)", "photo.jpg", "alb1_f1"),
+        ("luscious", vec![("category", "luscious"), ("album", r#"{"id":"12345","title":"Sample"}"#), ("id", "88"), ("num", "2"), ("extension", "jpg")], "luscious/12345 Sample", "luscious_12345_002.jpg", "12345_88"),
+        ("naverblog", vec![("category", "naver-blog"), ("blog", r#"{"id":"myid","user":"alice"}"#), ("post", r#"{"title":"Title","date":"2024-05-06T14:30:00","num":"123"}"#), ("num", "2"), ("extension", "jpg")], "naver-blog/alice myid/2024-05-06 Title", "002.jpg", "myid_123_2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

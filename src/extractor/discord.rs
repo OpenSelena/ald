@@ -237,10 +237,6 @@ fn nameext_from_url(url: &str) -> (String, String) {
     (decoded, ext)
 }
 
-fn truncate_chars(s: &str, max_chars: usize) -> String {
-    s.chars().take(max_chars).collect()
-}
-
 fn sanitize_path_part(s: &str) -> String {
     let cleaned = s.replace(['/', '\\'], "_");
     if cleaned.is_empty() {
@@ -512,8 +508,6 @@ fn extract_message_items(
         .map(|(idx, (file_url, file_type))| {
             let num = idx + 1;
             let (raw_stem, ext) = nameext_from_url(&file_url);
-            let stem_220 = sanitize_path_part(&truncate_chars(&raw_stem, 220));
-            let formatted_filename = format!("{message_id}_{num:02}_{stem_220}");
             let archive_id = format!("{message_id}_{num}");
 
             let mut fields = BTreeMap::new();
@@ -541,8 +535,20 @@ fn extract_message_items(
                     fields.insert("parent_type".into(), pt.to_string());
                 }
                 if !ch.recipients.is_empty() {
-                    fields.insert("recipients".into(), ch.recipients.join(","));
-                    fields.insert("recipients_id".into(), ch.recipients_id.join(","));
+                    fields.insert(
+                        "recipients".into(),
+                        serde_json::json!(&ch.recipients).to_string(),
+                    );
+                    fields.insert(
+                        "recipients_id".into(),
+                        serde_json::json!(&ch.recipients_id).to_string(),
+                    );
+                }
+                if matches!(ch.channel_type, 1 | 3) {
+                    fields.insert(
+                        "_directory_format".into(),
+                        "{category}/Direct Messages/{channel_id}_{recipients:J,}".into(),
+                    );
                 }
             } else {
                 fields.insert("channel_id".into(), channel_id.clone());
@@ -555,8 +561,8 @@ fn extract_message_items(
             fields.insert("type".into(), file_type.to_string());
             fields.insert("num".into(), num.to_string());
             fields.insert("count".into(), count.to_string());
-            fields.insert("original_filename".into(), raw_stem);
-            fields.insert("filename".into(), formatted_filename);
+            fields.insert("original_filename".into(), raw_stem.clone());
+            fields.insert("filename".into(), raw_stem);
             fields.insert("extension".into(), ext);
 
             MediaItem {
@@ -1056,6 +1062,12 @@ impl Extractor for DiscordExtractor {
                         fields.insert("archive_id".into(), format!("asset_{}_{safe_id}", srv_meta.id));
                         fields.insert("filename".into(), format!("{safe_name} ({safe_id})"));
                         fields.insert("extension".into(), "png".into());
+                        fields.insert(
+                            "_directory_format".into(),
+                            "{category}/{server_id}_{server}/Assets/{label}".into(),
+                        );
+                        fields.insert("_filename_format".into(), "{name} ({id}).{extension}".into());
+                        fields.insert("_archive_format".into(), "asset_{server_id}_{id}".into());
                         items.push(MediaItem {
                             url: asset_url,
                             fields,
@@ -1119,15 +1131,15 @@ impl Extractor for DiscordExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{subdir}"
+        "{category}/{server_id}_{server}/{channel_id}_{channel}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{message_id}_{num:>02}_{filename[:220]}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{archive_id}"
+        "{message_id}_{num}"
     }
 }
 
@@ -1240,11 +1252,11 @@ mod tests {
             &["image".into(), "gifv".into(), "video".into()],
         );
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].fields["filename"], "999_01_pic");
+        assert_eq!(items[0].fields["filename"], "pic");
         assert_eq!(items[0].fields["extension"], "png");
         assert_eq!(items[0].fields["subdir"], "100_Guild/200_art");
         assert_eq!(items[0].fields["message"], "Hello\nEmbedTitle\nEmbedDesc");
-        assert_eq!(items[1].fields["filename"], "999_02_a");
+        assert_eq!(items[1].fields["filename"], "a");
         assert_eq!(items[1].fields["type"], "embed");
     }
 

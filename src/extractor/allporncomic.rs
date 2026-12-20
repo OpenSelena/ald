@@ -282,10 +282,10 @@ fn parse_chapter_html(
         .to_string();
 
     let chapter_id = parse_int_str(between(page, "manga_chapter_id\" value=\"", "\""));
-    let path_joined = if path_parts.len() > 3 {
-        path_parts[3..].join("/")
+    let path_segments: &[String] = if path_parts.len() > 3 {
+        &path_parts[3..]
     } else {
-        String::new()
+        &[]
     };
 
     let urls: Vec<String> = extract_iter(page, needle, "\"")
@@ -301,7 +301,7 @@ fn parse_chapter_html(
     if base_fields.get("manga").map(String::is_empty).unwrap_or(true) {
         base_fields.insert("manga".into(), manga_slug.to_string());
     }
-    base_fields.insert("path".into(), path_joined);
+    base_fields.insert("path".into(), serde_json::json!(path_segments).to_string());
     base_fields.insert("media".into(), media.to_string());
     base_fields.insert("title".into(), title);
     base_fields.insert("title_slug".into(), title_slug.to_string());
@@ -384,7 +384,7 @@ impl Extractor for AllporncomicExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/{title}"
+        "{category}/{path[:-1]:I}/{title}"
     }
 
     fn filename_format(&self) -> &'static str {

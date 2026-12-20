@@ -64,6 +64,44 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
+fn normalize_post_date(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.contains('전') {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        return crate::extractor::timestamp_to_iso(&Value::Number(secs.into()));
+    }
+    let parts: Vec<&str> = trimmed
+        .split('.')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() >= 3 {
+        let year = parts[0];
+        if year.len() == 4 && year.chars().all(|c| c.is_ascii_digit()) {
+            if let (Ok(month), Ok(day)) = (parts[1].parse::<u32>(), parts[2].parse::<u32>()) {
+                let (hour, minute) = parts
+                    .get(3)
+                    .and_then(|part| part.split_once(':'))
+                    .and_then(|(h, m)| {
+                        Some((h.trim().parse::<u32>().ok()?, m.trim().parse::<u32>().ok()?))
+                    })
+                    .unwrap_or((0, 0));
+                return format!(
+                    "{}-{:02}-{:02}T{:02}:{:02}:00",
+                    year, month, day, hour, minute
+                );
+            }
+        }
+    }
+    crate::extractor::timestamp_to_iso(&Value::String(trimmed.to_string()))
+}
+
 fn extract_post_image_urls(html: &str) -> Vec<String> {
     let mut urls = Vec::new();
     for chunk in html.split(r#"data-lazy-src=""#).skip(1) {
@@ -168,7 +206,7 @@ impl Extractor for NaverBlogExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{user} {blog_id}/{post_id} {title}"
+        "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}"
     }
 
     fn filename_format(&self) -> &'static str {
@@ -176,7 +214,7 @@ impl Extractor for NaverBlogExtractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{blog_id}_{post_id}_{num}"
+        "{blog[id]}_{post[num]}_{num}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -193,7 +231,12 @@ impl Extractor for NaverBlogExtractor {
                     .replace("&nbsp;", " ");
                 let blog_num = between(&html, "var blogNo = '", "'").to_string();
                 let user = between(&html, "var nickName = '", "'").to_string();
-                let date = {
+                let user = if user.is_empty() {
+                    blog_id.clone()
+                } else {
+                    user
+                };
+                let raw_date = {
                     let d = between(&html, r#"se_publishDate pcol2">"#, "<");
                     if !d.is_empty() {
                         d.trim().to_string()
@@ -201,6 +244,7 @@ impl Extractor for NaverBlogExtractor {
                         between(&html, r#"_postAddDate">"#, "<").trim().to_string()
                     }
                 };
+                let date = normalize_post_date(&raw_date);
 
                 let mut media: Vec<(String, bool)> = extract_post_image_urls(&html)
                     .into_iter()
@@ -235,14 +279,7 @@ impl Extractor for NaverBlogExtractor {
                     if !blog_num.is_empty() {
                         fields.insert("blog_num".into(), blog_num.clone());
                     }
-                    fields.insert(
-                        "user".into(),
-                        if user.is_empty() {
-                            blog_id.clone()
-                        } else {
-                            user.clone()
-                        },
-                    );
+                    fields.insert("user".into(), user.clone());
                     if !title.is_empty() {
                         fields.insert("title".into(), title.clone());
                     }
@@ -252,6 +289,25 @@ impl Extractor for NaverBlogExtractor {
                     if !date.is_empty() {
                         fields.insert("date".into(), date.clone());
                     }
+                    fields.insert(
+                        "blog".into(),
+                        serde_json::json!({
+                            "id": &blog_id,
+                            "num": &blog_num,
+                            "user": &user,
+                        })
+                        .to_string(),
+                    );
+                    fields.insert(
+                        "post".into(),
+                        serde_json::json!({
+                            "title": &title,
+                            "description": &description,
+                            "num": &post_id,
+                            "date": &date,
+                        })
+                        .to_string(),
+                    );
                     fields.insert("num".into(), num.to_string());
                     fields.insert("filename".into(), format!("{num:03}"));
                     fields.insert("extension".into(), ext);

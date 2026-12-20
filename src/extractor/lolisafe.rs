@@ -4,7 +4,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{extension_from_url, join_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{
+    extension_from_url, join_url, unescape_html, Ctx, Extractor, Extraction, MediaItem,
+};
 
 enum Mode {
     Album { id: String },
@@ -77,11 +79,11 @@ impl Extractor for LolisafeExtractor {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
-                let album_name = data
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
+                let album_name = unescape_html(
+                    data.get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                );
                 let count = data
                     .get("count")
                     .map(|v| v.to_string())
@@ -165,11 +167,15 @@ impl Extractor for LolisafeExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{album_name}"
+        "{category}/{album_name} ({album_id})"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{album_id}_{id}"
+        "{album_id}_{id}"
     }
 }
 
