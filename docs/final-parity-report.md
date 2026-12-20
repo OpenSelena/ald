@@ -167,6 +167,14 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     (GitHub runs 50568776854, 50570282120) observed empty/404/request/content
     failures for all six, which stay `upstream-blocked` with run-specific
     rationales.
+  - Continuation batch C19 (imageboards/chan archives): Warosu, Vichan,
+    Jschan, LynxChan, FoolFuuka, Szurubooru, Rule34.us, and Rule34Vault adopt
+    their pinned formats (including board/subject directory fields,
+    FoolFuuka nested board JSON/timestamps, and Szurubooru/Rule34Vault
+    search/playlist overrides) with golden tests. Live smoke (GitHub runs
+    50570955836, 50572620522) flipped FoolFuuka, LynxChan, and Vichan to
+    `working`; the other five observed 403/timeout/400/request failures and
+    stay `upstream-blocked` with run-specific rationales.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
@@ -182,8 +190,8 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
 All validation was performed through GitHub Actions offline CI (no local
 builds), including `cargo build --all-targets`, `cargo test --all-targets`,
 and `cargo clippy --all-targets -- -D warnings`. Final green run:
-`https://github.com/OpenSelena/ald/actions/runs/50569975213` on commit
-`df80142` (superseding earlier closeout runs as batches land).
+`https://github.com/OpenSelena/ald/actions/runs/50572372091` on commit
+`0aca735` (superseding earlier closeout runs as batches land).
 
 ## Remaining known limitations
 

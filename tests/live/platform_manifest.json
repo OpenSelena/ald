@@ -317,9 +317,9 @@
       "status": "upstream-blocked"
     },
     "foolfuuka": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: thread smoke URL extracted 1 item in GitHub smoke runs 50570955836 and 50572620522.",
       "smoke_url": "https://arch.b4k.co/meta/thread/196/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "foolslide": {
       "rationale": "Family extractor is configured per site; no public fixture URL exists in the pinned baseline.",
@@ -502,7 +502,7 @@
       "status": "upstream-blocked"
     },
     "jschan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://94chan.org/art/",
       "status": "upstream-blocked"
     },
@@ -587,9 +587,9 @@
       "status": "upstream-blocked"
     },
     "lynxchan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: board smoke URL queued 175 URLs in GitHub smoke runs 50570955836 and 50572620522.",
       "smoke_url": "https://bbw-chan.link/bbwdraw/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "madokami": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50549567852/50549987941 observed that madokami requires username/password credentials.",
@@ -902,12 +902,12 @@
       "status": "working"
     },
     "rule34us": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 timed out after 70s on the search smoke URL.",
       "smoke_url": "https://rule34.us/index.php?r=posts/index&q=",
       "status": "upstream-blocked"
     },
     "rule34vault": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed 400 Bad Request from the playlist API.",
       "smoke_url": "https://rule34vault.com/playlists/view/20164",
       "status": "upstream-blocked"
     },
@@ -1027,7 +1027,7 @@
       "status": "upstream-blocked"
     },
     "szurubooru": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed request failure for the post API from the runner.",
       "smoke_url": "https://booru.bcbnsfw.space/post/1599",
       "status": "upstream-blocked"
     },
@@ -1132,9 +1132,9 @@
       "status": "upstream-blocked"
     },
     "vichan": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Live-verified 2026-12-20: thread smoke URL extracted 10 items in GitHub smoke runs 50570955836 and 50572620522.",
       "smoke_url": "https://8kun.top/test/res/65248.html",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "vipergirls": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
@@ -1162,7 +1162,7 @@
       "status": "working"
     },
     "warosu": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP.",
       "smoke_url": "https://warosu.org/fa/thread/18460691",
       "status": "upstream-blocked"
     },
