@@ -118,24 +118,22 @@ fn gallery_base_fields(data: &Value) -> BTreeMap<String, String> {
         });
 
     let mut fields = BTreeMap::new();
+    let user_id = model.get("userId").map(value_as_string).unwrap_or_default();
+    let user_url = author
+        .get("authorLink")
+        .map(value_as_string)
+        .unwrap_or_default();
+    let user_name = author
+        .get("authorName")
+        .map(value_as_string)
+        .unwrap_or_default();
     fields.insert("category".into(), "xhamster".into());
+    fields.insert("user_id".into(), user_id.clone());
+    fields.insert("user_url".into(), user_url.clone());
+    fields.insert("user_name".into(), user_name.clone());
     fields.insert(
-        "user_id".into(),
-        model.get("userId").map(value_as_string).unwrap_or_default(),
-    );
-    fields.insert(
-        "user_url".into(),
-        author
-            .get("authorLink")
-            .map(value_as_string)
-            .unwrap_or_default(),
-    );
-    fields.insert(
-        "user_name".into(),
-        author
-            .get("authorName")
-            .map(value_as_string)
-            .unwrap_or_default(),
+        "user".into(),
+        serde_json::json!({"id": user_id, "name": user_name, "url": user_url}).to_string(),
     );
     fields.insert("verified".into(), verified.to_string());
     fields.insert(
@@ -145,9 +143,12 @@ fn gallery_base_fields(data: &Value) -> BTreeMap<String, String> {
             .map(value_as_string)
             .unwrap_or_default(),
     );
+    let gallery_id = gallery.get("id").map(value_as_string).unwrap_or_default();
+    let gallery_title = model.get("title").map(value_as_string).unwrap_or_default();
+    fields.insert("gallery_id".into(), gallery_id.clone());
     fields.insert(
-        "gallery_id".into(),
-        gallery.get("id").map(value_as_string).unwrap_or_default(),
+        "gallery".into(),
+        serde_json::json!({"id": gallery_id, "title": gallery_title}).to_string(),
     );
     fields.insert("tags".into(), tags);
     fields.insert("date".into(), date);
@@ -166,10 +167,7 @@ fn gallery_base_fields(data: &Value) -> BTreeMap<String, String> {
             .map(value_as_string)
             .unwrap_or_default(),
     );
-    fields.insert(
-        "gallery_title".into(),
-        model.get("title").map(value_as_string).unwrap_or_default(),
-    );
+    fields.insert("gallery_title".into(), gallery_title);
     fields.insert(
         "description".into(),
         model
@@ -302,6 +300,18 @@ impl Extractor for XhamsterExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]}/{gallery[id]} {gallery[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}_{id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported xhamster URL"))?;
         match mode {
@@ -371,18 +381,7 @@ impl Extractor for XhamsterExtractor {
         }
     }
 
-    fn directory_format(&self) -> &'static str {
-        "{category}/{user_name}/{gallery_id} {gallery_title}"
-    }
 
-    fn filename_format(&self) -> &'static str {
-        "{num:>03}_{id}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{id}"
-    }
-}
 
 #[cfg(test)]
 mod tests {

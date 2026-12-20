@@ -382,6 +382,19 @@ async fn extract_collection(
         item.fields.insert("thumbnail".into(), thumbnail);
         if parent.kind == "group" {
             item.fields.insert("group".into(), parent.id.clone());
+            item.fields.insert(
+                "_directory_format".into(),
+                "{category}/{uploader}/{group_id} {group_title}".into(),
+            );
+            item.fields
+                .insert("_archive_format".into(), "{group_id}_{id}".into());
+        } else {
+            item.fields.insert(
+                "_directory_format".into(),
+                "{category}/{uploader}/{gallery_id} {gallery_title}".into(),
+            );
+            item.fields
+                .insert("_archive_format".into(), "{gallery_id}_{id}".into());
         }
         items.push(item);
     }
@@ -404,11 +417,15 @@ impl Extractor for MotherlessExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{uploader}"
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id} {title}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{id}"
+        "{id}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

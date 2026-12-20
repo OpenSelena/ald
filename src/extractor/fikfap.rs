@@ -135,13 +135,17 @@ fn parse_post(post: &Value, hashtag: Option<&str>) -> Option<MediaItem> {
         if label.is_empty() { post_id } else { label },
     );
     fields.insert("extension".into(), ext);
-    fields.insert("author".into(), author.clone());
+    fields.insert(
+        "author".into(),
+        serde_json::json!({"username": author}).to_string(),
+    );
     fields.insert("username".into(), author);
     fields.insert("date".into(), created_at);
     fields.insert("date_updated".into(), updated_at);
     fields.insert("tags".into(), tags);
     if let Some(tag) = hashtag {
         fields.insert("hashtag".into(), tag.to_string());
+        fields.insert("_directory_format".into(), "{category}/{hashtag}".into());
     }
     if is_hls {
         fields.insert("_ytdl_manifest".into(), "hls".into());
@@ -244,7 +248,7 @@ impl Extractor for FikfapExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{author}"
+        "{category}/{author[username]}"
     }
 
     fn filename_format(&self) -> &'static str {

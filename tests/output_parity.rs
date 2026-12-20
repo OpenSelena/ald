@@ -263,6 +263,13 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("mangafox", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
         ("weebcentral", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
         ("readcomiconline", "{category}/{comic}/{issue:>03}", "{comic}_{issue:>03}_{page:>03}.{extension}", "{issue_id}_{page}"),
+        // Continuation batch C18 (adult tube/video sites)
+        ("eporner", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("adultempire", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("xvideos", "{category}/{user[name]}/{gallery[id]} {gallery[title]}", "{category}_{gallery[id]}_{num:>03}.{extension}", "{gallery[id]}_{num}"),
+        ("xhamster", "{category}/{user[name]}/{gallery[id]} {gallery[title]}", "{num:>03}_{id}.{extension}", "{id}"),
+        ("fikfap", "{category}/{author[username]}", "{postId} {label[:240]}.{extension}", "{postId}"),
+        ("motherless", "{category}", "{id} {title}.{extension}", "{id}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -478,6 +485,14 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("mangafox", vec![("category", "mangafox"), ("manga", "Manga"), ("volume", "2"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", "Title"), ("page", "3"), ("extension", "jpg")], "mangafox/Manga/v02 c012.5: Title", "Manga_c012.5_003.jpg", "Manga_12.5_3"),
         ("weebcentral", vec![("category", "weebcentral"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "1"), ("extension", "jpg")], "weebcentral/Manga/c005", "Manga_c005_001.jpg", "Manga_5_1"),
         ("readcomiconline", vec![("category", "readcomiconline"), ("comic", "Comic"), ("issue", "1"), ("issue_id", "123"), ("page", "2"), ("extension", "jpg")], "readcomiconline/Comic/001", "Comic_001_002.jpg", "123_2"),
+        ("eporner", vec![("category", "eporner"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "eporner/123 Album", "eporner_123_002.jpg", "123_2"),
+        ("adultempire", vec![("category", "adultempire"), ("gallery_id", "123"), ("title", "Album"), ("num", "2"), ("extension", "jpg")], "adultempire/123 Album", "adultempire_123_002.jpg", "123_2"),
+        ("xvideos", vec![("category", "xvideos"), ("user", r#"{"name":"alice"}"#), ("gallery", r#"{"id":"123","title":"Album"}"#), ("num", "2"), ("extension", "jpg")], "xvideos/alice/123 Album", "xvideos_123_002.jpg", "123_2"),
+        ("xhamster", vec![("category", "xhamster"), ("user", r#"{"name":"alice"}"#), ("gallery", r#"{"id":"123","title":"Album"}"#), ("id", "p1"), ("num", "2"), ("extension", "jpg")], "xhamster/alice/123 Album", "002_p1.jpg", "p1"),
+        ("fikfap", vec![("category", "fikfap"), ("author", r#"{"username":"alice"}"#), ("postId", "123"), ("label", "Clip"), ("extension", "mp4")], "fikfap/alice", "123 Clip.mp4", "123"),
+        ("fikfap", vec![("category", "fikfap"), ("hashtag", "dance"), ("author", r#"{"username":"alice"}"#), ("postId", "123"), ("label", "Clip"), ("extension", "mp4"), ("_directory_format", "{category}/{hashtag}")], "fikfap/dance", "123 Clip.mp4", "123"),
+        ("motherless", vec![("category", "motherless"), ("id", "abc"), ("title", "Title"), ("extension", "jpg")], "motherless", "abc Title.jpg", "abc"),
+        ("motherless", vec![("category", "motherless"), ("uploader", "alice"), ("gallery_id", "G1"), ("gallery_title", "Gallery"), ("id", "abc"), ("title", "Title"), ("extension", "jpg"), ("_directory_format", "{category}/{uploader}/{gallery_id} {gallery_title}"), ("_archive_format", "{gallery_id}_{id}")], "motherless/alice/G1 Gallery", "abc Title.jpg", "G1_abc"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

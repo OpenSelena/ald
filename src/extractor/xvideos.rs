@@ -86,21 +86,37 @@ fn parse_gallery_metadata(
     );
 
     let mut fields = BTreeMap::new();
+    let gallery_title = if title.is_empty() {
+        gallery_id.to_string()
+    } else {
+        title
+    };
     fields.insert("category".into(), "xvideos".into());
-    fields.insert("user_id".into(), user_id);
-    fields.insert("user_display".into(), display);
-    fields.insert("user_sex".into(), sex);
+    fields.insert("user_id".into(), user_id.clone());
+    fields.insert("user_display".into(), display.clone());
+    fields.insert("user_sex".into(), sex.clone());
     fields.insert("user_name".into(), user.to_string());
     fields.insert("user_description".into(), description);
+    fields.insert(
+        "user".into(),
+        serde_json::json!({
+            "id": user_id,
+            "name": user,
+            "display": display,
+            "sex": sex,
+        })
+        .to_string(),
+    );
     fields.insert("gallery_id".into(), gallery_id.to_string());
     fields.insert(
-        "gallery_title".into(),
-        if title.is_empty() {
-            gallery_id.to_string()
-        } else {
-            title
-        },
+        "gallery".into(),
+        serde_json::json!({
+            "id": gallery_id,
+            "title": gallery_title,
+        })
+        .to_string(),
     );
+    fields.insert("gallery_title".into(), gallery_title);
     fields.insert("tags".into(), tags);
     fields
 }
@@ -178,6 +194,18 @@ impl Extractor for XvideosExtractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]}/{gallery[id]} {gallery[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery[id]}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery[id]}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         extract_xvideos_impl(ctx, url, None).await
     }
@@ -195,18 +223,7 @@ impl Extractor for XvideosExtractor {
         Ok(out.queue)
     }
 
-    fn directory_format(&self) -> &'static str {
-        "{category}/{user_name}/{gallery_id} {gallery_title}"
-    }
 
-    fn filename_format(&self) -> &'static str {
-        "{category}_{gallery_id}_{num:>03}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{gallery_id}_{num}"
-    }
-}
 
 async fn extract_xvideos_impl(
     ctx: &Ctx<'_>,
