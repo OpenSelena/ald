@@ -175,7 +175,7 @@ impl Extractor for Chan2Extractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{thread}_{tim}"
+        "{board}_{thread}_{tim}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

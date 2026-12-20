@@ -677,7 +677,10 @@ fn build_photo_item(node: &Value, v1_photo: Option<&Value>, gallery_hint: &str) 
     fields.insert("id".into(), id.clone());
     fields.insert("title".into(), title.clone());
     fields.insert("name".into(), title);
-    fields.insert("user".into(), user.clone());
+    fields.insert(
+        "user".into(),
+        serde_json::json!({ "username": user }).to_string(),
+    );
     fields.insert("width".into(), width);
     fields.insert("height".into(), height);
     fields.insert("date".into(), date.clone());
@@ -685,7 +688,14 @@ fn build_photo_item(node: &Value, v1_photo: Option<&Value>, gallery_hint: &str) 
     fields.insert("extension".into(), ext.clone());
     fields.insert("image_format".into(), ext);
     if !gallery_hint.is_empty() {
-        fields.insert("gallery".into(), gallery_hint.to_string());
+        fields.insert(
+            "gallery".into(),
+            serde_json::json!({ "name": gallery_hint }).to_string(),
+        );
+        fields.insert(
+            "_directory_format".into(),
+            "{category}/{user[username]}/{gallery[name]}".into(),
+        );
     }
     fields.insert("filename".into(), format!("500px_{id}"));
     for (field, value) in [
@@ -875,6 +885,18 @@ impl Extractor for Px500Extractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[username]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{name}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported 500px URL"))?;
         let mut items = Vec::new();
@@ -961,6 +983,11 @@ impl Extractor for Px500Extractor {
                 let Some(mut photos_conn) = data.pointer("/gallery/photos").cloned() else {
                     return Ok(Extraction::default());
                 };
+                let gallery_name = data
+                    .pointer("/gallery/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&slug)
+                    .to_string();
                 for _ in 0..200 {
                     let edges = photos_conn
                         .get("edges")
@@ -970,7 +997,7 @@ impl Extractor for Px500Extractor {
                     if edges.is_empty() {
                         break;
                     }
-                    items.extend(collect_edges(ctx, &edges, &slug).await);
+                    items.extend(collect_edges(ctx, &edges, &gallery_name).await);
                     let Some(cursor) = next_page_cursor(&photos_conn) else {
                         break;
                     };
@@ -1094,8 +1121,8 @@ mod tests {
             item.url,
             "https://drscdn.500px.org/photo/12345/q%3D80_m%3D4096/v2.jpg"
         );
-        assert_eq!(item.fields["user"], "alice");
-        assert_eq!(item.fields["gallery"], "landscapes");
+        assert!(item.fields["user"].contains("\"alice\""));
+        assert!(item.fields["gallery"].contains("\"landscapes\""));
 
         let fallback = build_photo_item(&node, None, "").unwrap();
         assert_eq!(fallback.url, "https://drscdn.500px.org/small.jpg");

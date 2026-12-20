@@ -127,14 +127,7 @@ fn post_files_to_items(
         }
         fields.insert("num".into(), num.to_string());
         let short_stem: String = stem.chars().take(200).collect();
-        fields.insert(
-            "filename".into(),
-            if num == 0 {
-                format!("{post_id} {short_stem}")
-            } else {
-                format!("{post_id}-{num} {short_stem}")
-            },
-        );
+        fields.insert("filename".into(), short_stem.to_string());
         if !ext.is_empty() {
             fields.insert("extension".into(), ext);
         }
@@ -183,6 +176,19 @@ impl Extractor for Chan8Extractor {
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
     }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{boardUri}/{threadId} {subject[:50]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{postId}{num:?-//} {filename[:200]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{boardUri}_{postId}_{num}"
+    }
+
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported 8chan URL"))?;

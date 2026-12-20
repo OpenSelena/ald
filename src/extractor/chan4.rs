@@ -110,7 +110,7 @@ fn extract_thread_items(board: &str, thread: &str, json: &Value) -> Vec<MediaIte
         fields.insert("title".into(), title.clone());
         fields.insert("id".into(), tim.clone());
         fields.insert("tim".into(), tim.clone());
-        fields.insert("filename".into(), format!("{tim} {clean_name}"));
+        fields.insert("filename".into(), clean_name.to_string());
         fields.insert("extension".into(), ext);
         items.push(MediaItem {
             url,
@@ -174,11 +174,11 @@ impl Extractor for Chan4Extractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{tim} {filename}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{thread}_{tim}"
+        "{board}_{thread}_{tim}"
     }
 }
 

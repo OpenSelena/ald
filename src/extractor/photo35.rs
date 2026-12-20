@@ -103,7 +103,7 @@ fn extract_sorted_photo_ids(fragment: &str) -> Vec<String> {
     ids
 }
 
-fn photo_json_to_items(photo_id: &str, data: &Value, folder_hint: Option<&str>) -> Vec<MediaItem> {
+fn photo_json_to_items(photo_id: &str, data: &Value, folder_hint: Option<&str>, extra_fields: &BTreeMap<String, String>) -> Vec<MediaItem> {
     let Some(entry) = data.pointer(&format!("/data/{photo_id}")) else {
         return Vec::new();
     };
@@ -148,6 +148,9 @@ fn photo_json_to_items(photo_id: &str, data: &Value, folder_hint: Option<&str>) 
             fields.insert("search_tag".into(), hint.to_string());
         }
         fields.insert("num".into(), num.to_string());
+        for (key, value) in extra_fields {
+            fields.insert(key.clone(), value.clone());
+        }
         fields.insert("filename".into(), format!("{photo_id}_{num:02}"));
         if let Some(ext) = extension_from_url(&url) {
             fields.insert("extension".into(), ext);
@@ -219,6 +222,18 @@ impl Extractor for Photo35Extractor {
         parse_mode(url).is_some()
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}{title:?_//}_{num:>02}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         extract_35photo_impl(ctx, url, None).await
     }
@@ -241,6 +256,7 @@ async fn emit_photo35_ids(
     ctx: &Ctx<'_>,
     pids: Vec<String>,
     hint: Option<&str>,
+    extra_fields: &BTreeMap<String, String>,
     items_out: &mut Vec<MediaItem>,
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<bool> {
@@ -249,7 +265,7 @@ async fn emit_photo35_ids(
             .client
             .get_json(&format!("{API_ROOT}?method=photo.getData&photoId={pid}"), &[])
             .await?;
-        let batch = photo_json_to_items(&pid, &data, hint);
+        let batch = photo_json_to_items(&pid, &data, hint, extra_fields);
         if let Some(sender) = tx {
             for item in batch {
                 if sender.send(item).is_err() {
@@ -272,7 +288,7 @@ async fn extract_35photo_impl(
     let mut items = Vec::new();
     match mode {
         Mode::Photo { id } => {
-            emit_photo35_ids(ctx, vec![id], None, &mut items, tx).await?;
+            emit_photo35_ids(ctx, vec![id], None, &BTreeMap::new(), &mut items, tx).await?;
         }
         Mode::User { user } => {
             let html = ctx.client.get_text(&format!("{ROOT}/{user}/"), &[]).await?;
@@ -288,7 +304,7 @@ async fn extract_35photo_impl(
                 Vec::new(),
             )
             .await?;
-            emit_photo35_ids(ctx, ids, None, &mut items, tx).await?;
+            emit_photo35_ids(ctx, ids, None, &BTreeMap::new(), &mut items, tx).await?;
         }
         Mode::Genre { id, is_new } => {
             let suffix = if is_new { "/new/" } else { "/" };
@@ -297,10 +313,17 @@ async fn extract_35photo_impl(
                 .get_text(&format!("{ROOT}/genre_{id}{suffix}"), &[])
                 .await?;
             let snippet = between(&html, r#" class="photo"#, "\n");
+            let genre_name = between(&html, " genre - ", ". ").to_string();
+            let genre_extra: BTreeMap<String, String> = BTreeMap::from([
+                ("genre".into(), genre_name),
+                ("genre_id".into(), id.clone()),
+                ("_directory_format".into(), "{category}/Genre/{genre}".into()),
+                ("_archive_format".into(), "g{genre_id}_{id}_{num}".into()),
+            ]);
             let initial = extract_sorted_photo_ids(snippet);
             let mut seen: HashSet<String> = initial.iter().cloned().collect();
             let mut last_id = initial.last().cloned().unwrap_or_default();
-            if !emit_photo35_ids(ctx, initial, None, &mut items, tx).await? {
+            if !emit_photo35_ids(ctx, initial, None, &genre_extra, &mut items, tx).await? {
                 let rating = if is_new { "0" } else { "50" };
                 let query_prefix = format!("page=genre&community_id={id}&photo_rating={rating}");
                 let headers = [
@@ -322,7 +345,7 @@ async fn extract_35photo_impl(
                             }
                         }
                     }
-                    if emit_photo35_ids(ctx, new_ids, None, &mut items, tx).await? {
+                    if emit_photo35_ids(ctx, new_ids, None, &genre_extra, &mut items, tx).await? {
                         break;
                     }
                     last_id = resp
@@ -354,7 +377,11 @@ async fn extract_35photo_impl(
                 if new_ids.is_empty() {
                     break;
                 }
-                if emit_photo35_ids(ctx, new_ids, Some(&hint), &mut items, tx).await? {
+                let tag_extra: BTreeMap<String, String> = BTreeMap::from([
+                    ("_directory_format".into(), "{category}/Tags/{search_tag}".into()),
+                    ("_archive_format".into(), "t{search_tag}_{id}_{num}".into()),
+                ]);
+                if emit_photo35_ids(ctx, new_ids, Some(&hint), &tag_extra, &mut items, tx).await? {
                     break;
                 }
             }
@@ -399,7 +426,7 @@ mod tests {
                 }
             }
         });
-        let items = photo_json_to_items("555", &data, None);
+        let items = photo_json_to_items("555", &data, None, &BTreeMap::new());
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://cdn.35photo.pro/1.jpg");
         assert_eq!(items[1].fields.get("user").map(String::as_str), Some("alice"));

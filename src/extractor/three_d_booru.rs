@@ -234,8 +234,11 @@ impl Extractor for ThreeDBooruExtractor {
             let clean_scale = scale.strip_prefix("by_").unwrap_or(scale).to_string();
             let mut extra = BTreeMap::new();
             extra.insert("search_tags".into(), format!("popular_{clean_scale}"));
-            extra.insert("scale".into(), clean_scale);
+            extra.insert("scale".into(), clean_scale.clone());
             extra.insert("date".into(), popular_date(params));
+            extra.insert("_directory_format".into(), "{category}/popular/{scale}/{date}".into());
+            extra.insert("_archive_format".into(), "P_{scale[0]}_{date}_{id}".into());
+            let _ = &clean_scale;
             let data = ctx
                 .client
                 .get_json(&popular_endpoint(scale, params), &headers)
@@ -254,17 +257,23 @@ impl Extractor for ThreeDBooruExtractor {
             Mode::TagSearch { tags } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), tags.clone());
+                extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
+                extra.insert("_archive_format".into(), "t_{search_tags}_{id}".into());
                 (tags.clone(), extra, false)
             }
             Mode::Post(id) => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), String::new());
+                extra.insert("_archive_format".into(), "{id}".into());
                 (format!("id:{id}"), extra, true)
             }
             Mode::Pool(pool_id) => {
                 let mut extra = BTreeMap::new();
                 extra.insert("pool_id".into(), pool_id.clone());
+                extra.insert("pool".into(), pool_id.clone());
                 extra.insert("search_tags".into(), format!("pool/{pool_id}"));
+                extra.insert("_directory_format".into(), "{category}/pool/{pool}".into());
+                extra.insert("_archive_format".into(), "p_{pool}_{id}".into());
                 (format!("pool:{pool_id}"), extra, false)
             }
             Mode::Popular { .. } => unreachable!(),
@@ -295,11 +304,15 @@ impl Extractor for ThreeDBooruExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
+        "{category}"
     }
 
     fn filename_format(&self) -> &'static str {
         "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
     }
 }
 

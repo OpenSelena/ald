@@ -204,11 +204,11 @@ impl Extractor for ImagehostExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{token}"
+        "{category}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{token}_{filename}.{extension}"
+        "{token}"
     }
 }
 

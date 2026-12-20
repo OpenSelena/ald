@@ -246,7 +246,7 @@ impl Extractor for JoyreactorExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{post_id}_{num:>02}_{file_id}{title:?_//[b:200]}.{extension}"
+        "{post_id}_{num:>02}{title[:100]:?_//}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
@@ -344,7 +344,7 @@ impl Extractor for JoyreactorExtractor {
 
         for item in &mut items {
             match mode_kind {
-                "tag" | "search" => {
+                "tag" => {
                     item.fields.insert(
                         "_directory_format".into(),
                         "{category}/{search_tags}".into(),
@@ -352,6 +352,19 @@ impl Extractor for JoyreactorExtractor {
                     item.fields.insert(
                         "_archive_format".into(),
                         "{search_tags}_{post_id}_{num}".into(),
+                    );
+                    if let Some(tag) = &extra_meta {
+                        item.fields.insert("search_tags".into(), tag.clone());
+                    }
+                }
+                "search" => {
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/search/{search_tags}".into(),
+                    );
+                    item.fields.insert(
+                        "_archive_format".into(),
+                        "s_{search_tags}_{post_id}_{num}".into(),
                     );
                     if let Some(tag) = &extra_meta {
                         item.fields.insert("search_tags".into(), tag.clone());

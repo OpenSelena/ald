@@ -193,7 +193,7 @@ fn parse_thread_json(json: &Value, root: &str, board: &str, thread: &str) -> Res
                 if orig_stem.is_empty() {
                     tim.to_string()
                 } else {
-                    format!("{tim} {orig_stem}")
+                    orig_stem.to_string()
                 },
             );
             if !ext.is_empty() {
@@ -255,11 +255,11 @@ impl Extractor for Chan2chExtractor {
     }
 
     fn filename_format(&self) -> &'static str {
-        "{filename}.{extension}"
+        "{tim}{filename:? //}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{thread}_{tim}"
+        "{board}_{thread}_{tim}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

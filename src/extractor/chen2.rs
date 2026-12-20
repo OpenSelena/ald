@@ -294,7 +294,7 @@ impl Extractor for Chen2Extractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{thread}_{no}_{time}"
+        "{board}_{thread}_{no}_{time}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

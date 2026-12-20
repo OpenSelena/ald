@@ -60,6 +60,21 @@ fn collect_page_data(data: &Value, items: &mut Vec<MediaItem>, queue: &mut Vec<S
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let album_obj = {
+        let mut obj = data
+            .get("album")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let segments: Vec<Value> = album_path
+            .split('/')
+            .filter(|seg| !seg.is_empty())
+            .map(|seg| Value::String(seg.to_string()))
+            .collect();
+        obj.insert("path".into(), Value::Array(segments));
+        obj.insert("name".into(), Value::String(album_title.clone()));
+        Value::Object(obj).to_string()
+    };
 
     if let Some(images) = data.get("pictures").and_then(Value::as_array) {
         let count = images.len();
@@ -72,7 +87,9 @@ fn collect_page_data(data: &Value, items: &mut Vec<MediaItem>, queue: &mut Vec<S
             let mut fields = BTreeMap::new();
             fields.insert("category".into(), "8muses".into());
             fields.insert("id".into(), hash.to_string());
-            fields.insert("album".into(), album_title.clone());
+            fields.insert("hash".into(), hash.to_string());
+            fields.insert("page".into(), num.to_string());
+            fields.insert("album".into(), album_obj.clone());
             fields.insert("album_path".into(), album_path.clone());
             fields.insert("num".into(), num.to_string());
             fields.insert("count".into(), count.to_string());
@@ -110,6 +127,18 @@ impl Extractor for EightmusesExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_album_path(url).is_some()
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{album[path]:I}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{hash}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
@@ -176,6 +205,7 @@ mod tests {
         collect_page_data(&val, &mut items, &mut queue, &mut seen);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].url, "https://comics.8muses.com/image/fl/abc123");
-        assert_eq!(items[0].fields["album"], "Test");
+        assert_eq!(items[0].fields["album_path"], "Test");
+        assert!(items[0].fields["album"].contains("\"Test\""));
     }
 }

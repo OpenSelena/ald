@@ -834,7 +834,22 @@ fn apply_spec_chain(val: FmtVal, raw_spec: &str) -> String {
                 FmtVal::List(items) => {
                     apply_spec_chain(FmtVal::Str(items.join("/")), rest)
                 }
-                other => apply_spec_chain(other, rest),
+                FmtVal::Str(text) => {
+                    let trimmed = text.trim();
+                    if trimmed.starts_with('[') {
+                        if let Ok(Value::Array(arr)) =
+                            serde_json::from_str::<Value>(trimmed)
+                        {
+                            let joined = arr
+                                .iter()
+                                .map(json_val_to_string)
+                                .collect::<Vec<_>>()
+                                .join("/");
+                            return apply_spec_chain(FmtVal::Str(joined), rest);
+                        }
+                    }
+                    apply_spec_chain(FmtVal::Str(text), rest)
+                }
             }
         }
         'J' => {

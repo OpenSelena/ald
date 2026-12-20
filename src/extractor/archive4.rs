@@ -300,7 +300,7 @@ impl Extractor for Archive4Extractor {
     }
 
     fn archive_format(&self) -> &'static str {
-        "{category}_{board}_{thread}_{no}"
+        "{board}_{thread}_{no}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
