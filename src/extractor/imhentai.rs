@@ -309,6 +309,18 @@ impl Extractor for ImhentaiExtractor {
         parse_mode(url).is_some()
     }
 
+        fn directory_format(&self) -> &'static str {
+        "{category}/{gallery_id} {title}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{gallery_id}_{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{gallery_id}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let root = site_root(&url).ok_or_else(|| anyhow!("unsupported imhentai host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported imhentai URL"))?;

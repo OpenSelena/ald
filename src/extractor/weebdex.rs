@@ -76,6 +76,22 @@ fn parse_chapter_json(cid: &str, ch: &Value, manga_title: &str, data_saver: bool
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let (chapter_major, chapter_minor) = match chap_num.split_once('.') {
+        Some((major, minor)) => (major.trim_start_matches('0').to_string(), format!(".{minor}")),
+        None => (chap_num.trim_start_matches('0').to_string(), String::new()),
+    };
+    let chapter_id = ch
+        .get("chapter_id")
+        .and_then(Value::as_str)
+        .unwrap_or(cid)
+        .to_string();
+    let version = ch.get("version").map(|v| v.to_string()).unwrap_or_else(|| "0".to_string());
+    let volume = ch.get("volume").map(|v| v.to_string()).unwrap_or_else(|| "0".to_string());
+    let chapter_title = ch
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let count = pages.len();
     let mut items = Vec::with_capacity(count);
     for (idx, p) in pages.iter().enumerate() {
@@ -89,7 +105,13 @@ fn parse_chapter_json(cid: &str, ch: &Value, manga_title: &str, data_saver: bool
         fields.insert("category".into(), "weebdex".into());
         fields.insert("id".into(), cid.to_string());
         fields.insert("manga".into(), manga_title.to_string());
-        fields.insert("chapter".into(), chap_num.clone());
+        fields.insert("chapter".into(), chapter_major.clone());
+        fields.insert("chapter_minor".into(), chapter_minor.clone());
+        fields.insert("volume".into(), volume.clone());
+        fields.insert("title".into(), chapter_title.clone());
+        fields.insert("chapter_id".into(), chapter_id.clone());
+        fields.insert("version".into(), version.clone());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("weebdex_{cid}_{num:03}"));
@@ -115,6 +137,18 @@ impl Extractor for WeebdexExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{chapter_id}_{version}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

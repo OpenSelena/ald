@@ -110,13 +110,21 @@ fn parse_chapter_images(slug: &str, ch: &str, html: &str) -> Result<Vec<MediaIte
         let url = format!("{IMG_CDN}{part}");
         let ext = extension_from_url(&url).unwrap_or_else(|| "jpg".to_string());
         let mut fields = BTreeMap::new();
+        let (chapter_major, chapter_minor) = match ch.split_once('.') {
+            Some((major, minor)) => (major.to_string(), format!(".{minor}")),
+            None => (ch.to_string(), String::new()),
+        };
         fields.insert("category".into(), "hentai2read".into());
         fields.insert("id".into(), chapter_id.clone());
+        fields.insert("chapter_id".into(), chapter_id.clone());
         fields.insert("manga_id".into(), manga_id.clone());
         fields.insert("manga".into(), manga.clone());
         fields.insert("author".into(), author.clone());
         fields.insert("title".into(), ch_title.clone());
-        fields.insert("chapter".into(), ch.to_string());
+        fields.insert("chapter".into(), chapter_major);
+        fields.insert("chapter_minor".into(), chapter_minor);
+        fields.insert("volume".into(), "0".into());
+        fields.insert("page".into(), num.to_string());
         fields.insert("num".into(), num.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("hentai2read_{slug}_{ch}_{num:03}"));
@@ -162,6 +170,18 @@ impl Extractor for Hentai2readExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{chapter_id}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {

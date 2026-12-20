@@ -279,6 +279,15 @@ fn adopted_default_formats_match_pinned_gallery_dl_baseline() {
         ("szurubooru", "{category}", "{id}_{version}_{checksumMD5}.{extension}", "{id}_{version}"),
         ("rule34us", "{category}", "{category}_{id}_{md5}.{extension}", "{id}"),
         ("rule34vault", "{category}", "{category}_{id}.{extension}", "{id}"),
+        // Continuation batch C20 (manga readers part 3)
+        ("hentaihere", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_id}_{page}"),
+        ("weebdex", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_id}_{version}_{page}"),
+        ("rawkuma", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_id}_{page}"),
+        ("mangareader", "{category}/{manga}/{volume:?v/ />02}{chapter:?c//>03}{chapter_minor:?//}{title:?: //}", "{manga}{volume:?_v//>02}{chapter:?_c//>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga_id}_{chapter_id}_{page}"),
+        ("hentai2read", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{chapter_id}_{page}"),
+        ("dandadan", "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}", "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}", "{manga}_{chapter}{chapter_minor}_{page}"),
+        ("myhentaigallery", "{category}/{gallery_id} {artist:?[/] /J, }{title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
+        ("imhentai", "{category}/{gallery_id} {title}", "{category}_{gallery_id}_{num:>03}.{extension}", "{gallery_id}_{num}"),
     ];
     for (category, dir, file, archive) in expected {
         assert_eq!(
@@ -515,6 +524,14 @@ fn golden_rendered_paths_for_adopted_modules() {
         ("rule34vault", vec![("category", "rule34vault"), ("id", "7"), ("extension", "jpg")], "rule34vault", "rule34vault_7.jpg", "7"),
         ("rule34vault", vec![("category", "rule34vault"), ("playlist_id", "99"), ("id", "7"), ("extension", "jpg"), ("_directory_format", "{category}/{playlist_id}"), ("_archive_format", "p_{playlist_id}_{id}")], "rule34vault/99", "rule34vault_7.jpg", "p_99_7"),
         ("rule34vault", vec![("category", "rule34vault"), ("search_tags", "wolf"), ("id", "7"), ("extension", "jpg"), ("_directory_format", "{category}/{search_tags}"), ("_archive_format", "t_{search_tags}_{id}")], "rule34vault/wolf", "rule34vault_7.jpg", "t_wolf_7"),
+        ("hentaihere", vec![("category", "hentaihere"), ("manga", "Manga"), ("volume", "0"), ("chapter", "1"), ("chapter_minor", ""), ("title", "Title"), ("page", "2"), ("chapter_id", "99"), ("extension", "jpg")], "hentaihere/Manga/c001", "Manga_c001_002.jpg", "99_2"),
+        ("weebdex", vec![("category", "weebdex"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "3"), ("chapter_id", "cid1"), ("version", "2"), ("extension", "jpg")], "weebdex/Manga/c005", "Manga_c005_003.jpg", "cid1_2_3"),
+        ("rawkuma", vec![("category", "rawkuma"), ("manga", "Manga"), ("volume", "0"), ("chapter", "5"), ("chapter_minor", ""), ("title", ""), ("page", "2"), ("chapter_id", "99"), ("extension", "jpg")], "rawkuma/Manga/c005", "Manga_c005_002.jpg", "99_2"),
+        ("mangareader", vec![("category", "mangareader"), ("manga", "Manga"), ("volume", "0"), ("chapter", "12"), ("chapter_minor", ".5"), ("title", ""), ("page", "3"), ("manga_id", "123"), ("chapter_id", "cid"), ("extension", "jpg")], "mangareader/Manga/c012.5", "Manga_c012.5_003.jpg", "123_cid_3"),
+        ("hentai2read", vec![("category", "hentai2read"), ("manga", "Manga"), ("volume", "0"), ("chapter", "1"), ("chapter_minor", ""), ("title", "Title"), ("page", "2"), ("chapter_id", "99"), ("extension", "jpg")], "hentai2read/Manga/c001", "Manga_c001_002.jpg", "99_2"),
+        ("dandadan", vec![("category", "dandadan"), ("manga", "Dandadan"), ("volume", "0"), ("chapter", "3"), ("chapter_minor", ""), ("title", ""), ("page", "2"), ("extension", "jpg")], "dandadan/Dandadan/c003", "Dandadan_c003_002.jpg", "Dandadan_3_2"),
+        ("myhentaigallery", vec![("category", "myhentaigallery"), ("gallery_id", "123"), ("artist", "Alice"), ("title", "Title"), ("num", "2"), ("extension", "jpg")], "myhentaigallery/123 [Alice] Title", "myhentaigallery_123_002.jpg", "123_2"),
+        ("imhentai", vec![("category", "imhentai"), ("gallery_id", "123"), ("title", "Title"), ("num", "2"), ("extension", "jpg")], "imhentai/123 Title", "imhentai_123_002.jpg", "123_2"),
     ];
     for (category, pairs, want_dir, want_file, want_archive) in rows {
         let (dir_fmt, file_fmt, archive_fmt) = formats_for(category);

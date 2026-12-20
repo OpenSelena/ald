@@ -50,7 +50,7 @@ reviewed exclusions recorded for final parity acceptance.
 | cyberdrop | C9 | adopted | {category}/{album_name} ({album_id}) | {filename}.{extension} | {album_id}_{id} | golden tests in tests/output_parity.rs |
 | cyberfile | C9 | adopted | {category}/{uploader}/{folder} | {filename}.{extension} | (none) | golden tests in tests/output_parity.rs |
 | danbooru | core | adopted | {category}/{search_tags} | {category}_{id}_{filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
-| dandadan | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| dandadan | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | dankefuerslesen | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | desktopography | C11 | adopted | {category} | {filename}.{extension} | {filename} | golden tests in tests/output_parity.rs |
 | deviantart | core | adopted | {category}/{username} | {category}_{index}_{title}.{extension} | g_{_username}_{index}.{extension} | golden tests in tests/output_parity.rs |
@@ -85,9 +85,9 @@ reviewed exclusions recorded for final parity acceptance.
 | girlswithmuscle | C13 | adopted | {category}/{model} | {model}_{id}.{extension} | {type}_{model}_{id} | golden tests in tests/output_parity.rs |
 | gofile | C4 | adopted | {category}/{name} ({code}) | {filename}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | hatenablog | C8 | adopted | {category}/{domain} | {category}_{domain}_{entry}_{num:>02}.{extension} | {filename} | golden tests in tests/output_parity.rs |
-| hentai2read | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| hentai2read | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {chapter_id}_{page} | golden tests in tests/output_parity.rs |
 | hentaicosplays | C16 | adopted | {site}/{title} | {filename}.{extension} | {title}_{filename} | golden tests in tests/output_parity.rs |
-| hentaihere | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| hentaihere | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {chapter_id}_{page} | golden tests in tests/output_parity.rs |
 | hiperdex | C17 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | hotleak | C15 | adopted | {category}/{creator} | {creator}_{id}.{extension} | {type}_{creator}_{id} | golden tests in tests/output_parity.rs |
 | imagebam | C6 | adopted | {category}/{title} {gallery_key} | {num:>03} {filename}.{extension} | {gallery_key}_{image_key} | golden tests in tests/output_parity.rs |
@@ -101,7 +101,7 @@ reviewed exclusions recorded for final parity acceptance.
 | imgpile | C9 | adopted | {category}/{post[author]}/{post[title]} ({post[id_slug]}) | {filename}.{extension} | {post[id_slug]}_{id} | golden tests in tests/output_parity.rs |
 | imgth | C9 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | imgur | C4 | adopted | {category} | {category}_{id}{title:?_//}.{extension} | {id} | golden tests in tests/output_parity.rs |
-| imhentai | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| imhentai | C20 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | inkbunny | C2 | adopted | {category}/{username!l} | {submission_id} {file_id} {title}.{extension} | {file_id} | golden tests in tests/output_parity.rs |
 | instagram | core | adopted | {category}/{username} | {sidecar_media_id:?/_/}{media_id}.{extension} | {media_id} | golden tests in tests/output_parity.rs |
 | issuu | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -136,7 +136,7 @@ reviewed exclusions recorded for final parity acceptance.
 | manganelo | C3 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | mangapark | C3 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | mangaread | C3 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
-| mangareader | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| mangareader | C20 | adopted | {category}/{manga}/{volume:?v/ />02}{chapter:?c//>03}{chapter_minor:?//}{title:?: //} | {manga}{volume:?_v//>02}{chapter:?_c//>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga_id}_{chapter_id}_{page} | golden tests in tests/output_parity.rs |
 | mangataro | C3 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | mangatown | C3 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
 | mangoxo | C3 | adopted | {category}/{channel[name]}/{album[name]} | {album[id]}_{num:>03}.{extension} | {album_id}_{num} | golden tests in tests/output_parity.rs |
@@ -145,7 +145,7 @@ reviewed exclusions recorded for final parity acceptance.
 | mixdrop | C7 | adopted | {category} | {title} ({id}).{extension} | {id} | golden tests in tests/output_parity.rs |
 | moebooru | C1 | adopted | {category} | {category}_{id}_{md5}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | motherless | C18 | adopted | {category} | {id} {title}.{extension} | {id} | golden tests in tests/output_parity.rs |
-| myhentaigallery | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| myhentaigallery | C20 | adopted | {category}/{gallery_id} {artist:?[/] /J, }{title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | myportfolio | C11 | adopted | {category}/{user}/{title} | {num:>02}.{extension} | {user}_{filename} | golden tests in tests/output_parity.rs |
 | naver-blog | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | naver-chzzk | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
@@ -185,7 +185,7 @@ reviewed exclusions recorded for final parity acceptance.
 | pornpics | C15 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | pornstarstube | C15 | adopted | {category}/{gallery_id} {title} | {category}_{gallery_id}_{num:>03}.{extension} | {gallery_id}_{num} | golden tests in tests/output_parity.rs |
 | postmill | B | adopted | {category}/{instance}/{forum} | {id}_{title[:220]}.{extension} | {filename} | golden tests in tests/output_parity.rs |
-| rawkuma | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| rawkuma | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {chapter_id}_{page} | golden tests in tests/output_parity.rs |
 | reactor | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
 | readcomiconline | C17 | adopted | {category}/{comic}/{issue:>03} | {comic}_{issue:>03}_{page:>03}.{extension} | {issue_id}_{page} | golden tests in tests/output_parity.rs |
 | realbooru | C1 | adopted | {category} | {category}_{id}_{md5}.{extension} | {id} | golden tests in tests/output_parity.rs |
@@ -249,7 +249,7 @@ reviewed exclusions recorded for final parity acceptance.
 | webmshare | C7 | adopted | {category} | {id}{title:? //}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | webtoons | B | adopted | {category}/{comic} | {episode_no}-{num:>02}{type:?-//}.{extension} | {title_no}_{episode_no}_{num} | golden tests in tests/output_parity.rs |
 | weebcentral | C17 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {manga}_{chapter}{chapter_minor}_{page} | golden tests in tests/output_parity.rs |
-| weebdex | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |
+| weebdex | C20 | adopted | {category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //} | {manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension} | {chapter_id}_{version}_{page} | golden tests in tests/output_parity.rs |
 | weibo | C8 | adopted | {category}/{user[screen_name]} | {status[id]}_{num:>02}.{extension} | {status[id]}_{num} | golden tests in tests/output_parity.rs |
 | whyp | C7 | adopted | {category}/{user[username]} ({user[id]}) | {id} {title}.{extension} | {id} | golden tests in tests/output_parity.rs |
 | wikiart | - | excluded | n/a | n/a | n/a | Explicit exclusion: legacy ALD layout/default retained; recorded limitation pending a dedicated migration ticket. |

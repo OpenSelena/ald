@@ -104,6 +104,8 @@ fn parse_chapter_html(html: &str, referer: &str, page_reverse: bool) -> Vec<Medi
         fields.insert("manga".into(), "Dandadan".into());
         fields.insert("chapter".into(), chapter.clone());
         fields.insert("chapter_minor".into(), chapter_minor.clone());
+        fields.insert("volume".into(), "0".into());
+        fields.insert("title".into(), String::new());
         fields.insert("lang".into(), "en".into());
         fields.insert("page".into(), page_num.to_string());
         fields.insert("count".into(), count.to_string());
@@ -158,11 +160,11 @@ impl Extractor for DandadanExtractor {
     }
 
     fn directory_format(&self) -> &'static str {
-        "{category}/{manga}/c{chapter:>03}{chapter_minor}"
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
     }
 
     fn filename_format(&self) -> &'static str {
-        "{manga}_c{chapter:>03}{chapter_minor}_{page:>03}.{extension}"
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
     }
 
     fn archive_format(&self) -> &'static str {

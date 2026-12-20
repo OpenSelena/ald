@@ -81,10 +81,16 @@ fn parse_chapter_images(html: &str, root: &str, slug: &str, ch_slug: &str, refer
     } else {
         html
     };
-    let (ch_num, _) = parse_chapter_num(ch_slug);
-    let title = unescape_html(between(html, r#"property="og:title" content=""#, "\""))
-        .trim()
-        .to_string();
+    let (ch_num, raw_ch) = parse_chapter_num(ch_slug);
+    let (chapter_major, chapter_minor) = match raw_ch.split_once('.') {
+        Some((major, minor)) => (major.to_string(), format!(".{minor}")),
+        None => (ch_num.clone(), String::new()),
+    };
+    let chapter_id = raw_ch
+        .rsplit_once('.')
+        .map(|(_, id)| id.to_string())
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()))
+        .unwrap_or_else(|| ch_num.clone());
 
     let mut seen = HashSet::new();
     let mut items = Vec::new();
@@ -109,10 +115,11 @@ fn parse_chapter_images(html: &str, root: &str, slug: &str, ch_slug: &str, refer
         let mut fields = BTreeMap::new();
         fields.insert("category".into(), "rawkuma".into());
         fields.insert("manga".into(), slug.to_string());
-        if !title.is_empty() {
-            fields.insert("title".into(), title.clone());
-        }
-        fields.insert("chapter".into(), ch_num.clone());
+        fields.insert("title".into(), String::new());
+        fields.insert("volume".into(), "0".into());
+        fields.insert("chapter".into(), chapter_major.clone());
+        fields.insert("chapter_minor".into(), chapter_minor.clone());
+        fields.insert("chapter_id".into(), chapter_id.clone());
         fields.insert("page".into(), idx.to_string());
         fields.insert("filename".into(), format!("rawkuma_{slug}_c{ch_num}_{idx:03}"));
         if let Some(ext) = extension_from_url(&img_url) {
@@ -154,6 +161,18 @@ impl Extractor for RawkumaExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+        fn directory_format(&self) -> &'static str {
+        "{category}/{manga}/{volume:?v/ />02}c{chapter:>03}{chapter_minor:?//}{title:?: //}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{manga}_c{chapter:>03}{chapter_minor:?//}_{page:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{chapter_id}_{page}"
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
