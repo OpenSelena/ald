@@ -620,6 +620,7 @@ async fn extract_danbooru_impl(
         Ok(Extraction { items, queue })
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn collect_tag_posts(
     ctx: &Ctx<'_>,
     root: &str,
