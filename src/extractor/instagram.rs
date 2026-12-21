@@ -1970,11 +1970,11 @@ impl InstagramExtractor {
                                 qualify_carousel_ids(&mut items);
                                 apply_instagram_options(ctx, &mut items);
                             }
-                            return Ok(Extraction { items, queue: Vec::new() });
+                            Ok(Extraction { items, queue: Vec::new() })
                         }
-                        Err(err) => return Err(polaris_err.unwrap_or(err)),
+                        Err(err) => Err(polaris_err.unwrap_or(err)),
                     },
-                    Err(err) => return Err(polaris_err.unwrap_or(err)),
+                    Err(err) => Err(polaris_err.unwrap_or(err)),
                 }
             }
             Mode::Reels { username } => {
