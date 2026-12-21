@@ -981,11 +981,11 @@ fn animate_frame_row(frames: &[i64], target_time: f64) -> String {
     let rotation = interpolate_value(cubic, 0.0, rotation_b);
     let matrix = rotation_matrix_2d(rotation);
     let mut result = String::new();
-    result.push_str(&format!("{:x}", round_js_i64(color[0])));
-    result.push_str(&format!("{:x}", round_js_i64(color[1])));
-    result.push_str(&format!("{:x}", round_js_i64(color[2])));
+    result.push_str(&format!("{:x}", color[0].round_ties_even() as i64));
+    result.push_str(&format!("{:x}", color[1].round_ties_even() as i64));
+    result.push_str(&format!("{:x}", color[2].round_ties_even() as i64));
     for value in &matrix {
-        result.push_str(&float_to_hex(value.abs()));
+        result.push_str(&float_to_hex(round2(*value).abs()));
     }
     result.push_str("00");
     result.replace(['.', '-'], "")
@@ -1078,8 +1078,8 @@ fn round_js(num: f64) -> f64 {
     if num - floor < 0.5 { floor } else { num.ceil() }
 }
 
-fn round_js_i64(num: f64) -> i64 {
-    round_js(num) as i64
+fn round2(num: f64) -> f64 {
+    (num * 100.0).round_ties_even() / 100.0
 }
 
 fn scale_value(value: f64, value_min: f64, value_max: f64, rounding: bool) -> f64 {
