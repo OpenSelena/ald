@@ -1578,6 +1578,14 @@ async fn graphql_paginate(
             }
             return Err(err);
         }
+        if data
+            .pointer("/data/user")
+            .is_some_and(|u| u.as_object().is_some_and(|o| o.is_empty()))
+        {
+            return Err(anyhow!(
+                "twitter authentication required: session treated as logged out (empty user in {operation} response); re-login in the browser or pass --cookies-from-browser"
+            ));
+        }
         let (mut page_items, next_cursor, tp_batches) =
             parse_timeline_with_options(&data, user_label, &options);
         let mut page_seen = std::collections::HashSet::new();
