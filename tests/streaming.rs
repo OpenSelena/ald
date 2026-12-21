@@ -450,7 +450,9 @@ async fn bluesky_search_streams_page_one_before_later_page_failure() {
         stream_input("https://bsky.app/search?q=wolf", transport).await;
     assert!(result.is_ok(), "later page failure should warn and stop: {:?}", result.err());
     assert_eq!(items.len(), 2);
-    assert_eq!(observed.requests().len(), 2);
+    let requests = observed.requests();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].url().contains("cursor=c2"));
 }
 
 #[tokio::test]
