@@ -580,6 +580,13 @@ fn resolve_default_headers_parts(
     headers
 }
 
+fn redacted_url_for_log(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(u) => format!("{}://{}{}", u.scheme(), u.host_str().unwrap_or(""), u.path()),
+        Err(_) => url.split('?').next().unwrap_or(url).to_string(),
+    }
+}
+
 impl Client {
     pub fn new(
         user_agent: Option<String>,
@@ -1108,6 +1115,12 @@ impl Client {
                         self.log_traffic(&format!(
                             "retry {method} {url} after {status} in {wait_ms}ms"
                         ));
+                        eprintln!(
+                            "warning: retry {}/{retries} {method} {} after HTTP {status} — retrying in {wait_ms}ms",
+                            attempt + 1,
+                            redacted_url_for_log(url),
+                            retries = self.retries,
+                        );
                         sleep_wait(wait_ms).await;
                         continue;
                     }
@@ -1120,6 +1133,14 @@ impl Client {
                         self.log_traffic(&format!(
                             "retry {method} {url} after error in {wait_ms}ms"
                         ));
+                        let err_text = err.to_string();
+                        let err_summary = err_text.split(" for url").next().unwrap_or(&err_text);
+                        eprintln!(
+                            "warning: retry {}/{retries} {method} {} after error ({err_summary}) — retrying in {wait_ms}ms",
+                            attempt + 1,
+                            redacted_url_for_log(url),
+                            retries = self.retries,
+                        );
                         sleep_wait(wait_ms).await;
                         continue;
                     }

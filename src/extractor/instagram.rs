@@ -990,7 +990,7 @@ fn unfiltered_range_caps(ctx: &Ctx<'_>) -> (Option<usize>, Option<usize>) {
     (item_cap, post_cap)
 }
 
-async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str, tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>) -> Result<(Vec<MediaItem>, usize)> {
     const OP: &str = "PolarisProfilePostsTabContentQuery_connection";
     let referer = format!("{ROOT}/{username}/");
     let session = PolarisSession::load(ctx, &referer, &[OP]).await?;
@@ -998,9 +998,11 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
 
     let mut items = Vec::new();
     let mut posts_seen = 0usize;
+    let mut produced = 0usize;
+    let mut seen_items = 0usize;
     let mut after: Option<String> = None;
 
-    for _ in 0..200 {
+    for page_idx in 0..200 {
         let mut vars = serde_json::Map::new();
         vars.insert(
             "after".into(),
@@ -1021,11 +1023,24 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
         vars.insert("last".into(), Value::Null);
         vars.insert("username".into(), Value::String(username.to_string()));
 
-        let data = session.query(ctx, OP, vars, &referer).await?;
+        let data = match session.query(ctx, OP, vars, &referer).await {
+            Ok(d) => d,
+            Err(err) if produced > 0 => {
+                eprintln!("[instagram] {username}: posts page {} failed ({err:#}), stopping with {produced} items", page_idx + 1);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
+        let batch_start = items.len();
         let (batch_posts, next_cursor) = parse_polaris_posts_connection(&data, username, &mut items);
         posts_seen += batch_posts;
+        let mut batch: Vec<MediaItem> = items.drain(batch_start..).collect();
+        seen_items += batch.len();
+        let sent = emit_instagram_batch(ctx, &mut batch, tx, &mut items);
+        produced += sent;
+        eprintln!("[instagram] {username}: fetched posts page {} (+{sent} items, {produced} total)", page_idx + 1);
 
-        if item_cap.is_some_and(|cap| items.len() >= cap)
+        if item_cap.is_some_and(|cap| seen_items >= cap)
             || post_cap.is_some_and(|cap| posts_seen >= cap)
         {
             break;
@@ -1037,10 +1052,10 @@ async fn polaris_profile_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
     }
 
     qualify_carousel_ids(&mut items);
-    Ok(items)
+    Ok((items, produced))
 }
 
-async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {
+async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str, tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>) -> Result<(Vec<MediaItem>, usize)> {
     const OP: &str = "PolarisProfileReelsTabContentQuery_connection";
     let referer = format!("{ROOT}/{username}/reels/");
     let session = PolarisSession::load(ctx, &referer, &[OP]).await?;
@@ -1052,9 +1067,12 @@ async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
 
     let mut items = Vec::new();
     let mut posts_seen = 0usize;
+    let mut produced = 0usize;
+    let mut seen_items = 0usize;
     let mut after: Option<String> = None;
 
-    for _ in 0..200 {
+    for page_idx in 0..200 {
+        let batch_start = items.len();
         let mut vars = serde_json::Map::new();
         vars.insert(
             "after".into(),
@@ -1071,11 +1089,26 @@ async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
         vars.insert("first".into(), serde_json::json!(12));
         vars.insert("id".into(), Value::String(uid.clone()));
 
-        let data = session.query(ctx, OP, vars, &referer).await?;
-        let conn = data
+        let data = match session.query(ctx, OP, vars, &referer).await {
+            Ok(d) => d,
+            Err(err) if produced > 0 => {
+                eprintln!("[instagram] {username}: reels page {} failed ({err:#}), stopping with {produced} items", page_idx + 1);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
+        let conn = match data
             .pointer("/data/xdt_api__v1__clips__user__connection_v2")
             .or_else(|| data.pointer("/data/fetch__XDTUserDict/clips_connection"))
-            .ok_or_else(|| anyhow!("instagram reels connection missing in GraphQL response"))?;
+        {
+            Some(conn) => conn.clone(),
+            None if produced > 0 => {
+                eprintln!("[instagram] {username}: reels page {} missing connection, stopping with {produced} items", page_idx + 1);
+                break;
+            }
+            None => return Err(anyhow!("instagram reels connection missing in GraphQL response")),
+        };
+        let conn = &conn;
 
         let edges = conn
             .get("edges")
@@ -1123,11 +1156,15 @@ async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
                 }
             }
 
-            if item_cap.is_some_and(|cap| items.len() >= cap)
+            let mut batch: Vec<MediaItem> = items.drain(batch_start..).collect();
+            seen_items += batch.len();
+            let sent = emit_instagram_batch(ctx, &mut batch, tx, &mut items);
+            produced += sent;
+            eprintln!("[instagram] {username}: fetched reels page {} (+{sent} items, {produced} total)", page_idx + 1);
+            if item_cap.is_some_and(|cap| seen_items >= cap)
                 || post_cap.is_some_and(|cap| posts_seen >= cap)
             {
-                qualify_carousel_ids(&mut items);
-                return Ok(items);
+                break;
             }
         }
 
@@ -1147,7 +1184,7 @@ async fn polaris_profile_reels(ctx: &Ctx<'_>, username: &str) -> Result<Vec<Medi
     }
 
     qualify_carousel_ids(&mut items);
-    Ok(items)
+    Ok((items, produced))
 }
 
 async fn polaris_resolve_user(ctx: &Ctx<'_>, username: &str) -> Result<(String, Value)> {
@@ -1601,12 +1638,67 @@ fn push_rest_media(item: &Value, user_hint: &str, out: &mut Vec<MediaItem>) {
     }
 }
 
+fn apply_instagram_videos_option(ctx: &Ctx<'_>, items: &mut Vec<MediaItem>) {
+    let videos = ctx
+        .config
+        .extractor_value("instagram", "videos")
+        .map(|value| match value {
+            Value::Bool(flag) => flag.to_string(),
+            Value::String(text) => text.clone(),
+            _ => "true".to_string(),
+        })
+        .unwrap_or_else(|| "true".to_string());
+    if videos == "false" {
+        items.retain(|item| {
+            !matches!(
+                item.fields.get("extension").map(String::as_str),
+                Some("mp4" | "m3u8" | "mov" | "webm")
+            )
+        });
+    } else if videos == "ytdl" {
+        for item in items.iter_mut() {
+            if matches!(
+                item.fields.get("extension").map(String::as_str),
+                Some("mp4" | "m3u8" | "mov" | "webm")
+            ) && !item.url.starts_with("ytdl:")
+            {
+                item.url = format!("ytdl:{}", item.url);
+            }
+        }
+    }
+}
+
+/// Qualifies a per-page batch, applies per-item media options, then either
+/// streams it to the downloader or appends it to the collected items.
+/// Returns how many items the batch contained after filtering.
+fn emit_instagram_batch(
+    ctx: &Ctx<'_>,
+    batch: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    collected: &mut Vec<MediaItem>,
+) -> usize {
+    qualify_carousel_ids(batch);
+    apply_instagram_videos_option(ctx, batch);
+    let n = batch.len();
+    if let Some(tx) = tx {
+        for item in batch.drain(..) {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+    } else {
+        collected.append(batch);
+    }
+    n
+}
+
 async fn paginate_rest_feed(
     ctx: &Ctx<'_>,
     endpoint_base: &str,
     user_hint: &str,
     wrapped_media: bool,
-) -> Result<Vec<MediaItem>> {
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<(Vec<MediaItem>, usize)> {
     let mut items = Vec::new();
     let mut max_id = match ctx.config.extractor_value("instagram", "cursor") {
         Some(Value::String(text)) if text != "true" && text != "false" && !text.is_empty() => {
@@ -1615,13 +1707,21 @@ async fn paginate_rest_feed(
         _ => String::new(),
     };
     let sep = if endpoint_base.contains('?') { '&' } else { '?' };
-    for _ in 0..100 {
+    let mut produced = 0usize;
+    for page_idx in 0..100 {
         let ep = if max_id.is_empty() {
             endpoint_base.to_string()
         } else {
             format!("{endpoint_base}{sep}max_id={max_id}")
         };
-        let data = api_get_json(ctx, &ep).await?;
+        let data = match api_get_json(ctx, &ep).await {
+            Ok(d) => d,
+            Err(err) if produced > 0 => {
+                eprintln!("[instagram] {user_hint}: feed page {} failed ({err:#}), stopping with {produced} items", page_idx + 1);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         let arr = data
             .get("items")
             .and_then(Value::as_array)
@@ -1630,14 +1730,18 @@ async fn paginate_rest_feed(
         if arr.is_empty() {
             break;
         }
+        let mut batch: Vec<MediaItem> = Vec::new();
         for entry in &arr {
             let obj = if wrapped_media {
                 entry.get("media").unwrap_or(entry)
             } else {
                 entry
             };
-            push_rest_media(obj, user_hint, &mut items);
+            push_rest_media(obj, user_hint, &mut batch);
         }
+        let sent = emit_instagram_batch(ctx, &mut batch, tx, &mut items);
+        produced += sent;
+        eprintln!("[instagram] {user_hint}: fetched feed page {} (+{sent} items, {produced} total)", page_idx + 1);
         let more = data
             .get("more_available")
             .and_then(Value::as_bool)
@@ -1652,7 +1756,7 @@ async fn paginate_rest_feed(
         }
         max_id = next;
     }
-    Ok(items)
+    Ok((items, produced))
 }
 
 async fn paginate_friendships(ctx: &Ctx<'_>, endpoint_base: &str) -> Result<Vec<String>> {
@@ -1713,15 +1817,41 @@ impl Extractor for InstagramExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        self.extract_inner(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = self.extract_inner(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    async fn extract_inner(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    ) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported instagram URL"))?;
         match mode {
             Mode::User { username } => {
                 let mut last_err: Option<anyhow::Error> = None;
                 if instagram_api_is_graphql(ctx) {
-                    match polaris_profile_posts(ctx, &username).await {
-                        Ok(mut items) if !items.is_empty() => {
-                            qualify_carousel_ids(&mut items);
-                            apply_instagram_options(ctx, &mut items);
+                    match polaris_profile_posts(ctx, &username, tx).await {
+                        Ok((mut items, produced)) if produced > 0 => {
+                            if tx.is_none() {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                            }
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
@@ -1730,10 +1860,12 @@ impl Extractor for InstagramExtractor {
                 }
                 match resolve_user(ctx, &username).await {
                     Ok((uid, _)) => {
-                        match paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false).await {
-                            Ok(mut items) if !items.is_empty() => {
-                                qualify_carousel_ids(&mut items);
-                                apply_instagram_options(ctx, &mut items);
+                        match paginate_rest_feed(ctx, &format!("/v1/feed/user/{uid}/?count=30"), &username, false, tx).await {
+                            Ok((mut items, produced)) if produced > 0 => {
+                                if tx.is_none() {
+                                    qualify_carousel_ids(&mut items);
+                                    apply_instagram_options(ctx, &mut items);
+                                }
                                 return Ok(Extraction { items, queue: Vec::new() });
                             }
                             Ok(_) => {}
@@ -1751,6 +1883,13 @@ impl Extractor for InstagramExtractor {
                     Ok(mut items) if !items.is_empty() => {
                         qualify_carousel_ids(&mut items);
                         apply_instagram_options(ctx, &mut items);
+                        if let Some(tx) = tx {
+                            for item in items.drain(..) {
+                                if tx.send(item).is_err() {
+                                    break;
+                                }
+                            }
+                        }
                         return Ok(Extraction { items, queue: Vec::new() });
                     }
                     Ok(_) => {}
@@ -1789,10 +1928,12 @@ impl Extractor for InstagramExtractor {
             Mode::Posts { username } => {
                 let mut polaris_err: Option<anyhow::Error> = None;
                 if instagram_api_is_graphql(ctx) {
-                    match polaris_profile_posts(ctx, &username).await {
-                        Ok(mut items) if !items.is_empty() => {
-                            qualify_carousel_ids(&mut items);
-                            apply_instagram_options(ctx, &mut items);
+                    match polaris_profile_posts(ctx, &username, tx).await {
+                        Ok((mut items, produced)) if produced > 0 => {
+                            if tx.is_none() {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                            }
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
@@ -1805,12 +1946,15 @@ impl Extractor for InstagramExtractor {
                         &format!("/v1/feed/user/{uid}/?count=30"),
                         &username,
                         false,
+                        tx,
                     )
                     .await
                     {
-                        Ok(mut items) => {
-                            qualify_carousel_ids(&mut items);
-                            apply_instagram_options(ctx, &mut items);
+                        Ok((mut items, _produced)) => {
+                            if tx.is_none() {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                            }
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Err(err) => return Err(polaris_err.unwrap_or(err)),
@@ -1821,10 +1965,12 @@ impl Extractor for InstagramExtractor {
             Mode::Reels { username } => {
                 let mut polaris_err: Option<anyhow::Error> = None;
                 if instagram_api_is_graphql(ctx) {
-                    match polaris_profile_reels(ctx, &username).await {
-                        Ok(mut items) if !items.is_empty() => {
-                            qualify_carousel_ids(&mut items);
-                            apply_instagram_options(ctx, &mut items);
+                    match polaris_profile_reels(ctx, &username, tx).await {
+                        Ok((mut items, produced)) if produced > 0 => {
+                            if tx.is_none() {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                            }
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
@@ -1836,8 +1982,9 @@ impl Extractor for InstagramExtractor {
                     Err(err) => return Err(polaris_err.unwrap_or(err)),
                 };
                 let mut items = Vec::new();
+                let mut produced = 0usize;
                 let mut max_id = String::new();
-                for _ in 0..100 {
+                for page_idx in 0..100 {
                     let mut form: Vec<(&str, &str)> = vec![
                         ("target_user_id", &uid),
                         ("page_size", "50"),
@@ -1849,17 +1996,23 @@ impl Extractor for InstagramExtractor {
                     let data = match api_post_form_json(ctx, "/v1/clips/user/", &form).await {
                         Ok(d) => d,
                         Err(err) => {
-                            if !items.is_empty() {
+                            if !items.is_empty() || produced > 0 {
+                                eprintln!("[instagram] {username}: reels page {} failed ({err:#}), stopping with {produced} items", page_idx + 1);
                                 break;
                             }
                             return Err(polaris_err.unwrap_or(err));
                         }
                     };
+                    let batch_start = items.len();
                     if let Some(arr) = data.get("items").and_then(Value::as_array) {
                         for entry in arr {
                             push_rest_media(entry.get("media").unwrap_or(entry), &username, &mut items);
                         }
                     }
+                    let mut batch: Vec<MediaItem> = items.drain(batch_start..).collect();
+                    let sent = emit_instagram_batch(ctx, &mut batch, tx, &mut items);
+                    produced += sent;
+                    eprintln!("[instagram] {username}: fetched clips page {} (+{sent} items, {produced} total)", page_idx + 1);
                     let more = data
                         .pointer("/paging_info/more_available")
                         .and_then(Value::as_bool)
@@ -1874,14 +2027,16 @@ impl Extractor for InstagramExtractor {
                     }
                     max_id = next;
                 }
-                qualify_carousel_ids(&mut items);
-                apply_instagram_options(ctx, &mut items);
+                if tx.is_none() {
+                    qualify_carousel_ids(&mut items);
+                    apply_instagram_options(ctx, &mut items);
+                }
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Tagged { username } => {
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let mut items =
-                    paginate_rest_feed(ctx, &format!("/v1/usertags/{uid}/feed/?count=20"), &username, false)
+                let (mut items, _) =
+                    paginate_rest_feed(ctx, &format!("/v1/usertags/{uid}/feed/?count=20"), &username, false, None)
                         .await?;
                 qualify_carousel_ids(&mut items);
                 apply_instagram_options(ctx, &mut items);
@@ -1921,18 +2076,19 @@ impl Extractor for InstagramExtractor {
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Saved => {
-                let mut items =
-                    paginate_rest_feed(ctx, "/v1/feed/saved/posts/?count=50", "saved", true).await?;
+                let (mut items, _) =
+                    paginate_rest_feed(ctx, "/v1/feed/saved/posts/?count=50", "saved", true, None).await?;
                 qualify_carousel_ids(&mut items);
                 apply_instagram_options(ctx, &mut items);
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Collection { id, name } => {
-                let mut items = paginate_rest_feed(
+                let (mut items, _) = paginate_rest_feed(
                     ctx,
                     &format!("/v1/feed/collection/{id}/posts/?count=50"),
                     &name,
                     true,
+                    None,
                 )
                 .await?;
                 qualify_carousel_ids(&mut items);
