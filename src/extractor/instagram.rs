@@ -1835,6 +1835,21 @@ impl Extractor for InstagramExtractor {
         Ok(out.queue)
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{username}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{sidecar_media_id:?/_/}{media_id}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{media_id}"
+    }
+}
+
+
+impl InstagramExtractor {
     async fn extract_inner(
         &self,
         ctx: &Ctx<'_>,
@@ -2348,18 +2363,6 @@ impl Extractor for InstagramExtractor {
                 })
             }
         }
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{username}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{sidecar_media_id:?/_/}{media_id}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{media_id}"
     }
 }
 
