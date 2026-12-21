@@ -270,6 +270,42 @@ impl Extractor for DanbooruExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_danbooru_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_danbooru_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{search_tags}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{filename}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+}
+
+async fn extract_danbooru_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let (category, root) =
             resolve_instance(&url).ok_or_else(|| anyhow::anyhow!("unsupported danbooru host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported danbooru URL"))?;
@@ -323,7 +359,18 @@ impl Extractor for DanbooruExtractor {
             Mode::TagSearch { tags } => {
                 let mut extra = BTreeMap::new();
                 extra.insert("search_tags".into(), tags.replace('+', " "));
-                collect_tag_posts(ctx, &root, category, &tags, &extra, &mut items, &mut queue)
+                collect_tag_posts(
+                    ctx,
+                    &root,
+                    category,
+                    &tags,
+                    &extra,
+                    Some(&mode_key),
+                    None,
+                    tx,
+                    &mut items,
+                    &mut queue,
+                )
                     .await?;
             }
             Mode::Pool(pool_id) => {
@@ -351,7 +398,24 @@ impl Extractor for DanbooruExtractor {
                 );
                 let tags = format!("ordpool:{pool_id}");
                 let before = items.len();
-                collect_tag_posts(ctx, &root, category, &tags, &extra, &mut items, &mut queue)
+                let stream_tx = if post_ids.is_empty() { None } else { tx };
+                let order_ids = if post_ids.is_empty() {
+                    None
+                } else {
+                    Some(post_ids.as_slice())
+                };
+                collect_tag_posts(
+                    ctx,
+                    &root,
+                    category,
+                    &tags,
+                    &extra,
+                    Some(&mode_key),
+                    order_ids,
+                    stream_tx,
+                    &mut items,
+                    &mut queue,
+                )
                     .await?;
                 apply_collection_order(&mut items[before..], &post_ids);
             }
@@ -380,7 +444,24 @@ impl Extractor for DanbooruExtractor {
                 );
                 let tags = format!("ordfavgroup:{fav_id}");
                 let before = items.len();
-                collect_tag_posts(ctx, &root, category, &tags, &extra, &mut items, &mut queue)
+                let stream_tx = if post_ids.is_empty() { None } else { tx };
+                let order_ids = if post_ids.is_empty() {
+                    None
+                } else {
+                    Some(post_ids.as_slice())
+                };
+                collect_tag_posts(
+                    ctx,
+                    &root,
+                    category,
+                    &tags,
+                    &extra,
+                    Some(&mode_key),
+                    order_ids,
+                    stream_tx,
+                    &mut items,
+                    &mut queue,
+                )
                     .await?;
                 apply_collection_order(&mut items[before..], &post_ids);
             }
@@ -429,6 +510,7 @@ impl Extractor for DanbooruExtractor {
                     },
                 );
                 let mut page_num: u64 = 1;
+                let mut produced = 0usize;
                 loop {
                     let q = {
                         let mut query = Serializer::new(String::new());
@@ -442,15 +524,44 @@ impl Extractor for DanbooruExtractor {
                         query.finish()
                     };
                     let endpoint = format!("{root}/explore/posts/popular.json?{q}");
-                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let data = match ctx.client.get_json(&endpoint, &headers).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!(
+                                "[{category}] popular page {page_num} failed ({err:#}), keeping {produced} emitted items"
+                            );
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let posts = posts_array(&data);
                     if posts.is_empty() {
                         break;
                     }
                     let count = posts.len();
+                    let mut batch = Vec::new();
                     for post in &posts {
                         let post = post.get("post").unwrap_or(post);
-                        push(parse_post(post, &root, category, &extra), &mut items);
+                        match parse_post(post, &root, category, &extra) {
+                            ParseResult { item: Some(item), .. } => batch.push(item),
+                            ParseResult { queue: Some(source), .. } => queue.push(source),
+                            _ => {}
+                        }
+                    }
+                    if tx.is_some() {
+                        apply_danbooru_mode_formats(&mode_key, &mut batch);
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{category}] popular page {page_num} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if count < 180 || page_num >= 100 {
                         break;
@@ -507,19 +618,6 @@ impl Extractor for DanbooruExtractor {
 
         apply_danbooru_mode_formats(&mode_key, &mut items);
         Ok(Extraction { items, queue })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{search_tags}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{filename}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{id}"
-    }
 }
 
 async fn collect_tag_posts(
@@ -528,6 +626,9 @@ async fn collect_tag_posts(
     category: &str,
     tags: &str,
     extra: &BTreeMap<String, String>,
+    mode_key: Option<&Mode>,
+    collection_ids: Option<&[String]>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
     items: &mut Vec<MediaItem>,
     queue: &mut Vec<String>,
 ) -> Result<()> {
@@ -540,8 +641,10 @@ async fn collect_tag_posts(
     let mut page_cursor: Option<String> = None;
     let mut page_num: u64 = 1;
     let mut iterations: u64 = 0;
+    let mut produced = 0usize;
 
     loop {
+        let page_number = iterations + 1;
         let page_value;
         let mut pairs: Vec<(&str, &str)> = vec![("tags", tags), ("limit", PER_PAGE)];
         let page_string;
@@ -563,7 +666,16 @@ async fn collect_tag_posts(
         }
         let _ = &page_value;
         let endpoint = url_with_params(&format!("{root}/posts.json"), &pairs);
-        let data = ctx.client.get_json(&endpoint, &headers).await?;
+        let data = match ctx.client.get_json(&endpoint, &headers).await {
+            Ok(d) => d,
+            Err(err) if tx.is_some() && produced > 0 => {
+                eprintln!(
+                    "[{category}] {tags}: page {page_number} failed ({err:#}), keeping {produced} emitted items"
+                );
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         let posts = posts_array(&data);
         if posts.is_empty() {
             break;
@@ -588,7 +700,28 @@ async fn collect_tag_posts(
         if mode == PageMode::Asc && !first {
             batch.reverse();
         }
-        items.extend(batch);
+        if tx.is_some() {
+            if let Some(m) = mode_key {
+                apply_danbooru_mode_formats(m, &mut batch);
+            }
+            if let Some(ids) = collection_ids {
+                apply_collection_order(&mut batch, ids);
+            }
+            let sent = batch.len();
+            produced += sent;
+            eprintln!(
+                "[{category}] {tags}: fetched page {page_number} (+{sent} items, {produced} total)"
+            );
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            items.extend(batch);
+        }
 
         if count < THRESHOLD {
             break;

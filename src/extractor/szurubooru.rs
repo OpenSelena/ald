@@ -201,6 +201,42 @@ impl Extractor for SzurubooruExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_szurubooru_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_szurubooru_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{version}_{checksumMD5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}_{version}"
+    }
+}
+
+async fn extract_szurubooru_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported szurubooru host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported szurubooru URL"))?;
         let headers = [("Accept", "application/json")];
@@ -225,6 +261,8 @@ impl Extractor for SzurubooruExtractor {
                 extra.insert("_directory_format".into(), "{category}/{search_tags}".into());
                 extra.insert("_archive_format".into(), "t_{search_tags}_{id}_{version}".into());
                 let mut offset = 0usize;
+                let mut page_num = 1u64;
+                let mut produced = 0usize;
                 loop {
                     let endpoint = {
                         let mut serializer = Serializer::new(String::new());
@@ -235,7 +273,17 @@ impl Extractor for SzurubooruExtractor {
                         serializer.append_pair("limit", PER_PAGE);
                         format!("{}/api/posts/?{}", inst.root, serializer.finish())
                     };
-                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let data = match ctx.client.get_json(&endpoint, &headers).await {
+                        Ok(data) => data,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!(
+                                "[{}] search page {page_num} failed ({err:#}), keeping {produced} emitted items",
+                                inst.category
+                            );
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let results: Vec<Value> = data
                         .get("results")
                         .and_then(Value::as_array)
@@ -245,33 +293,39 @@ impl Extractor for SzurubooruExtractor {
                         break;
                     }
                     let count = results.len();
+                    let mut batch = Vec::new();
                     for post in &results {
                         if let Some(item) = parse_post(post, &inst, &extra) {
-                            items.push(item);
+                            batch.push(item);
                         }
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!(
+                            "[{}] search page {page_num} (+{sent} items, {produced} total)",
+                            inst.category
+                        );
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if count < 100 || offset > 1_000_000 {
                         break;
                     }
                     offset += count;
+                    page_num += 1;
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
             }
         }
         Ok(Extraction { items, queue: Vec::new() })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{id}_{version}_{checksumMD5}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{id}_{version}"
-    }
 }
 
 #[cfg(test)]

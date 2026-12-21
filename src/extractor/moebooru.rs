@@ -263,6 +263,42 @@ impl Extractor for MoebooruExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_moebooru_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_moebooru_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{md5}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}"
+    }
+}
+
+async fn extract_moebooru_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported moebooru host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported moebooru URL"))?;
         let headers = [("Accept", "application/json")];
@@ -337,11 +373,23 @@ impl Extractor for MoebooruExtractor {
         let _ = search_tags;
 
         let mut page = 1u64;
+        let mut produced = 0usize;
         loop {
-            let data = ctx
+            let data = match ctx
                 .client
                 .get_json(&endpoint(inst.root, &tags, page), &headers)
-                .await?;
+                .await
+            {
+                Ok(data) => data,
+                Err(err) if tx.is_some() && produced > 0 => {
+                    eprintln!(
+                        "[{}] {tags}: page {page} failed ({err:#}), keeping {produced} emitted items",
+                        inst.category
+                    );
+                    break;
+                }
+                Err(err) => return Err(err),
+            };
             let posts: Vec<Value> = match &data {
                 Value::Array(list) => list.clone(),
                 _ => Vec::new(),
@@ -350,10 +398,28 @@ impl Extractor for MoebooruExtractor {
                 break;
             }
             let count = posts.len();
+            let mut batch = Vec::new();
             for post in &posts {
                 if let Some(item) = parse_post(post, &inst, &extra) {
-                    items.push(item);
+                    batch.push(item);
                 }
+            }
+            if tx.is_some() {
+                let sent = batch.len();
+                produced += sent;
+                eprintln!(
+                    "[{}] {tags}: fetched page {page} (+{sent} items, {produced} total)",
+                    inst.category
+                );
+                if let Some(sender) = tx {
+                    for item in batch {
+                        if sender.send(item).is_err() {
+                            return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                        }
+                    }
+                }
+            } else {
+                items.extend(batch);
             }
             if single || count < 100 || page >= 100_000 {
                 break;
@@ -362,19 +428,6 @@ impl Extractor for MoebooruExtractor {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         Ok(Extraction { items, queue: Vec::new() })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{md5}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{id}"
-    }
 }
 
 #[cfg(test)]
