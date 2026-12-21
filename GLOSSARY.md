@@ -42,3 +42,10 @@ _Avoid_: Not working
 **Dead**:
 A platform status where the upstream site or domain no longer exists or no longer serves content.
 _Avoid_: Retired, broken
+
+**Streaming extraction**:
+Extraction that delivers each fetched page's media items as pages arrive, instead of after all pages are fetched. Items already delivered survive a later page failure.
+_Avoid_: Incremental download
+
+**Paginated extractor**:
+An extractor whose extraction fetches multiple sequentially dependent pages, where each page depends on a cursor or link from the previous page, before it can return items.
