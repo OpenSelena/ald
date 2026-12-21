@@ -1870,7 +1870,10 @@ impl InstagramExtractor {
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
-                        Err(e) => last_err = Some(e),
+                        Err(e) => {
+                            eprintln!("[instagram] graphql profile posts failed ({e:#}), falling back to REST feed");
+                            last_err = Some(e)
+                        }
                     }
                 }
                 match resolve_user(ctx, &username).await {
@@ -1952,7 +1955,10 @@ impl InstagramExtractor {
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
-                        Err(e) => polaris_err = Some(e),
+                        Err(e) => {
+                            eprintln!("[instagram] graphql profile media failed ({e:#}), falling back to REST API");
+                            polaris_err = Some(e)
+                        }
                     }
                 }
                 match resolve_user(ctx, &username).await {
@@ -1989,7 +1995,10 @@ impl InstagramExtractor {
                             return Ok(Extraction { items, queue: Vec::new() });
                         }
                         Ok(_) => {}
-                        Err(e) => polaris_err = Some(e),
+                        Err(e) => {
+                            eprintln!("[instagram] graphql profile media failed ({e:#}), falling back to REST API");
+                            polaris_err = Some(e)
+                        }
                     }
                 }
                 let uid = match resolve_user(ctx, &username).await {
