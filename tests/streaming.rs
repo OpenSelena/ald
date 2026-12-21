@@ -406,6 +406,18 @@ async fn mastodon_tag_streams_page_one_before_later_page_failure() {
 #[tokio::test]
 async fn bluesky_search_streams_page_one_before_later_page_failure() {
     let mut transport = ReplayTransport::new();
+    transport.insert(
+        "GET",
+        "https://plc.directory/did:plc:abc",
+        ReplayResponse::new(
+            200,
+            json!({"service": [{
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": "https://bsky.social"
+            }]})
+            .to_string(),
+        ),
+    );
     let post = |i: u32| json!({
         "uri": format!("at://did:plc:abc/app.bsky.feed.post/{i}"),
         "author": {"did": "did:plc:abc", "handle": "alice.bsky.social"},
