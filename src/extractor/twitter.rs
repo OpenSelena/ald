@@ -2822,9 +2822,14 @@ mod tests {
             .unwrap();
         assert_eq!(raw.len(), 1 + 32 + 4 + 16 + 1);
         assert_eq!(raw[0], 0xAB);
-        assert_eq!(&raw[1..33], key_bytes.as_slice());
+        let expected_key: Vec<u8> = key_bytes.iter().map(|b| b ^ 0xAB).collect();
+        assert_eq!(&raw[1..33], expected_key.as_slice());
         let now = (nowf as i64) - 1_682_924_400;
-        assert_eq!(&raw[33..37], &(now as u64).to_le_bytes()[..4]);
+        let expected_time: Vec<u8> = (now as u64).to_le_bytes()[..4]
+            .iter()
+            .map(|b| b ^ 0xAB)
+            .collect();
+        assert_eq!(&raw[33..37], expected_time.as_slice());
         assert_eq!(raw[53], 3 ^ 0xAB);
         assert!(!id.contains('='));
     }
