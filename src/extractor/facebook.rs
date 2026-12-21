@@ -1720,17 +1720,40 @@ async fn extract_mode(
                 .client
                 .get_text(&format!("{ROOT}/{user}"), &fb_headers())
                 .await?;
-            let bucket_ids = highlight_bucket_ids(&html);
+            let mut bucket_ids = highlight_bucket_ids(&html);
+            let mut session = harvest_comet(ctx, &userid).await?;
             if bucket_ids.is_empty() {
+                eprintln!("[facebook] {user}: no highlight buckets in profile HTML, trying stories tray GraphQL");
+                let variables = nav_variables(&userid);
+                let referer = format!("{ROOT}/stories/{userid}");
+                let friendly = "StoriesSuspenseNavigationPaneRootWithEntryPointQuery";
+                let doc_id = session.nav_doc.clone();
+                match graphql_query(ctx, &mut session, friendly, &doc_id, &variables, &referer).await {
+                    Ok(payloads) => {
+                        bucket_ids = nav_buckets(&payloads)
+                            .into_iter()
+                            .filter(|(_, owner_id, _)| owner_id == &userid)
+                            .map(|(bucket_id, _, _)| bucket_id)
+                            .collect();
+                    }
+                    Err(err) => {
+                        eprintln!("[facebook] {user}: stories tray GraphQL failed ({err:#})");
+                    }
+                }
+            }
+            if bucket_ids.is_empty() {
+                eprintln!("warning: facebook highlights for {user}: no highlight buckets found for this session");
                 return Ok(Vec::new());
             }
-            let mut session = harvest_comet(ctx, &userid).await?;
             for bucket in bucket_ids.iter().take(20) {
-                if let Ok(items) =
-                    graphql_bucket_items(ctx, &mut session, bucket, true, &userid, &user, "Highlights").await
-                {
-                    for item in items {
-                        let _ = tx.send(item);
+                match graphql_bucket_items(ctx, &mut session, bucket, true, &userid, &user, "Highlights").await {
+                    Ok(items) => {
+                        for item in items {
+                            let _ = tx.send(item);
+                        }
+                    }
+                    Err(err) => {
+                        eprintln!("[facebook] {user}: highlight bucket {bucket} failed ({err:#})");
                     }
                 }
             }
