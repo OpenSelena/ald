@@ -1024,7 +1024,7 @@ fn cubic_value(curve: [f64; 4], t: f64) -> f64 {
         } else {
             end = mid;
         }
-        if mid == start || mid == end {
+        if end - start < 1e-12 {
             break;
         }
     }
