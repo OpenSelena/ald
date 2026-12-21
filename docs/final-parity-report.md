@@ -233,6 +233,15 @@ Baseline: gallery-dl **1.32.22** (`tests/fixtures/gallerydl-1.32.22-parity.json`
     Pornhub observed 404, SimplyHentai Cloudflare 403, and URL shortener's
     resolved target had no registered extractor, so they remain
     `upstream-blocked`.
+  - Streaming extraction follow-up (#29 spec, tickets #30–#32): paginated
+    extractors now deliver media items page-by-page to the downloader instead
+    of collecting everything first, with per-page progress lines and warn-and-
+    stop behavior on later-page failures. Covered families: booru APIs
+    (Danbooru, Moebooru, Szurubooru), social feeds (Twitter, Bluesky, Mastodon,
+    Reddit, Pixiv, Kemono/Coomer, Instagram Tagged), and FoolFuuka paginated
+    item modes; HTTP retries log loudly with redacted URLs globally. Replay
+    streaming tests prove page-one items survive later-page failures; queue-only
+    board modes and single-request extractors remain collect-first by design.
   - `docs/output-parity.md` accounts for every fixture module and every
     registered extractor category; `tests/output_parity.rs` verifies an
     explicit `adopted` or `excluded` policy for each one and renders golden
