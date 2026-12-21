@@ -716,20 +716,44 @@ async fn collect_app_illusts(
     bearer: &str,
     first_url: String,
     items: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<()> {
     let mut next_url = Some(first_url);
-    for _ in 0..50 {
+    let mut produced = 0usize;
+    for page_idx in 0..50 {
         let Some(endpoint) = next_url.take() else {
             break;
         };
-        let data = app_api_get(ctx, bearer, &endpoint).await?;
+        let data = match app_api_get(ctx, bearer, &endpoint).await {
+            Ok(d) => d,
+            Err(err) if tx.is_some() && produced > 0 => {
+                eprintln!("[pixiv] page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         let Some(illusts) = data.get("illusts").and_then(Value::as_array) else {
             break;
         };
+        let mut batch = Vec::new();
         for illust in illusts {
             let mut found = app_illust_items(illust);
             attach_app_ugoira_meta(ctx, bearer, illust, &mut found).await;
-            items.extend(found);
+            batch.extend(found);
+        }
+        if tx.is_some() {
+            let sent = batch.len();
+            produced += sent;
+            eprintln!("[pixiv] fetched page {} (+{sent} items, {produced} total)", page_idx + 1);
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            items.extend(batch);
         }
         next_url = data
             .get("next_url")
@@ -806,6 +830,42 @@ impl Extractor for PixivExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_pixiv_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_pixiv_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[id]} {user[account]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_p{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{id}{suffix}.{extension}"
+    }
+}
+
+async fn extract_pixiv_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported pixiv URL"))?;
         let mut items = Vec::new();
         let mut queue = Vec::new();
@@ -877,6 +937,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/user/illusts?user_id={id}"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -887,6 +948,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/user/illusts?user_id={self_id}"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -913,6 +975,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/user/bookmarks/illust?{query}"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -952,6 +1015,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v2/illust/follow?restrict={restrict}"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -1009,6 +1073,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/illust/series?series_id={id}"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -1020,6 +1085,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         format!("https://app-api.pixiv.net/v1/search/illust?word={encoded}&search_target=partial_match_for_tags&sort=date_desc"),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -1029,6 +1095,7 @@ impl Extractor for PixivExtractor {
                         &bearer,
                         "https://app-api.pixiv.net/v1/illust/ranking?mode=day".to_string(),
                         &mut items,
+                        tx,
                     )
                     .await?;
                 }
@@ -1332,19 +1399,6 @@ impl Extractor for PixivExtractor {
         }
         apply_pixiv_options(ctx, &mut items);
         Ok(Extraction { items, queue })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{user[id]} {user[account]}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{id}_p{num}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{id}{suffix}.{extension}"
-    }
 }
 
 async fn fetch_sketch_posts(ctx: &Ctx<'_>, username: &str) -> Result<Vec<MediaItem>> {

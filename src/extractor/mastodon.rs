@@ -220,21 +220,53 @@ async fn paginate_linked_statuses(
     inst: &Instance,
     headers: &[(&str, &str)],
     items: &mut Vec<MediaItem>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<()> {
     let mut next_url = Some(first_url);
-    for _ in 0..100 {
+    let mut produced = 0usize;
+    for page_idx in 0..100 {
         let Some(endpoint) = next_url.take() else {
             break;
         };
-        let (data, link_next) = ctx.client.get_json_and_next_link(&endpoint, headers).await?;
+        let (data, link_next) = match ctx.client.get_json_and_next_link(&endpoint, headers).await {
+            Ok(pair) => pair,
+            Err(err) if tx.is_some() && produced > 0 => {
+                eprintln!(
+                    "[{}] page {} failed ({err:#}), keeping {produced} emitted items",
+                    inst.category,
+                    page_idx + 1
+                );
+                break;
+            }
+            Err(err) => return Err(err),
+        };
         let Value::Array(list) = data else {
             break;
         };
         if list.is_empty() {
             break;
         }
+        let mut batch = Vec::new();
         for status in &list {
-            items.extend(status_items(status, inst));
+            batch.extend(status_items(status, inst));
+        }
+        if tx.is_some() {
+            let sent = batch.len();
+            produced += sent;
+            eprintln!(
+                "[{}] fetched page {} (+{sent} items, {produced} total)",
+                inst.category,
+                page_idx + 1
+            );
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            items.extend(batch);
         }
         next_url = link_next;
         if next_url.is_none() {
@@ -260,6 +292,42 @@ impl Extractor for MastodonExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_mastodon_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_mastodon_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "mastodon/{instance}/{account[username]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{category}_{id}_{media[id]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{media[id]}"
+    }
+}
+
+async fn extract_mastodon_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let inst = resolve(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon host"))?;
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported mastodon URL"))?;
         let inst_host = inst.root.strip_prefix("https://").unwrap_or(inst.root);
@@ -292,6 +360,7 @@ impl Extractor for MastodonExtractor {
                     &inst,
                     &headers,
                     &mut items,
+                    tx,
                 )
                 .await?;
             }
@@ -302,6 +371,7 @@ impl Extractor for MastodonExtractor {
                     &inst,
                     &headers,
                     &mut items,
+                    tx,
                 )
                 .await?;
             }
@@ -312,6 +382,7 @@ impl Extractor for MastodonExtractor {
                     &inst,
                     &headers,
                     &mut items,
+                    tx,
                 )
                 .await?;
             }
@@ -353,7 +424,10 @@ impl Extractor for MastodonExtractor {
                     return Ok(Extraction::default());
                 }
                 let mut max_id: Option<String> = None;
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 loop {
+                    page_idx += 1;
                     let mut endpoint = format!(
                         "{}/api/v1/accounts/{account_id}/statuses?only_media=true&limit=40",
                         inst.root
@@ -361,7 +435,14 @@ impl Extractor for MastodonExtractor {
                     if let Some(cursor) = &max_id {
                         endpoint.push_str(&format!("&max_id={cursor}"));
                     }
-                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let data = match ctx.client.get_json(&endpoint, &headers).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[{}] page {page_idx} failed ({err:#}), keeping {produced} emitted items", inst.category);
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let list: Vec<Value> = match &data {
                         Value::Array(list) => list.clone(),
                         _ => Vec::new(),
@@ -370,8 +451,23 @@ impl Extractor for MastodonExtractor {
                         break;
                     }
                     let count = list.len();
+                    let mut batch = Vec::new();
                     for status in &list {
-                        items.extend(status_items(status, &inst));
+                        batch.extend(status_items(status, &inst));
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{}] fetched page {page_idx} (+{sent} items, {produced} total)", inst.category);
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     let next_max_id = list
                         .last()
@@ -387,13 +483,23 @@ impl Extractor for MastodonExtractor {
             }
             Mode::Tag { tag } => {
                 let mut max_id: Option<String> = None;
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 loop {
+                    page_idx += 1;
                     let mut endpoint =
                         format!("{}/api/v1/timelines/tag/{tag}?limit=40", inst.root);
                     if let Some(cursor) = &max_id {
                         endpoint.push_str(&format!("&max_id={cursor}"));
                     }
-                    let data = ctx.client.get_json(&endpoint, &headers).await?;
+                    let data = match ctx.client.get_json(&endpoint, &headers).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[{}] page {page_idx} failed ({err:#}), keeping {produced} emitted items", inst.category);
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let list: Vec<Value> = match &data {
                         Value::Array(list) => list.clone(),
                         _ => Vec::new(),
@@ -402,8 +508,23 @@ impl Extractor for MastodonExtractor {
                         break;
                     }
                     let count = list.len();
+                    let mut batch = Vec::new();
                     for status in &list {
-                        items.extend(status_items(status, &inst));
+                        batch.extend(status_items(status, &inst));
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{}] fetched page {page_idx} (+{sent} items, {produced} total)", inst.category);
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     let next_max_id = list
                         .last()
@@ -419,19 +540,6 @@ impl Extractor for MastodonExtractor {
             }
         }
         Ok(Extraction { items, queue })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "mastodon/{instance}/{account[username]}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{category}_{id}_{media[id]}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{media[id]}"
-    }
 }
 
 #[cfg(test)]

@@ -1532,6 +1532,7 @@ async fn graphql_paginate(
     user_label: &str,
     referer: &str,
     page_html: &str,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let query_id = find_query_id(ctx, page_html, operation)
         .await
@@ -1542,8 +1543,9 @@ async fn graphql_paginate(
     let mut cursor: Option<String> = options.cursor.clone();
     let mut seen_tweets: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut empty_pages = 0u64;
+    let mut produced = 0usize;
     let features = graphql_features();
-    for _page in 0..20 {
+    for page_idx in 0..20 {
         let mut variables = base_variables.clone();
         if let Some(cursor) = &cursor {
             variables["cursor"] = Value::String(cursor.clone());
@@ -1556,12 +1558,26 @@ async fn graphql_paginate(
         let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
         let headers = twitter_headers(&auth, referer);
         let refs = header_refs(&headers);
-        let data = ctx
+        let data = match ctx
             .client
             .get_json(&endpoint, &refs)
             .await
-            .map_err(map_twitter_error)?;
-        check_twitter_errors(&data)?;
+            .map_err(map_twitter_error)
+        {
+            Ok(d) => d,
+            Err(err) if tx.is_some() && produced > 0 => {
+                eprintln!("[twitter] {user_label}: page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                break;
+            }
+            Err(err) => return Err(err),
+        };
+        if let Err(err) = check_twitter_errors(&data) {
+            if tx.is_some() && produced > 0 {
+                eprintln!("[twitter] {user_label}: page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                break;
+            }
+            return Err(err);
+        }
         let (mut page_items, next_cursor, tp_batches) =
             parse_timeline_with_options(&data, user_label, &options);
         let mut page_seen = std::collections::HashSet::new();
@@ -1578,21 +1594,47 @@ async fn graphql_paginate(
         }
         options.adjust_items(&mut page_items);
         let added = page_items.len();
-        items.append(&mut page_items);
         if options.unique {
             seen_tweets.extend(page_seen);
         }
-        if options.twitpic {
-            for batch in tp_batches {
-                append_twitpic_items(
-                    ctx,
-                    &batch.urls,
-                    &batch.fields,
-                    &batch.referer,
-                    batch.start_num,
-                    &mut items,
-                )
-                .await;
+        if tx.is_some() {
+            produced += added;
+            eprintln!("[twitter] {user_label}: fetched page {} (+{added} items, {produced} total)", page_idx + 1);
+            let mut batch = page_items;
+            if options.twitpic {
+                for tp in tp_batches {
+                    append_twitpic_items(
+                        ctx,
+                        &tp.urls,
+                        &tp.fields,
+                        &tp.referer,
+                        tp.start_num,
+                        &mut batch,
+                    )
+                    .await;
+                }
+            }
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(Vec::new());
+                    }
+                }
+            }
+        } else {
+            items.append(&mut page_items);
+            if options.twitpic {
+                for batch in tp_batches {
+                    append_twitpic_items(
+                        ctx,
+                        &batch.urls,
+                        &batch.fields,
+                        &batch.referer,
+                        batch.start_num,
+                        &mut items,
+                    )
+                    .await;
+                }
             }
         }
         if added == 0 && before_len == 0 {
@@ -1609,7 +1651,7 @@ async fn graphql_paginate(
             }
             _ => break,
         }
-        if items.len() >= 10_000 {
+        if produced >= 10_000 || items.len() >= 10_000 {
             break;
         }
     }
@@ -1620,6 +1662,7 @@ async fn graphql_user_timeline(
     ctx: &Ctx<'_>,
     username: &str,
     kind: UserTimelineKind,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Vec<MediaItem>> {
     let page_url = if let Some(rest_id) = username.strip_prefix("id:") {
         format!("https://x.com/i/user/{rest_id}")
@@ -1674,7 +1717,7 @@ async fn graphql_user_timeline(
         "includePromotedContent": false,
         "withVoice": true,
     });
-    graphql_paginate(ctx, operation, variables, username, &page_url, &html).await
+    graphql_paginate(ctx, operation, variables, username, &page_url, &html, tx).await
 }
 
 async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
@@ -1760,7 +1803,11 @@ async fn graphql_paginate_users(
     Ok(users)
 }
 
-async fn graphql_search_timeline(ctx: &Ctx<'_>, query: &str) -> Result<Vec<MediaItem>> {
+async fn graphql_search_timeline(
+    ctx: &Ctx<'_>,
+    query: &str,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Vec<MediaItem>> {
     let encoded = url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
     let page_url = format!("https://x.com/search?q={encoded}");
     let html = ctx.client.get_text(&page_url, &[]).await?;
@@ -1772,7 +1819,7 @@ async fn graphql_search_timeline(ctx: &Ctx<'_>, query: &str) -> Result<Vec<Media
         "product": options.search_results,
         "withGrokTranslatedBio": false
     });
-    graphql_paginate(ctx, "SearchTimeline", variables, "search", &page_url, &html).await
+    graphql_paginate(ctx, "SearchTimeline", variables, "search", &page_url, &html, tx).await
 }
 
 #[cfg(test)]
@@ -1883,12 +1930,71 @@ impl Extractor for TwitterExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_twitter_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_twitter_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{user[name]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{tweet_id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{tweet_id}_{retweet_id}_{num}"
+    }
+}
+
+fn direct_image_item(id: &str, fmt: &str) -> MediaItem {
+    let base = format!("https://pbs.twimg.com/media/{id}?format={fmt}&name=");
+    let fallbacks = ["4096x4096", "large", "medium", "small"]
+        .into_iter()
+        .map(|sz| format!("{base}{sz}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "twitter".into());
+    fields.insert("id".into(), id.to_string());
+    fields.insert("tweet_id".into(), id.to_string());
+    fields.insert("retweet_id".into(), "0".into());
+    fields.insert("num".into(), "1".into());
+    fields.insert("filename".into(), id.to_string());
+    fields.insert("extension".into(), fmt.to_string());
+    fields.insert("_fallback".into(), fallbacks);
+    MediaItem {
+        url: format!("{base}orig"),
+        fields,
+        referer: None,
+    }
+}
+
+async fn extract_twitter_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported twitter URL"))?;
         match &mode {
             Mode::User { username, kind } => {
                 let mut graphql_err = None;
-                let items = match graphql_user_timeline(ctx, username, *kind).await {
-                    Ok(items) if !items.is_empty() => items,
+                let items = match graphql_user_timeline(ctx, username, *kind, tx).await {
+                    Ok(items) if !items.is_empty() || tx.is_some() => items,
                     Ok(_) => Vec::new(),
                     Err(err) => {
                         graphql_err = Some(err);
@@ -1923,8 +2029,8 @@ impl Extractor for TwitterExtractor {
             }
             Mode::Search { query } => {
                 let mut graphql_err = None;
-                let items = match graphql_search_timeline(ctx, query).await {
-                    Ok(items) if !items.is_empty() => items,
+                let items = match graphql_search_timeline(ctx, query, tx).await {
+                    Ok(items) if !items.is_empty() || tx.is_some() => items,
                     Ok(_) => Vec::new(),
                     Err(err) => {
                         graphql_err = Some(err);
@@ -1954,12 +2060,12 @@ impl Extractor for TwitterExtractor {
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Hashtag { tag } => {
-                let items = graphql_search_timeline(ctx, &format!("#{tag}")).await?;
+                let items = graphql_search_timeline(ctx, &format!("#{tag}"), tx).await?;
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Quotes { id } => {
                 let q = format!("quoted_tweet_id:{id}");
-                let items = graphql_search_timeline(ctx, &q).await?;
+                let items = graphql_search_timeline(ctx, &q, tx).await?;
                 return Ok(Extraction { items, queue: Vec::new() });
             }
             Mode::Home { following } => {
@@ -1971,6 +2077,7 @@ impl Extractor for TwitterExtractor {
                     "home",
                     "https://x.com/home",
                     "",
+                    tx,
                 )
                 .await?;
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -2004,6 +2111,7 @@ impl Extractor for TwitterExtractor {
                     "bookmarks",
                     "https://x.com/i/bookmarks",
                     "",
+                    tx,
                 )
                 .await?;
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -2016,6 +2124,7 @@ impl Extractor for TwitterExtractor {
                     id,
                     &format!("https://x.com/i/lists/{id}"),
                     "",
+                    tx,
                 )
                 .await?;
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -2038,6 +2147,7 @@ impl Extractor for TwitterExtractor {
                     id,
                     &format!("https://x.com/i/communities/{id}"),
                     "",
+                    tx,
                 )
                 .await?;
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -2050,6 +2160,7 @@ impl Extractor for TwitterExtractor {
                     "communities",
                     "https://x.com/i/communities",
                     "",
+                    tx,
                 )
                 .await?;
                 return Ok(Extraction { items, queue: Vec::new() });
@@ -2227,42 +2338,6 @@ impl Extractor for TwitterExtractor {
             }
         }
         Ok(Extraction { items, queue: Vec::new() })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{user[name]}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{tweet_id}_{num}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{tweet_id}_{retweet_id}_{num}"
-    }
-}
-
-fn direct_image_item(id: &str, fmt: &str) -> MediaItem {
-    let base = format!("https://pbs.twimg.com/media/{id}?format={fmt}&name=");
-    let fallbacks = ["4096x4096", "large", "medium", "small"]
-        .into_iter()
-        .map(|sz| format!("{base}{sz}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut fields = BTreeMap::new();
-    fields.insert("category".into(), "twitter".into());
-    fields.insert("id".into(), id.to_string());
-    fields.insert("tweet_id".into(), id.to_string());
-    fields.insert("retweet_id".into(), "0".into());
-    fields.insert("num".into(), "1".into());
-    fields.insert("filename".into(), id.to_string());
-    fields.insert("extension".into(), fmt.to_string());
-    fields.insert("_fallback".into(), fallbacks);
-    MediaItem {
-        url: format!("{base}orig"),
-        fields,
-        referer: None,
-    }
 }
 
 #[cfg(test)]

@@ -2059,11 +2059,19 @@ impl InstagramExtractor {
             }
             Mode::Tagged { username } => {
                 let (uid, _) = resolve_user(ctx, &username).await?;
-                let (mut items, _) =
-                    paginate_rest_feed(ctx, &format!("/v1/usertags/{uid}/feed/?count=20"), &username, false, None)
-                        .await?;
-                qualify_carousel_ids(&mut items);
-                apply_instagram_options(ctx, &mut items);
+                let (mut items, produced) = paginate_rest_feed(
+                    ctx,
+                    &format!("/v1/usertags/{uid}/feed/?count=20"),
+                    &username,
+                    false,
+                    tx,
+                )
+                .await?;
+                if tx.is_none() {
+                    qualify_carousel_ids(&mut items);
+                    apply_instagram_options(ctx, &mut items);
+                }
+                let _ = produced;
                 Ok(Extraction { items, queue: Vec::new() })
             }
             Mode::Guide { id } => {

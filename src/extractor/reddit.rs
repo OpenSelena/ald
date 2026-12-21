@@ -348,6 +348,126 @@ impl Extractor for RedditExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_reddit_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_reddit_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{subreddit}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}{num:? //>02} {title|link_title:[:220]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{filename}"
+    }
+}
+
+async fn collect_listing(
+    ctx: &Ctx<'_>,
+    base: &str,
+    headers: &[(&str, &str)],
+    items: &mut Vec<MediaItem>,
+    queue: &mut Vec<String>,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    user_name: Option<&str>,
+) -> Result<()> {
+    let separator = if base.contains('?') { "&" } else { "?" };
+    let mut after: Option<String> = None;
+    let limit = reddit_limit(ctx, 100);
+    let mut produced = 0usize;
+    let mut page_idx = 0u64;
+    loop {
+        page_idx += 1;
+        let mut endpoint = base.to_string();
+        if !endpoint.contains("limit=") {
+            endpoint.push_str(separator);
+            endpoint.push_str(&format!("limit={limit}"));
+        }
+        if let Some(cursor) = &after {
+            endpoint.push_str(separator);
+            endpoint.push_str(&format!("after={cursor}"));
+        }
+        let data = match ctx.client.get_json(&endpoint, headers).await {
+            Ok(d) => d,
+            Err(err) if tx.is_some() && produced > 0 => {
+                eprintln!("[reddit] page {page_idx} failed ({err:#}), keeping {produced} emitted items");
+                break;
+            }
+            Err(err) => return Err(err),
+        };
+        let posts = listing_posts(&data);
+        if posts.is_empty() {
+            break;
+        }
+        let count = posts.len();
+        let mut batch = Vec::new();
+        for post in &posts {
+            let mut parsed = posts_from_value(post, queue);
+            if let Some(user) = user_name {
+                for item in &mut parsed {
+                    let user_json = serde_json::json!({"name": user}).to_string();
+                    item.fields.insert("user".into(), user_json);
+                    item.fields.insert(
+                        "_directory_format".into(),
+                        "{category}/Users/{user[name]}".into(),
+                    );
+                }
+            }
+            batch.append(&mut parsed);
+        }
+        if tx.is_some() {
+            let sent = batch.len();
+            produced += sent;
+            eprintln!("[reddit] fetched page {page_idx} (+{sent} items, {produced} total)");
+            if let Some(sender) = tx {
+                for item in batch {
+                    if sender.send(item).is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        } else {
+            items.extend(batch);
+        }
+        match data.pointer("/data/after").and_then(Value::as_str) {
+            Some(next) if !next.is_empty() => {
+                if after.as_deref() == Some(next) {
+                    break;
+                }
+                after = Some(next.to_string());
+            }
+            _ => break,
+        }
+        if count < 100 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(600)).await;
+    }
+    Ok(())
+}
+
+async fn extract_reddit_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow::anyhow!("unsupported reddit URL"))?;
         let ua = ctx
             .config
@@ -423,17 +543,11 @@ impl Extractor for RedditExtractor {
                 } else {
                     format!("{host_base}/r/{subreddit}/{sort}.json")
                 };
-                collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
+                collect_listing(ctx, &base, &headers, &mut items, &mut queue, tx, None).await?;
             }
             Mode::User { user, sort } => {
                 let base = format!("{host_base}/user/{user}/{sort}.json");
-                collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
-                for item in &mut items {
-                    let user_json = serde_json::json!({"name": user}).to_string();
-                    item.fields.insert("user".into(), user_json);
-                    item.fields
-                        .insert("_directory_format".into(), "{category}/Users/{user[name]}".into());
-                }
+                collect_listing(ctx, &base, &headers, &mut items, &mut queue, tx, Some(&user)).await?;
             }
             Mode::SubredditSearch { subreddit, query } => {
                 let query_string = Serializer::new(String::new())
@@ -442,7 +556,7 @@ impl Extractor for RedditExtractor {
                     .append_pair("limit", &reddit_limit(ctx, 100))
                     .finish();
                 let base = format!("{host_base}/r/{subreddit}/search.json?{query_string}");
-                collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
+                collect_listing(ctx, &base, &headers, &mut items, &mut queue, tx, None).await?;
             }
             Mode::Search { query } => {
                 let query_string = Serializer::new(String::new())
@@ -450,7 +564,7 @@ impl Extractor for RedditExtractor {
                     .append_pair("limit", &reddit_limit(ctx, 100))
                     .finish();
                 let base = format!("{host_base}/search.json?{query_string}");
-                collect_listing(ctx, &base, &headers, &mut items, &mut queue).await?;
+                collect_listing(ctx, &base, &headers, &mut items, &mut queue, tx, None).await?;
             }
             Mode::Redirect { url: share_url } => {
                 let loc = match ctx
@@ -496,65 +610,6 @@ impl Extractor for RedditExtractor {
             }
         }
         Ok(Extraction { items, queue })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{subreddit}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{id}{num:? //>02} {title|link_title:[:220]}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{filename}"
-    }
-}
-
-async fn collect_listing(
-    ctx: &Ctx<'_>,
-    base: &str,
-    headers: &[(&str, &str)],
-    items: &mut Vec<MediaItem>,
-    queue: &mut Vec<String>,
-) -> Result<()> {
-    let separator = if base.contains('?') { "&" } else { "?" };
-    let mut after: Option<String> = None;
-    let limit = reddit_limit(ctx, 100);
-    loop {
-        let mut endpoint = base.to_string();
-        if !endpoint.contains("limit=") {
-            endpoint.push_str(separator);
-            endpoint.push_str(&format!("limit={limit}"));
-        }
-        if let Some(cursor) = &after {
-            endpoint.push_str(separator);
-            endpoint.push_str(&format!("after={cursor}"));
-        }
-        let data = ctx.client.get_json(&endpoint, headers).await?;
-        let posts = listing_posts(&data);
-        if posts.is_empty() {
-            break;
-        }
-        let count = posts.len();
-        for post in &posts {
-            items.extend(posts_from_value(post, queue));
-        }
-        match data.pointer("/data/after").and_then(Value::as_str) {
-            Some(next) if !next.is_empty() => {
-                if after.as_deref() == Some(next) {
-                    break;
-                }
-                after = Some(next.to_string());
-            }
-            _ => break,
-        }
-        if count < 100 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(600)).await;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

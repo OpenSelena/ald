@@ -532,6 +532,42 @@ impl Extractor for KemonoExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_kemono_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_kemono_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{service}/{user}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{id}_{title[:180]}_{num:>02}_{filename[:180]}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{service}_{user}_{id}_{num}"
+    }
+}
+
+async fn extract_kemono_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported kemono/coomer URL"))?;
         let rev_opts = revision_opts(
             ctx,
@@ -596,7 +632,10 @@ impl Extractor for KemonoExtractor {
             } => {
                 let mut cur = offset - (offset % 50);
                 let mut items = Vec::new();
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 for _ in 0..400 {
+                    page_idx += 1;
                     let mut api_url = Url::parse(&format!("{root}/api/v1/{service}/user/{user}/posts"))?;
                     {
                         let mut qp = api_url.query_pairs_mut();
@@ -608,13 +647,35 @@ impl Extractor for KemonoExtractor {
                             qp.append_pair("tag", t);
                         }
                     }
-                    let data = api_get(ctx, api_url.as_str()).await?;
+                    let data = match api_get(ctx, api_url.as_str()).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[{category}] page {page_idx} failed ({err:#}), keeping {produced} emitted items");
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let Some(arr) = data.as_array() else { break };
                     if arr.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for post in arr {
-                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut items).await;
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{category}] fetched page {page_idx} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if arr.len() < 50 {
                         break;
@@ -635,7 +696,10 @@ impl Extractor for KemonoExtractor {
             } => {
                 let mut cur = offset - (offset % 50);
                 let mut items = Vec::new();
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 for _ in 0..200 {
+                    page_idx += 1;
                     let mut api_url = Url::parse(&format!("{root}/api/v1/posts"))?;
                     {
                         let mut qp = api_url.query_pairs_mut();
@@ -647,15 +711,37 @@ impl Extractor for KemonoExtractor {
                             qp.append_pair("tag", t);
                         }
                     }
-                    let data = api_get(ctx, api_url.as_str()).await?;
+                    let data = match api_get(ctx, api_url.as_str()).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[{category}] page {page_idx} failed ({err:#}), keeping {produced} emitted items");
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let Some(arr) = data.get("posts").and_then(Value::as_array) else {
                         break;
                     };
                     if arr.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for post in arr {
-                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut items).await;
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{category}] fetched page {page_idx} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if arr.len() < 50 {
                         break;
@@ -692,13 +778,24 @@ impl Extractor for KemonoExtractor {
             } => {
                 let mut cur = 0usize;
                 let mut items = Vec::new();
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 for _ in 0..400 {
+                    page_idx += 1;
                     let api_url = format!("{root}/api/v1/discord/channel/{channel_id}?o={cur}");
-                    let data = api_get(ctx, &api_url).await?;
+                    let data = match api_get(ctx, &api_url).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[{category}] discord page {page_idx} failed ({err:#}), keeping {produced} emitted items");
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let Some(arr) = data.as_array() else { break };
                     if arr.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for post in arr {
                         let pid = str_val(post.get("id"));
                         let mut paths: Vec<(String, String)> = Vec::new();
@@ -735,12 +832,26 @@ impl Extractor for KemonoExtractor {
                                 "extension".into(),
                                 extension_from_url(&item_url).unwrap_or_else(|| "png".into()),
                             );
-                            items.push(MediaItem {
+                            batch.push(MediaItem {
                                 url: item_url,
                                 fields,
                                 referer: Some(format!("{root}/discord/server/{server_id}/{channel_id}")),
                             });
                         }
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{category}] discord fetched page {page_idx} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if arr.len() < 150 {
                         break;
@@ -841,19 +952,6 @@ impl Extractor for KemonoExtractor {
                 })
             }
         }
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{service}/{user}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{id}_{title[:180]}_{num:>02}_{filename[:180]}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{service}_{user}_{id}_{num}"
-    }
 }
 
 #[cfg(test)]

@@ -415,6 +415,31 @@ impl BlueskyExtractor {
     }
 }
 
+fn emit_bluesky_batch(
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+    collected: &mut Vec<MediaItem>,
+    batch: Vec<MediaItem>,
+    label: &str,
+    page: u64,
+    produced: &mut usize,
+) -> bool {
+    if tx.is_some() {
+        let sent = batch.len();
+        *produced += sent;
+        eprintln!("[bluesky] {label}: fetched page {page} (+{sent} items, {} total)", *produced);
+        if let Some(sender) = tx {
+            for item in batch {
+                if sender.send(item).is_err() {
+                    return false;
+                }
+            }
+        }
+    } else {
+        collected.extend(batch);
+    }
+    true
+}
+
 #[async_trait]
 impl Extractor for BlueskyExtractor {
     fn name(&self) -> &'static str {
@@ -430,6 +455,43 @@ impl Extractor for BlueskyExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_bluesky_impl(self, ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_bluesky_impl(self, ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+
+    fn directory_format(&self) -> &'static str {
+        "{category}/{author[handle]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{createdAt[:19]}_{post_id}_{num}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{filename}"
+    }
+}
+
+async fn extract_bluesky_impl(
+    ext: &BlueskyExtractor,
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let target = parse_target(&url).ok_or_else(|| anyhow!("unsupported Bluesky URL"))?;
         let mut items = Vec::new();
         let mut queue = Vec::new();
@@ -438,7 +500,8 @@ impl Extractor for BlueskyExtractor {
             Target::Search { query } => {
                 let mut cursor: Option<String> = None;
                 let mut seen_cursors: HashSet<String> = HashSet::new();
-                for _ in 0..50 {
+                let mut produced = 0usize;
+                for page_idx in 0..50 {
                     let mut api_url = format!(
                         "{API}/app.bsky.feed.searchPosts?q={}&limit=100",
                         encode(&query)
@@ -447,16 +510,28 @@ impl Extractor for BlueskyExtractor {
                         api_url.push_str("&cursor=");
                         api_url.push_str(&encode(c));
                     }
-                    let data = ctx
+                    let data = match ctx
                         .client
                         .get_json(&api_url, &[("Accept", "application/json")])
-                        .await?;
+                        .await
+                    {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[bluesky] search page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let posts = data.get("posts").and_then(Value::as_array).cloned().unwrap_or_default();
                     if posts.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for post in &posts {
-                        items.extend(self.parse_post(ctx, post, "search", None).await?);
+                        batch.extend(ext.parse_post(ctx, post, "search", None).await?);
+                    }
+                    if !emit_bluesky_batch(tx, &mut items, batch, "search", page_idx + 1, &mut produced) {
+                        return Ok(Extraction { items: Vec::new(), queue });
                     }
                     match data.get("cursor").and_then(Value::as_str) {
                         Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
@@ -477,7 +552,7 @@ impl Extractor for BlueskyExtractor {
                     .await?;
                 if let Some(posts) = data.get("posts").and_then(Value::as_array) {
                     for post in posts {
-                        items.extend(self.parse_post(ctx, post, &tag, None).await?);
+                        items.extend(ext.parse_post(ctx, post, &tag, None).await?);
                     }
                 }
             }
@@ -485,7 +560,8 @@ impl Extractor for BlueskyExtractor {
                 let bearer = bluesky_auth_bearer(ctx).await?;
                 let mut cursor: Option<String> = None;
                 let mut seen_cursors: HashSet<String> = HashSet::new();
-                for _ in 0..50 {
+                let mut produced = 0usize;
+                for page_idx in 0..50 {
                     let api_url = match &cursor {
                         Some(c) => format!(
                             "https://bsky.social/xrpc/app.bsky.bookmark.getBookmarks?cursor={}",
@@ -493,7 +569,7 @@ impl Extractor for BlueskyExtractor {
                         ),
                         None => "https://bsky.social/xrpc/app.bsky.bookmark.getBookmarks".to_string(),
                     };
-                    let data = ctx
+                    let data = match ctx
                         .client
                         .get_json(
                             &api_url,
@@ -502,7 +578,15 @@ impl Extractor for BlueskyExtractor {
                                 ("Authorization", bearer.as_str()),
                             ],
                         )
-                        .await?;
+                        .await
+                    {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[bluesky] saved page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let list = data
                         .get("bookmarks")
                         .and_then(Value::as_array)
@@ -511,9 +595,13 @@ impl Extractor for BlueskyExtractor {
                     if list.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for entry in &list {
                         let post = entry.get("item").unwrap_or(entry);
-                        items.extend(self.parse_post(ctx, post, "saved", None).await?);
+                        batch.extend(ext.parse_post(ctx, post, "saved", None).await?);
+                    }
+                    if !emit_bluesky_batch(tx, &mut items, batch, "saved", page_idx + 1, &mut produced) {
+                        return Ok(Extraction { items: Vec::new(), queue });
                     }
                     match data.get("cursor").and_then(Value::as_str) {
                         Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
@@ -551,9 +639,10 @@ impl Extractor for BlueskyExtractor {
                     .and_then(Value::as_str);
                 let mut cursor: Option<String> = None;
                 let mut seen_cursors: HashSet<String> = HashSet::new();
+                let mut produced = 0usize;
                 if endpoint == Some("getActorLikes") {
                     let bearer = bluesky_auth_bearer(ctx).await?;
-                    for _ in 0..50 {
+                    for page_idx in 0..50 {
                         let mut api_url = format!(
                             "https://bsky.social/xrpc/app.bsky.feed.getActorLikes?actor={}&limit=100",
                             encode(&profile.did)
@@ -562,7 +651,7 @@ impl Extractor for BlueskyExtractor {
                             api_url.push_str("&cursor=");
                             api_url.push_str(&encode(c));
                         }
-                        let data = ctx
+                        let data = match ctx
                             .client
                             .get_json(
                                 &api_url,
@@ -571,7 +660,15 @@ impl Extractor for BlueskyExtractor {
                                     ("Authorization", bearer.as_str()),
                                 ],
                             )
-                            .await?;
+                            .await
+                        {
+                            Ok(d) => d,
+                            Err(err) if tx.is_some() && produced > 0 => {
+                                eprintln!("[bluesky] likes page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                                break;
+                            }
+                            Err(err) => return Err(err),
+                        };
                         let feed = data
                             .get("feed")
                             .and_then(Value::as_array)
@@ -580,10 +677,17 @@ impl Extractor for BlueskyExtractor {
                         if feed.is_empty() {
                             break;
                         }
+                        let mut batch = Vec::new();
                         for entry in &feed {
                             if let Some(post) = entry.get("post") {
-                                items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                                batch.extend(ext.parse_post(ctx, post, &profile.handle, None).await?);
                             }
+                        }
+                        if !emit_bluesky_batch(tx, &mut items, batch, "likes", page_idx + 1, &mut produced) {
+                            return Ok(Extraction { items: Vec::new(), queue });
+                        }
+                        if !emit_bluesky_batch(tx, &mut items, batch, "likes", page_idx + 1, &mut produced) {
+                            return Ok(Extraction { items: Vec::new(), queue });
                         }
                         match data.get("cursor").and_then(Value::as_str) {
                             Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
@@ -593,8 +697,8 @@ impl Extractor for BlueskyExtractor {
                         }
                     }
                 } else {
-                    let pds = self.pds_endpoint(ctx, &profile.did).await?;
-                    for _ in 0..50 {
+                    let pds = ext.pds_endpoint(ctx, &profile.did).await?;
+                    for page_idx in 0..50 {
                         let mut api_url = format!(
                             "{pds}/xrpc/com.atproto.repo.listRecords?repo={}&collection=app.bsky.feed.like&limit=100",
                             encode(&profile.did)
@@ -603,10 +707,18 @@ impl Extractor for BlueskyExtractor {
                             api_url.push_str("&cursor=");
                             api_url.push_str(&encode(c));
                         }
-                        let data = ctx
+                        let data = match ctx
                             .client
                             .get_json(&api_url, &[("Accept", "application/json")])
-                            .await?;
+                            .await
+                        {
+                            Ok(d) => d,
+                            Err(err) if tx.is_some() && produced > 0 => {
+                                eprintln!("[bluesky] likes page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                                break;
+                            }
+                            Err(err) => return Err(err),
+                        };
                         let records = data
                             .get("records")
                             .and_then(Value::as_array)
@@ -615,6 +727,7 @@ impl Extractor for BlueskyExtractor {
                         if records.is_empty() {
                             break;
                         }
+                        let mut batch = Vec::new();
                         for rec in &records {
                             let Some(uri) = rec.pointer("/value/subject/uri").and_then(Value::as_str) else {
                                 continue;
@@ -632,7 +745,7 @@ impl Extractor for BlueskyExtractor {
                                 .await
                             {
                                 if let Some(post) = tdata.pointer("/thread/post").or_else(|| tdata.get("thread")) {
-                                    items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                                    batch.extend(ext.parse_post(ctx, post, &profile.handle, None).await?);
                                 }
                             }
                         }
@@ -703,21 +816,33 @@ impl Extractor for BlueskyExtractor {
                 let uri = format!("at://{}/{uri_kind}/{rkey}", profile.did);
                 let mut cursor: Option<String> = None;
                 let mut seen_cursors: HashSet<String> = HashSet::new();
-                for _ in 0..50 {
+                let mut produced = 0usize;
+                for page_idx in 0..50 {
                     let mut api_url = format!("{API}/{endpoint}?{param_key}={}&limit=100", encode(&uri));
                     if let Some(c) = &cursor {
                         api_url.push_str("&cursor=");
                         api_url.push_str(&encode(c));
                     }
-                    let data = ctx.client.get_json(&api_url, &[("Accept", "application/json")]).await?;
+                    let data = match ctx.client.get_json(&api_url, &[("Accept", "application/json")]).await {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[bluesky] feed page {} failed ({err:#}), keeping {produced} emitted items", page_idx + 1);
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let feed = data.get("feed").and_then(Value::as_array).cloned().unwrap_or_default();
                     if feed.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for entry in &feed {
                         if let Some(post) = entry.get("post") {
-                            items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                            batch.extend(ext.parse_post(ctx, post, &profile.handle, None).await?);
                         }
+                    }
+                    if !emit_bluesky_batch(tx, &mut items, batch, "feed", page_idx + 1, &mut produced) {
+                        return Ok(Extraction { items: Vec::new(), queue });
                     }
                     match data.get("cursor").and_then(Value::as_str) {
                         Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
@@ -740,13 +865,16 @@ impl Extractor for BlueskyExtractor {
                     .await?;
                 let thread = data.get("thread").ok_or_else(|| anyhow!("missing thread in response"))?;
                 let post = thread.get("post").unwrap_or(thread);
-                items.extend(self.parse_post(ctx, post, &profile.handle, None).await?);
+                items.extend(ext.parse_post(ctx, post, &profile.handle, None).await?);
             }
             Target::Profile { actor, kind } => {
                 let profile = get_profile(ctx, &actor).await?;
                 let mut cursor: Option<String> = None;
                 let mut seen_cursors: HashSet<String> = HashSet::new();
+                let mut produced = 0usize;
+                let mut page_idx = 0u64;
                 loop {
+                    page_idx += 1;
                     let mut api_url = format!(
                         "{API}/app.bsky.feed.getAuthorFeed?actor={}&filter={}&limit=100",
                         encode(&profile.did),
@@ -756,10 +884,18 @@ impl Extractor for BlueskyExtractor {
                         api_url.push_str("&cursor=");
                         api_url.push_str(&encode(cursor));
                     }
-                    let data = ctx
+                    let data = match ctx
                         .client
                         .get_json(&api_url, &[("Accept", "application/json")])
-                        .await?;
+                        .await
+                    {
+                        Ok(d) => d,
+                        Err(err) if tx.is_some() && produced > 0 => {
+                            eprintln!("[bluesky] profile page {page_idx} failed ({err:#}), keeping {produced} emitted items");
+                            break;
+                        }
+                        Err(err) => return Err(err),
+                    };
                     let feed = data
                         .get("feed")
                         .and_then(Value::as_array)
@@ -768,13 +904,17 @@ impl Extractor for BlueskyExtractor {
                     if feed.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for entry in &feed {
                         if let Some(post) = entry.get("post") {
-                            items.extend(
-                                self.parse_post(ctx, post, &profile.handle, Some(&profile.did))
+                            batch.extend(
+                                ext.parse_post(ctx, post, &profile.handle, Some(&profile.did))
                                     .await?,
                             );
                         }
+                    }
+                    if !emit_bluesky_batch(tx, &mut items, batch, "profile", page_idx, &mut produced) {
+                        return Ok(Extraction { items: Vec::new(), queue });
                     }
                     match data.get("cursor").and_then(Value::as_str) {
                         Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
@@ -787,19 +927,6 @@ impl Extractor for BlueskyExtractor {
         }
 
         Ok(Extraction { items, queue })
-    }
-
-    fn directory_format(&self) -> &'static str {
-        "{category}/{author[handle]}"
-    }
-
-    fn filename_format(&self) -> &'static str {
-        "{createdAt[:19]}_{post_id}_{num}.{extension}"
-    }
-
-    fn archive_format(&self) -> &'static str {
-        "{filename}"
-    }
 }
 
 #[cfg(test)]
