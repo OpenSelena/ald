@@ -760,18 +760,14 @@ impl ClientTransaction {
                 }
             }
         }
-        let mut homepage = homepage_html.filter(|h| !h.is_empty()).map(str::to_string);
+        let homepage = homepage_html.filter(|h| !h.is_empty()).map(str::to_string);
         let mut tx = match &homepage {
             Some(html) => Self::build(ctx, html).await,
             None => None,
         };
         if tx.is_none() {
-            match ctx.client.get_text("https://x.com/", &[]).await {
-                Ok(html) => {
-                    homepage = Some(html.clone());
-                    tx = Self::build(ctx, &html).await;
-                }
-                Err(_) => {}
+            if let Ok(html) = ctx.client.get_text("https://x.com/", &[]).await {
+                tx = Self::build(ctx, &html).await;
             }
         }
         if let Some(tx) = &tx {
@@ -830,7 +826,7 @@ impl ClientTransaction {
             .unwrap_or(0);
         let rnd = ((nanos >> 32) ^ nanos ^ (std::process::id() as u64)) & 0xF;
         let frac = ((nowf - nowf.trunc()) * 16.0) as u64;
-        let num = (((rnd as u8) << 4) + frac as u8) & 0xFF;
+        let num = ((rnd as u8) << 4) + frac as u8;
         self.generate_at(method, path, nowf, num)
     }
 
@@ -979,7 +975,7 @@ fn animate_frame_row(frames: &[i64], target_time: f64) -> String {
     let color_b = [frames[3] as f64, frames[4] as f64, frames[5] as f64];
     let mut color = interpolate_list(cubic, color_a, color_b);
     for c in color.iter_mut() {
-        *c = if *c <= 0.0 { 0.0 } else if *c >= 255.0 { 255.0 } else { *c };
+        *c = (*c).clamp(0.0, 255.0);
     }
     let rotation_b = scale_value(frames[6] as f64, 60.0, 360.0, true);
     let rotation = interpolate_value(cubic, 0.0, rotation_b);
@@ -992,7 +988,7 @@ fn animate_frame_row(frames: &[i64], target_time: f64) -> String {
         result.push_str(&float_to_hex(value.abs()));
     }
     result.push_str("00");
-    result.replace('.', "").replace('-', "")
+    result.replace(['.', '-'], "")
 }
 
 fn cubic_value(curve: [f64; 4], t: f64) -> f64 {
