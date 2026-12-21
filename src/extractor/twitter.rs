@@ -1582,7 +1582,7 @@ async fn graphql_paginate(
             .pointer("/data/user")
             .is_some_and(|u| u.as_object().is_some_and(|o| o.is_empty()))
         {
-            return Err(anyhow!(
+            return Err(anyhow::anyhow!(
                 "twitter authentication required: session treated as logged out (empty user in {operation} response); re-login in the browser or pass --cookies-from-browser"
             ));
         }
