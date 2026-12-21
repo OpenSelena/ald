@@ -1,5 +1,7 @@
 use anyhow::Result;
 use async_trait::async_trait;
+use base64::Engine as _;
+use sha2::{Digest, Sha256};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -735,6 +737,362 @@ fn check_twitter_errors(data: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+
+#[derive(Clone)]
+struct ClientTransaction {
+    key_bytes: Vec<u8>,
+    animation_key: String,
+}
+
+impl ClientTransaction {
+    async fn load(ctx: &Ctx<'_>, homepage_html: Option<&str>) -> Option<Self> {
+        if let Some(cached) = ctx.cache_get("twitter:client-transaction") {
+            if let Some((b64, anim)) = cached.split_once('|') {
+                if let Ok(key_bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                    if !key_bytes.is_empty() && !anim.is_empty() {
+                        return Some(Self {
+                            key_bytes,
+                            animation_key: anim.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        let mut homepage = homepage_html.filter(|h| !h.is_empty()).map(str::to_string);
+        let mut tx = match &homepage {
+            Some(html) => Self::build(ctx, html).await,
+            None => None,
+        };
+        if tx.is_none() {
+            match ctx.client.get_text("https://x.com/", &[]).await {
+                Ok(html) => {
+                    homepage = Some(html.clone());
+                    tx = Self::build(ctx, &html).await;
+                }
+                Err(_) => {}
+            }
+        }
+        if let Some(tx) = &tx {
+            ctx.cache_set(
+                "twitter:client-transaction",
+                &format!(
+                    "{}|{}",
+                    base64::engine::general_purpose::STANDARD.encode(&tx.key_bytes),
+                    tx.animation_key
+                ),
+                Some(10_800),
+            );
+        }
+        tx
+    }
+
+    async fn build(ctx: &Ctx<'_>, homepage: &str) -> Option<Self> {
+        let key_b64 = extract_twitter_verification_key(homepage)?;
+        let key_bytes = base64::engine::general_purpose::STANDARD
+            .decode(key_b64.trim())
+            .ok()?;
+        if key_bytes.len() <= 5 {
+            return None;
+        }
+        let ondemand_s = extract_ondemand_s(homepage)?;
+        let js_url = format!(
+            "https://abs.twimg.com/responsive-web/client-web/ondemand.s.{ondemand_s}a.js"
+        );
+        let js = ctx.client.get_text(&js_url, &[]).await.ok()?;
+        let indices = extract_ondemand_indices(&js);
+        if indices.len() < 2 {
+            eprintln!("[twitter] failed to extract client transaction indices");
+            return None;
+        }
+        let frames = extract_twitter_frames(homepage);
+        if frames.is_empty() {
+            eprintln!("[twitter] failed to extract animation frame data");
+            return None;
+        }
+        let animation_key =
+            calculate_animation_key(&frames, indices[0], &key_bytes, &indices[1..])?;
+        Some(Self {
+            key_bytes,
+            animation_key,
+        })
+    }
+
+    fn generate(&self, method: &str, path: &str) -> String {
+        let nowf = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let rnd = ((nanos >> 32) ^ nanos ^ (std::process::id() as u64)) & 0xF;
+        let frac = ((nowf - nowf.trunc()) * 16.0) as u64;
+        let num = (((rnd as u8) << 4) + frac as u8) & 0xFF;
+        self.generate_at(method, path, nowf, num)
+    }
+
+    fn generate_at(&self, method: &str, path: &str, nowf: f64, num: u8) -> String {
+        let nowi = nowf as i64;
+        let now = nowi - 1_682_924_400;
+        let now_u = now as u64;
+        let time_bytes = [now_u as u8, (now_u >> 8) as u8, (now_u >> 16) as u8, (now_u >> 24) as u8];
+        let payload = format!("{method}!{path}!{now}obfiowerehiring{}", self.animation_key);
+        let hash = Sha256::digest(payload.as_bytes());
+        let mut result: Vec<u8> = Vec::with_capacity(1 + self.key_bytes.len() + 4 + 16 + 1);
+        result.push(0);
+        result.extend_from_slice(&self.key_bytes);
+        result.extend_from_slice(&time_bytes);
+        result.extend_from_slice(&hash[..16]);
+        result.push(3);
+        for byte in result.iter_mut() {
+            *byte ^= num;
+        }
+        base64::engine::general_purpose::STANDARD
+            .encode(&result)
+            .trim_end_matches('=')
+            .to_string()
+    }
+}
+
+async fn transaction_header(
+    ctx: &Ctx<'_>,
+    auth: &TwitterAuth,
+    homepage_html: Option<&str>,
+    method: &str,
+    url: &str,
+) -> Option<(String, String)> {
+    if !auth.authenticated {
+        return None;
+    }
+    let tx = ClientTransaction::load(ctx, homepage_html).await?;
+    let parsed = Url::parse(url).ok()?;
+    let path = parsed.path().to_string();
+    Some((
+        "x-client-transaction-id".into(),
+        tx.generate(method, &path),
+    ))
+}
+
+fn extract_twitter_verification_key(homepage: &str) -> Option<String> {
+    let pos = homepage.find("name=\"twitter-site-verification\"")?;
+    let beg = homepage[..pos].rfind('<')?;
+    let end_rel = homepage[pos..].find('>')?;
+    let segment = &homepage[beg..pos + end_rel];
+    let value = between(segment, "content=\"", "\"");
+    if value.is_empty() { None } else { Some(value.to_string()) }
+}
+
+fn extract_ondemand_s(homepage: &str) -> Option<String> {
+    // Port of gallery-dl: rextr(homepage, ",", ":", '"ondemand.s"') then
+    // extract(homepage, key + ':"', '"', pos).
+    let pos = homepage.find("\"ondemand.s\"")?;
+    let comma = homepage[..pos].rfind(',')?;
+    let colon_rel = homepage[comma..].find(':')?;
+    let key = homepage[comma + 1..comma + colon_rel].trim().trim_matches('"');
+    if key.is_empty() {
+        // Fallback: bundle URL may be referenced directly in the page.
+        let re = regex::Regex::new(r"ondemand\.s\.([0-9A-Za-z]+)a\.js").ok()?;
+        return re.captures(homepage).and_then(|c| c.get(1)).map(|m| m.as_str().to_string());
+    }
+    let needle = format!("{key}:\"");
+    let start_rel = homepage[pos..].find(&needle)?;
+    let s_start = pos + start_rel + needle.len();
+    let s_end_rel = homepage[s_start..].find('"')?;
+    Some(homepage[s_start..s_start + s_end_rel].to_string())
+}
+
+fn extract_ondemand_indices(js: &str) -> Vec<usize> {
+    let re = regex::Regex::new(r"\(\w\[(\d\d?)\],\s*16\)").expect("ondemand indices regex");
+    re.captures_iter(js)
+        .filter_map(|c| c.get(1).and_then(|m| m.as_str().parse::<usize>().ok()))
+        .collect()
+}
+
+fn extract_twitter_frames(homepage: &str) -> Vec<String> {
+    let mut frames = Vec::new();
+    let mut rest = homepage;
+    while let Some(start) = rest.find("id=\"loading-x-anim-") {
+        let after = &rest[start..];
+        match after.find("</svg>") {
+            Some(end) => {
+                frames.push(after[..end].to_string());
+                rest = &after[end..];
+            }
+            None => break,
+        }
+    }
+    frames
+}
+
+fn generate_frame_2d_array(frame: &str) -> Vec<Vec<i64>> {
+    let path_d = between(frame, "</path><path d=\"", "\"");
+    let sliced = path_d.get(9..).unwrap_or("");
+    sliced
+        .split('C')
+        .map(|part| {
+            part.split(|c: char| !c.is_ascii_digit())
+                .filter(|x| !x.is_empty())
+                .filter_map(|x| x.parse::<i64>().ok())
+                .collect()
+        })
+        .collect()
+}
+
+fn calculate_animation_key(
+    frames: &[String],
+    row_index: usize,
+    key_bytes: &[u8],
+    key_bytes_indices: &[usize],
+) -> Option<String> {
+    if key_bytes.len() <= 5 || row_index >= key_bytes.len() {
+        return None;
+    }
+    let frame = frames.get((key_bytes[5] % 4) as usize)?;
+    let array = generate_frame_2d_array(frame);
+    let frame_row = array.get((key_bytes[row_index] % 16) as usize)?;
+    if frame_row.len() < 11 {
+        return None;
+    }
+    let mut frame_time: i64 = 1;
+    for &index in key_bytes_indices {
+        let byte = *key_bytes.get(index)?;
+        frame_time *= (byte % 16) as i64;
+    }
+    let frame_time = (round_js(frame_time as f64 / 10.0) * 10.0) as i64;
+    let target_time = frame_time as f64 / 4096.0;
+    Some(animate_frame_row(frame_row, target_time))
+}
+
+fn animate_frame_row(frames: &[i64], target_time: f64) -> String {
+    let curve: [f64; 4] = {
+        let mut c = [0.0; 4];
+        for (i, frame) in frames.iter().skip(7).take(4).enumerate() {
+            c[i] = scale_value(*frame as f64, is_odd(i), 1.0, false);
+        }
+        c
+    };
+    let cubic = cubic_value(curve, target_time);
+    let color_a = [frames[0] as f64, frames[1] as f64, frames[2] as f64];
+    let color_b = [frames[3] as f64, frames[4] as f64, frames[5] as f64];
+    let mut color = interpolate_list(cubic, color_a, color_b);
+    for c in color.iter_mut() {
+        *c = if *c <= 0.0 { 0.0 } else if *c >= 255.0 { 255.0 } else { *c };
+    }
+    let rotation_b = scale_value(frames[6] as f64, 60.0, 360.0, true);
+    let rotation = interpolate_value(cubic, 0.0, rotation_b);
+    let matrix = rotation_matrix_2d(rotation);
+    let mut result = String::new();
+    result.push_str(&format!("{:x}", round_js_i64(color[0])));
+    result.push_str(&format!("{:x}", round_js_i64(color[1])));
+    result.push_str(&format!("{:x}", round_js_i64(color[2])));
+    for value in &matrix {
+        result.push_str(&float_to_hex(value.abs()));
+    }
+    result.push_str("00");
+    result.replace('.', "").replace('-', "")
+}
+
+fn cubic_value(curve: [f64; 4], t: f64) -> f64 {
+    if t <= 0.0 {
+        let value = if curve[0] > 0.0 {
+            curve[1] / curve[0]
+        } else if curve[1] == 0.0 && curve[2] > 0.0 {
+            curve[3] / curve[2]
+        } else {
+            0.0
+        };
+        return value * t;
+    }
+    if t >= 1.0 {
+        let value = if curve[2] < 1.0 {
+            (curve[3] - 1.0) / (curve[2] - 1.0)
+        } else {
+            0.0
+        };
+        return 1.0 + value * (t - 1.0);
+    }
+    let mut start = 0.0;
+    let mut end = 1.0;
+    let mut mid = 0.5;
+    for _ in 0..200 {
+        mid = (start + end) / 2.0;
+        let est = cubic_calculate(curve[0], curve[2], mid);
+        if (t - est).abs() < 0.00001 {
+            return cubic_calculate(curve[1], curve[3], mid);
+        }
+        if est < t {
+            start = mid;
+        } else {
+            end = mid;
+        }
+        if mid == start || mid == end {
+            break;
+        }
+    }
+    cubic_calculate(curve[1], curve[3], mid)
+}
+
+fn cubic_calculate(a: f64, b: f64, m: f64) -> f64 {
+    let m1 = 1.0 - m;
+    3.0 * a * m1 * m1 * m + 3.0 * b * m1 * m * m + m * m * m
+}
+
+fn interpolate_list(x: f64, a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [interpolate_value(x, a[0], b[0]), interpolate_value(x, a[1], b[1]), interpolate_value(x, a[2], b[2])]
+}
+
+fn interpolate_value(x: f64, a: f64, b: f64) -> f64 {
+    a * (1.0 - x) + b * x
+}
+
+fn rotation_matrix_2d(deg: f64) -> [f64; 4] {
+    let rad = deg.to_radians();
+    let (sin, cos) = rad.sin_cos();
+    [cos, -sin, sin, cos]
+}
+
+fn float_to_hex(numf: f64) -> String {
+    let numi = numf.trunc() as i64;
+    let mut fraction = numf - numi as f64;
+    if fraction == 0.0 {
+        return format!("{numi:x}");
+    }
+    let mut result = String::from(".");
+    for _ in 0..64 {
+        if fraction <= 0.0 {
+            break;
+        }
+        fraction *= 16.0;
+        let integer = fraction.trunc() as i64;
+        fraction -= integer as f64;
+        result.push(char::from_digit(integer as u32, 36).unwrap_or('0'));
+    }
+    format!("{numi:x}{result}")
+}
+
+fn is_odd(num: usize) -> f64 {
+    if num % 2 == 1 { -1.0 } else { 0.0 }
+}
+
+fn round_js(num: f64) -> f64 {
+    let floor = num.floor();
+    if num - floor < 0.5 { floor } else { floor.ceil() }
+}
+
+fn round_js_i64(num: f64) -> i64 {
+    round_js(num) as i64
+}
+
+fn scale_value(value: f64, value_min: f64, value_max: f64, rounding: bool) -> f64 {
+    let result = value * (value_max - value_min) / 255.0 + value_min;
+    if rounding {
+        result.floor()
+    } else {
+        (result * 100.0).round_ties_even() / 100.0
+    }
 }
 
 async fn twitter_auth(ctx: &Ctx<'_>) -> Result<TwitterAuth> {
@@ -1556,7 +1914,12 @@ async fn graphql_paginate(
             .append_pair("features", &features)
             .finish();
         let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
-        let headers = twitter_headers(&auth, referer);
+        let mut headers = twitter_headers(&auth, referer);
+        if let Some(tx_header) =
+            transaction_header(ctx, &auth, Some(page_html), "GET", &endpoint).await
+        {
+            headers.push(tx_header);
+        }
         let refs = header_refs(&headers);
         let data = match ctx
             .client
@@ -1753,7 +2116,10 @@ async fn fetch_user_object(ctx: &Ctx<'_>, username: &str) -> Result<Value> {
         serializer.finish()
     };
     let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
-    let headers = twitter_headers(&auth, "https://x.com/");
+    let mut headers = twitter_headers(&auth, "https://x.com/");
+    if let Some(tx_header) = transaction_header(ctx, &auth, None, "GET", &endpoint).await {
+        headers.push(tx_header);
+    }
     let refs = header_refs(&headers);
     let data = ctx
         .client
@@ -1789,7 +2155,10 @@ async fn graphql_paginate_users(
             .append_pair("features", &features)
             .finish();
         let endpoint = format!("https://x.com/i/api/graphql/{query_id}/{operation}?{query}");
-        let headers = twitter_headers(&auth, referer);
+        let mut headers = twitter_headers(&auth, referer);
+        if let Some(tx_header) = transaction_header(ctx, &auth, None, "GET", &endpoint).await {
+            headers.push(tx_header);
+        }
         let refs = header_refs(&headers);
         let data = ctx
             .client
@@ -1896,7 +2265,10 @@ async fn fetch_tweet_result(ctx: &Ctx<'_>, tweet_id: &str) -> Result<Value> {
     let query_id = default_query_id("TweetResultByRestId").unwrap_or("qxWQxcMLiTPcavz9Qy5hwQ");
     let endpoint =
         format!("https://x.com/i/api/graphql/{query_id}/TweetResultByRestId?{query}");
-    let headers = twitter_headers(&auth, "https://x.com/");
+    let mut headers = twitter_headers(&auth, "https://x.com/");
+    if let Some(tx_header) = transaction_header(ctx, &auth, None, "GET", &endpoint).await {
+        headers.push(tx_header);
+    }
     let refs = header_refs(&headers);
     let data = ctx
         .client
@@ -2422,6 +2794,38 @@ mod tests {
         let reversed = r#"operationName:"SearchTimeline",queryId:"q9w8e7""#;
         assert_eq!(extract_query_id_from(reversed, "SearchTimeline").as_deref(), Some("q9w8e7"));
         assert!(extract_query_id_from("nothing here", "UserMedia").is_none());
+    }
+
+    #[test]
+    fn client_transaction_math_matches_gallery_dl_helpers() {
+        assert_eq!(float_to_hex(0.5), "0.8");
+        assert_eq!(float_to_hex(255.0), "ff");
+        assert_eq!(cubic_value([0.0, 0.0, 0.0, 0.0], 0.0), 0.0);
+        assert_eq!(cubic_value([1.0, 1.0, 1.0, 1.0], 1.0), 1.0);
+        assert_eq!(round_js(2.5), 3.0);
+        assert_eq!(round_js(2.49), 2.0);
+    }
+
+    #[test]
+    fn client_transaction_id_structure_is_deterministic() {
+        use base64::Engine as _;
+        let key_bytes: Vec<u8> = (0..32u8).collect();
+        let tx = ClientTransaction {
+            key_bytes: key_bytes.clone(),
+            animation_key: "aabbcc".into(),
+        };
+        let nowf = 1_700_000_000.5;
+        let id = tx.generate_at("GET", "/alice/media", nowf, 0xAB);
+        let raw = base64::engine::general_purpose::STANDARD
+            .decode(format!("{id}=="))
+            .unwrap();
+        assert_eq!(raw.len(), 1 + 32 + 4 + 16 + 1);
+        assert_eq!(raw[0], 0xAB);
+        assert_eq!(&raw[1..33], key_bytes.as_slice());
+        let now = (nowf as i64) - 1_682_924_400;
+        assert_eq!(&raw[33..37], &(now as u64).to_le_bytes()[..4]);
+        assert_eq!(raw[53], 3 ^ 0xAB);
+        assert!(!id.contains('='));
     }
 
     #[test]
