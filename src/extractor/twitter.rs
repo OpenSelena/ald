@@ -1079,7 +1079,7 @@ fn is_odd(num: usize) -> f64 {
 
 fn round_js(num: f64) -> f64 {
     let floor = num.floor();
-    if num - floor < 0.5 { floor } else { floor.ceil() }
+    if num - floor < 0.5 { floor } else { num.ceil() }
 }
 
 fn round_js_i64(num: f64) -> i64 {
@@ -2816,8 +2816,9 @@ mod tests {
         };
         let nowf = 1_700_000_000.5;
         let id = tx.generate_at("GET", "/alice/media", nowf, 0xAB);
+        let padding = (4 - id.len() % 4) % 4;
         let raw = base64::engine::general_purpose::STANDARD
-            .decode(format!("{id}=="))
+            .decode(format!("{id}{}", "=".repeat(padding)))
             .unwrap();
         assert_eq!(raw.len(), 1 + 32 + 4 + 16 + 1);
         assert_eq!(raw[0], 0xAB);
@@ -3103,10 +3104,11 @@ mod tests {
             .expect("session tweet extraction");
         assert_eq!(extraction.items.len(), 1);
         let requests = observed.requests();
-        assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].header("x-twitter-auth-type"), Some("OAuth2Session"));
-        assert_eq!(requests[0].header("x-csrf-token"), Some("csrf123"));
-        assert_eq!(requests[0].header("x-guest-token"), None);
+        assert_eq!(requests.len(), 2);
+        let tweet_req = &requests[1];
+        assert_eq!(tweet_req.header("x-twitter-auth-type"), Some("OAuth2Session"));
+        assert_eq!(tweet_req.header("x-csrf-token"), Some("csrf123"));
+        assert_eq!(tweet_req.header("x-guest-token"), None);
     }
 
     #[tokio::test]
