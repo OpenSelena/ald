@@ -318,6 +318,30 @@ impl Extractor for FoolfuukaExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        extract_foolfuuka_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: tokio::sync::mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_foolfuuka_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
+            }
+        }
+        Ok(out.queue)
+    }
+}
+
+async fn extract_foolfuuka_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported FoolFuuka URL"))?;
         match mode {
             Mode::Thread {
@@ -392,11 +416,18 @@ impl Extractor for FoolfuukaExtractor {
                     .find(|(k, _)| k == "text")
                     .map(|(_, v)| v.clone());
                 let mut items = Vec::new();
+                let mut produced = 0usize;
                 for pnum in (start_page..).take(100) {
                     let qs = encode_search_query(&params, pnum);
                     let api_url = format!("{root}/_/api/chan/search/?{qs}");
-                    let Ok(resp) = ctx.client.get_json(&api_url, &[]).await else {
-                        break;
+                    let resp = match ctx.client.get_json(&api_url, &[]).await {
+                        Ok(r) => r,
+                        Err(err) => {
+                            if tx.is_some() && produced > 0 {
+                                eprintln!("[{site}] search page {pnum} failed ({err:#}), keeping {produced} emitted items");
+                            }
+                            break;
+                        }
                     };
                     if resp.get("error").is_some() {
                         break;
@@ -406,6 +437,7 @@ impl Extractor for FoolfuukaExtractor {
                         .and_then(Value::as_array)
                         .cloned()
                         .unwrap_or_default();
+                    let mut batch = Vec::new();
                     for post in &posts {
                         if let Some(mut item) =
                             resolve_post_item(ctx, post, site, root, search_text.as_deref()).await
@@ -414,8 +446,22 @@ impl Extractor for FoolfuukaExtractor {
                                 "_directory_format".into(),
                                 "{category}/search/{search}".into(),
                             );
-                            items.push(item);
+                            batch.push(item);
                         }
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{site}] search fetched page {pnum} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if posts.len() <= 3 {
                         break;
@@ -434,10 +480,17 @@ impl Extractor for FoolfuukaExtractor {
             } => {
                 let start = page.unwrap_or(1);
                 let mut items = Vec::new();
+                let mut produced = 0usize;
                 for pnum in (start..).take(200) {
                     let api_url = format!("{root}/_/api/chan/gallery/?board={board}&page={pnum}");
-                    let Ok(resp) = ctx.client.get_json(&api_url, &[]).await else {
-                        break;
+                    let resp = match ctx.client.get_json(&api_url, &[]).await {
+                        Ok(r) => r,
+                        Err(err) => {
+                            if tx.is_some() && produced > 0 {
+                                eprintln!("[{site}] gallery page {pnum} failed ({err:#}), keeping {produced} emitted items");
+                            }
+                            break;
+                        }
                     };
                     let Some(posts) = resp.as_array() else {
                         break;
@@ -445,14 +498,29 @@ impl Extractor for FoolfuukaExtractor {
                     if posts.is_empty() {
                         break;
                     }
+                    let mut batch = Vec::new();
                     for post in posts {
                         if let Some(mut item) = resolve_post_item(ctx, post, site, root, None).await {
                             item.fields.insert(
                                 "_directory_format".into(),
                                 "{category}/{board}/gallery".into(),
                             );
-                            items.push(item);
+                            batch.push(item);
                         }
+                    }
+                    if tx.is_some() {
+                        let sent = batch.len();
+                        produced += sent;
+                        eprintln!("[{site}] gallery fetched page {pnum} (+{sent} items, {produced} total)");
+                        if let Some(sender) = tx {
+                            for item in batch {
+                                if sender.send(item).is_err() {
+                                    return Ok(Extraction { items: Vec::new(), queue: Vec::new() });
+                                }
+                            }
+                        }
+                    } else {
+                        items.extend(batch);
                     }
                     if page.is_some() {
                         break;
@@ -464,7 +532,6 @@ impl Extractor for FoolfuukaExtractor {
                 })
             }
         }
-    }
 }
 
 #[cfg(test)]

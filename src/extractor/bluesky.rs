@@ -686,9 +686,6 @@ async fn extract_bluesky_impl(
                         if !emit_bluesky_batch(tx, &mut items, batch, "likes", page_idx + 1, &mut produced) {
                             return Ok(Extraction { items: Vec::new(), queue });
                         }
-                        if !emit_bluesky_batch(tx, &mut items, batch, "likes", page_idx + 1, &mut produced) {
-                            return Ok(Extraction { items: Vec::new(), queue });
-                        }
                         match data.get("cursor").and_then(Value::as_str) {
                             Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {
                                 cursor = Some(next.to_string());
@@ -748,6 +745,9 @@ async fn extract_bluesky_impl(
                                     batch.extend(ext.parse_post(ctx, post, &profile.handle, None).await?);
                                 }
                             }
+                        }
+                        if !emit_bluesky_batch(tx, &mut items, batch, "likes", page_idx + 1, &mut produced) {
+                            return Ok(Extraction { items: Vec::new(), queue });
                         }
                         match data.get("cursor").and_then(Value::as_str) {
                             Some(next) if !next.is_empty() && seen_cursors.insert(next.to_string()) => {

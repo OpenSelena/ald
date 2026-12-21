@@ -366,3 +366,149 @@ async fn szurubooru_search_streams_page_one_before_later_page_failure() {
     assert_eq!(requests.len(), 2);
     assert!(requests[1].url().contains("offset=100"));
 }
+
+#[tokio::test]
+async fn mastodon_tag_streams_page_one_before_later_page_failure() {
+    let mut transport = ReplayTransport::new();
+    let statuses: Vec<serde_json::Value> = (1..=40)
+        .map(|i| {
+            json!({
+                "id": i.to_string(),
+                "created_at": "2026-01-01T00:00:00.000Z",
+                "url": format!("https://mastodon.social/@alice/{i}"),
+                "account": {"acct": "alice"},
+                "media_attachments": [{
+                    "id": i.to_string(),
+                    "type": "image",
+                    "url": format!("https://files.example/{i}.jpg"),
+                    "description": ""
+                }]
+            })
+        })
+        .collect();
+    transport.insert(
+        "GET",
+        "https://mastodon.social/api/v1/timelines/tag/art?limit=40",
+        ReplayResponse::new(200, serde_json::Value::Array(statuses).to_string()),
+    );
+    transport.insert(
+        "GET",
+        "https://mastodon.social/api/v1/timelines/tag/art?limit=40&max_id=40",
+        ReplayResponse::new(503, "page two down"),
+    );
+    let (result, items, observed) =
+        stream_input("https://mastodon.social/tags/art", transport).await;
+    assert!(result.is_ok(), "later page failure should warn and stop: {:?}", result.err());
+    assert_eq!(items.len(), 40);
+    assert_eq!(observed.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn bluesky_search_streams_page_one_before_later_page_failure() {
+    let mut transport = ReplayTransport::new();
+    let post = |i: u32| json!({
+        "uri": format!("at://did:plc:abc/app.bsky.feed.post/{i}"),
+        "author": {"did": "did:plc:abc", "handle": "alice.bsky.social"},
+        "record": {
+            "createdAt": "2026-01-01T00:00:00Z",
+            "embed": {
+                "$type": "app.bsky.embed.images",
+                "images": [{
+                    "image": {"ref": {"$link": format!("cid{i}")}, "mimeType": "image/jpeg"},
+                    "alt": ""
+                }]
+            }
+        }
+    });
+    let posts = vec![post(1), post(2)];
+    transport.insert(
+        "GET",
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100",
+        ReplayResponse::new(
+            200,
+            json!({"posts": posts, "cursor": "c2"}).to_string(),
+        ),
+    );
+    transport.insert(
+        "GET",
+        "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100&cursor=c2",
+        ReplayResponse::new(503, "page two down"),
+    );
+    let (result, items, observed) =
+        stream_input("https://bsky.app/search?q=wolf", transport).await;
+    assert!(result.is_ok(), "later page failure should warn and stop: {:?}", result.err());
+    assert_eq!(items.len(), 2);
+    assert_eq!(observed.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn reddit_subreddit_streams_page_one_before_later_page_failure() {
+    let mut transport = ReplayTransport::new();
+    let children: Vec<serde_json::Value> = (1..=100)
+        .map(|i| {
+            json!({
+                "kind": "t3",
+                "data": {
+                    "id": format!("p{i}"),
+                    "subreddit": "pics",
+                    "author": "u",
+                    "title": format!("Post {i}"),
+                    "url": format!("https://i.redd.it/{i}.jpg"),
+                    "permalink": format!("/r/pics/comments/p{i}/t/"),
+                    "created_utc": 0.0,
+                    "is_self": false,
+                    "is_video": false
+                }
+            })
+        })
+        .collect();
+    transport.insert(
+        "GET",
+        "https://www.reddit.com/r/pics/hot.json?limit=100",
+        ReplayResponse::new(
+            200,
+            json!({"data": {"children": children, "after": "t3_next"}}).to_string(),
+        ),
+    );
+    transport.insert(
+        "GET",
+        "https://www.reddit.com/r/pics/hot.json?limit=100?after=t3_next",
+        ReplayResponse::new(503, "page two down"),
+    );
+    let (result, items, observed) =
+        stream_input("https://www.reddit.com/r/pics/", transport).await;
+    assert!(result.is_ok(), "later page failure should warn and stop: {:?}", result.err());
+    assert_eq!(items.len(), 100);
+    assert_eq!(observed.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn foolfuuka_gallery_streams_page_one_before_later_page_failure() {
+    let mut transport = ReplayTransport::new();
+    let post = json!({
+        "num": 100,
+        "thread_num": 100,
+        "board": {"shortname": "a"},
+        "media": {
+            "media": "1700000000000s.jpg",
+            "media_orig": "1700000000000.jpg",
+            "media_filename": "art.jpg",
+            "media_link": "/a/full_image/1700000000000.jpg"
+        }
+    });
+    transport.insert(
+        "GET",
+        "https://archive.4plebs.org/_/api/chan/gallery/?board=a&page=1",
+        ReplayResponse::new(200, json!([post]).to_string()),
+    );
+    transport.insert(
+        "GET",
+        "https://archive.4plebs.org/_/api/chan/gallery/?board=a&page=2",
+        ReplayResponse::new(503, "page two down"),
+    );
+    let (result, items, observed) =
+        stream_input("https://archive.4plebs.org/a/gallery/", transport).await;
+    assert!(result.is_ok(), "later page failure should warn and stop: {:?}", result.err());
+    assert_eq!(items.len(), 1);
+    assert_eq!(observed.requests().len(), 2);
+}
