@@ -342,8 +342,12 @@ to FAIL/EMPTY baseline verdicts (e.g. dead fixtures `tiktok`, `everia`) and
 are recorded per-category in the manifest rationales.
 
 Remaining failure classes are upstream, not ALD parse bugs: Cloudflare/TLS
-fingerprint bot walls (identical 403 in curl-header-equivalent Python
-requests vs reqwest native-tls), dead instance APIs (misskey, mastodon,
+fingerprint bot walls (same-minute Python/curl 200 vs ALD 403 with identical
+headers; captured ClientHellos show ALD's `native-tls` defaults differ from
+urllib3/curl — explicit cipher list, session_ticket extension, missing
+ALPN/padding — and `native-tls` exposes no cipher/ticket controls; HTTP/1.1-only
+`585ed57` and system-OpenSSL `5a8f482` experiments did not change the 403s and
+were reverted), dead instance APIs (misskey, mastodon,
 girlsreleased set API), dead fixtures (everia media, tiktok shortlink,
 lensdump adult gate), DNS failures (kemono.cr, media.128ducks.com), and
 unbounded eager pagination (hotleak creators, rule34us tag mode; gallery-dl

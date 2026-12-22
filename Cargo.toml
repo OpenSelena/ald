@@ -25,6 +25,7 @@ sha2 = "0.10"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
 roxmltree = "0.20"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -40,11 +41,3 @@ url = "2"
 [profile.release]
 lto = "thin"
 strip = true
-
-# Linux-gnu builds link the system OpenSSL (matches the ClientHello of
-# system python/curl stacks); all other targets keep vendored OpenSSL.
-[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
-
-[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
