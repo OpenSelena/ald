@@ -853,6 +853,16 @@ impl ClientTransaction {
     }
 }
 
+fn transaction_path(url: &str) -> Option<String> {
+    let parsed = Url::parse(url).ok()?;
+    let mut path = parsed.path().to_string();
+    if let Some(query) = parsed.query() {
+        path.push('?');
+        path.push_str(query);
+    }
+    Some(path)
+}
+
 async fn transaction_header(
     ctx: &Ctx<'_>,
     auth: &TwitterAuth,
@@ -864,8 +874,7 @@ async fn transaction_header(
         return None;
     }
     let tx = ClientTransaction::load(ctx, homepage_html).await?;
-    let parsed = Url::parse(url).ok()?;
-    let path = parsed.path().to_string();
+    let path = transaction_path(url)?;
     Some((
         "x-client-transaction-id".into(),
         tx.generate(method, &path),
@@ -2800,6 +2809,15 @@ mod tests {
         assert_eq!(cubic_value([1.0, 1.0, 1.0, 1.0], 1.0), 1.0);
         assert_eq!(round_js(2.5), 3.0);
         assert_eq!(round_js(2.49), 2.0);
+        assert_eq!(
+            transaction_path("https://x.com/i/api/graphql/abc/UserMedia?variables=%7B%7D&features=%7B%7D")
+                .as_deref(),
+            Some("/i/api/graphql/abc/UserMedia?variables=%7B%7D&features=%7B%7D")
+        );
+        assert_eq!(
+            transaction_path("https://x.com/i/api/graphql/abc/UserMedia").as_deref(),
+            Some("/i/api/graphql/abc/UserMedia")
+        );
     }
 
     #[test]
