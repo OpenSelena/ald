@@ -1,0 +1,66 @@
+[
+ {
+  "category": "35photo",
+  "url": "https://35photo.pro/genre_109/",
+  "verdict": "PASS",
+  "files": 3,
+  "elapsed": 11.0,
+  "error": ""
+ },
+ {
+  "category": "4chan",
+  "url": "https://boards.4channel.org/tg/",
+  "verdict": "PASS",
+  "files": 3,
+  "elapsed": 2.6,
+  "error": ""
+ },
+ {
+  "category": "booth",
+  "url": "https://booth.pm/en/browse/Audio%20Goods?adult=only&max_price=3000",
+  "verdict": "PASS",
+  "files": 3,
+  "elapsed": 50.4,
+  "error": ""
+ },
+ {
+  "category": "flickr",
+  "url": "http://c2.staticflickr.com/2/1475/24531000464_9a7503ae68_b.jpg",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 2.8,
+  "error": ""
+ },
+ {
+  "category": "naver-webtoon",
+  "url": "https://comic.naver.com/webtoon/detail?titleId=22073&no=1",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.9,
+  "error": ""
+ },
+ {
+  "category": "4chanarchives",
+  "url": "https://4chanarchives.com/board/c",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.0,
+  "error": ""
+ },
+ {
+  "category": "itaku",
+  "url": "https://itaku.ee/home/images?maturity_rating=SFW&date_range=&ordering=-date_added&text=hello&is_video=true",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.1,
+  "error": ""
+ },
+ {
+  "category": "naver-blog",
+  "url": "https://blog.naver.com/PostList.naver?blogId=gukjung",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.0,
+  "error": ""
+ }
+]
