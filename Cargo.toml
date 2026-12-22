@@ -41,3 +41,8 @@ url = "2"
 [profile.release]
 lto = "thin"
 strip = true
+
+# Local patch: vendored native-tls with ClientHello aligned to python/curl
+# defaults (see vendor/native-tls/src/imp/openssl.rs).
+[patch.crates-io]
+native-tls = { path = "vendor/native-tls" }
