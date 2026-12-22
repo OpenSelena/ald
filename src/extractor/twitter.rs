@@ -2388,7 +2388,13 @@ async fn extract_twitter_impl(
             Mode::User { username, kind } => {
                 let mut graphql_err = None;
                 let items = match graphql_user_timeline(ctx, username, *kind, tx).await {
-                    Ok(items) if !items.is_empty() || tx.is_some() => items,
+                    Ok(items) if tx.is_some() => {
+                        return Ok(Extraction {
+                            items,
+                            queue: Vec::new(),
+                        });
+                    }
+                    Ok(items) if !items.is_empty() => items,
                     Ok(_) => Vec::new(),
                     Err(err) => {
                         graphql_err = Some(err);
@@ -2424,7 +2430,13 @@ async fn extract_twitter_impl(
             Mode::Search { query } => {
                 let mut graphql_err = None;
                 let items = match graphql_search_timeline(ctx, query, tx).await {
-                    Ok(items) if !items.is_empty() || tx.is_some() => items,
+                    Ok(items) if tx.is_some() => {
+                        return Ok(Extraction {
+                            items,
+                            queue: Vec::new(),
+                        });
+                    }
+                    Ok(items) if !items.is_empty() => items,
                     Ok(_) => Vec::new(),
                     Err(err) => {
                         graphql_err = Some(err);
