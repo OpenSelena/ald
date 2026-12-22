@@ -2186,11 +2186,11 @@ mod tests {
             }}}
         });
         assert_eq!(
-            highlight_container_ids(&[tiles_payload.clone()]),
+            highlight_container_ids(std::slice::from_ref(&tiles_payload)),
             vec!["1820051255701709".to_string(), "1655364749486135".to_string()]
         );
         assert_eq!(
-            tiles_page_info(&[tiles_payload]),
+            tiles_page_info(std::slice::from_ref(&tiles_payload)),
             Some((false, "photos".to_string()))
         );
         let vars = tiles_variables("100053742253526", None);
