@@ -427,7 +427,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn upgrades_http_file_url_to_https() {
         let mut post = BTreeMap::new();
         post.insert("id".into(), "669520".into());
