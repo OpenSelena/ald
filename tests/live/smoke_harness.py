@@ -52,6 +52,21 @@ def main() -> int:
             continue
         url = entry.get("smoke_url", "")
         dest = os.path.join(args.workdir, category)
+        if not url:
+            entry_result = {
+                "category": category,
+                "manifest_status": entry.get("status"),
+                "smoke_url": url,
+                "verdict": "NO_URL",
+                "files": 0,
+                "elapsed_s": 0,
+                "error": "missing smoke_url in manifest",
+            }
+            results.append(entry_result)
+            with open(args.out, "w") as f:
+                json.dump(results, f, indent=1)
+            print(f"{category}: NO_URL files=0 0s missing smoke_url", flush=True)
+            continue
         cmd = ["ald", "-d", dest, "--range", "1-3"]
         if args.cookies_from_browser:
             cmd += ["--cookies-from-browser", args.cookies_from_browser]
