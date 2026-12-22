@@ -1076,6 +1076,94 @@ fn tiles_page_info(payloads: &[Value]) -> Option<(bool, String)> {
     payloads.iter().find_map(walk)
 }
 
+fn featured_view_id(payloads: &[Value]) -> Option<String> {
+    fn walk(value: &Value) -> Option<String> {
+        match value {
+            Value::Object(map) => {
+                if map.contains_key("all_featured_highlights")
+                    && map.contains_key("profile_tile_items")
+                {
+                    let id = value_string(map.get("id"));
+                    if !id.is_empty() {
+                        return Some(id);
+                    }
+                }
+                for child in map.values() {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            Value::Array(list) => {
+                for child in list {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    payloads.iter().find_map(walk)
+}
+
+fn tile_items_page_info(payloads: &[Value]) -> Option<(bool, String)> {
+    fn walk(value: &Value) -> Option<(bool, String)> {
+        match value {
+            Value::Object(map) => {
+                if let Some(conn) = map
+                    .get("profile_tile_items")
+                    .and_then(Value::as_object)
+                {
+                    if let Some(info) = conn.get("page_info").and_then(Value::as_object) {
+                        return Some((
+                            info.get("has_next_page")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            info.get("end_cursor")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                        ));
+                    }
+                }
+                for child in map.values() {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            Value::Array(list) => {
+                for child in list {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    payloads.iter().find_map(walk)
+}
+
+fn featured_pagination_variables(view_id: &str, cursor: &str) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert("count".to_string(), serde_json::json!(9));
+    map.insert("cursor".to_string(), serde_json::json!(cursor));
+    map.insert("scale".to_string(), serde_json::json!(1));
+    map.insert("id".to_string(), serde_json::json!(view_id));
+    map.insert(
+        "__relay_internal__pv__ProfileCometFeaturedHighlightsPortraitAspectRatioGKrelayprovider"
+            .to_string(),
+        Value::Bool(true),
+    );
+    Value::Object(map)
+}
+
 async fn graphql_query(
     ctx: &Ctx<'_>,
     session: &mut CometSession,
@@ -1821,6 +1909,9 @@ async fn extract_mode(
                         .unwrap_or_else(|| "29653375030950225".to_string());
                 let referer = format!("{ROOT}/{user}");
                 let mut cursor: Option<String> = None;
+                let mut featured_view: Option<String> = None;
+                let mut items_cursor: Option<String> = None;
+                let mut items_has_next = false;
                 for _ in 0..10 {
                     let variables = tiles_variables(&userid, cursor.as_deref());
                     let payloads = match graphql_query(
@@ -1844,6 +1935,17 @@ async fn extract_mode(
                             bucket_ids.push(id);
                         }
                     }
+                    if featured_view.is_none() {
+                        featured_view = featured_view_id(&payloads);
+                    }
+                    if items_cursor.is_none() {
+                        if let Some((has_next, end_cursor)) =
+                            tile_items_page_info(&payloads)
+                        {
+                            items_has_next = has_next;
+                            items_cursor = Some(end_cursor);
+                        }
+                    }
                     match tiles_page_info(&payloads) {
                         Some((true, next))
                             if !next.is_empty()
@@ -1852,6 +1954,50 @@ async fn extract_mode(
                             cursor = Some(next);
                         }
                         _ => break,
+                    }
+                }
+                if items_has_next {
+                    if let (Some(view_id), Some(mut cursor)) =
+                        (featured_view.clone(), items_cursor.clone())
+                    {
+                        let pag_doc = preloader_doc_id(
+                            &html,
+                            "ProfileCometFeaturedHighlightsViewPaginationQuery",
+                        )
+                        .unwrap_or_else(|| "28107877335503332".to_string());
+                        for _ in 0..200 {
+                            let variables =
+                                featured_pagination_variables(&view_id, &cursor);
+                            let payloads = match graphql_query(
+                                ctx,
+                                &mut session,
+                                "ProfileCometFeaturedHighlightsViewPaginationQuery",
+                                &pag_doc,
+                                &variables,
+                                &referer,
+                            )
+                            .await
+                            {
+                                Ok(payloads) => payloads,
+                                Err(err) => {
+                                    eprintln!("[facebook] {user}: featured highlights pagination failed ({err:#})");
+                                    break;
+                                }
+                            };
+                            for id in highlight_container_ids(&payloads) {
+                                if !bucket_ids.contains(&id) {
+                                    bucket_ids.push(id);
+                                }
+                            }
+                            match tile_items_page_info(&payloads) {
+                                Some((true, next))
+                                    if !next.is_empty() && next != cursor =>
+                                {
+                                    cursor = next;
+                                }
+                                _ => break,
+                            }
+                        }
                     }
                 }
             }
@@ -1878,7 +2024,7 @@ async fn extract_mode(
                 eprintln!("warning: facebook highlights for {user}: no highlight buckets found for this session");
                 return Ok(Vec::new());
             }
-            for bucket in bucket_ids.iter().take(20) {
+            for bucket in bucket_ids.iter() {
                 match graphql_bucket_items(ctx, &mut session, bucket, true, &userid, &user, "Highlights").await {
                     Ok(items) => {
                         for item in items {
@@ -2193,6 +2339,20 @@ mod tests {
             tiles_page_info(std::slice::from_ref(&tiles_payload)),
             Some((false, "photos".to_string()))
         );
+        let pag_payload: Value = serde_json::json!({
+            "data": {"node": {"id": "VIEWID", "all_featured_highlights": {"count": 50}, "profile_tile_items": {"edges": [], "page_info": {"has_next_page": true, "end_cursor": "CUR2"}}}}
+        });
+        assert_eq!(
+            featured_view_id(std::slice::from_ref(&pag_payload)).as_deref(),
+            Some("VIEWID")
+        );
+        assert_eq!(
+            tile_items_page_info(std::slice::from_ref(&pag_payload)),
+            Some((true, "CUR2".to_string()))
+        );
+        let pvars = featured_pagination_variables("VIEWID", "CUR2");
+        assert_eq!(pvars.get("cursor").and_then(Value::as_str), Some("CUR2"));
+        assert_eq!(pvars.get("count").and_then(Value::as_u64), Some(9));
         let vars = tiles_variables("100053742253526", None);
         assert_eq!(vars.get("id").and_then(Value::as_str), Some("100053742253526"));
         assert!(vars.get("cursor").is_some_and(Value::is_null));
