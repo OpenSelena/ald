@@ -130,10 +130,16 @@ async fn paginate_ajax(
     ];
     let mut results = Vec::new();
     for page in 1..=200 {
-        let mut api_url = format!("{base_url}?json=2&layout=new&page={page}&resultType=masonry");
-        if !extra_query.is_empty() {
+        let mut api_url = format!("{base_url}?layout=new&page={page}&resultType=masonry");
+        if extra_query.contains("json=") {
             api_url.push('&');
             api_url.push_str(extra_query);
+        } else {
+            api_url.push_str("&json=2");
+            if !extra_query.is_empty() {
+                api_url.push('&');
+                api_url.push_str(extra_query);
+            }
         }
         let resp = ctx.client.get_json(&api_url, &headers).await?;
         let Some(arr) = resp.get(key).and_then(Value::as_array) else {
