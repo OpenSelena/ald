@@ -984,6 +984,98 @@ fn nav_variables(userid: &str) -> Value {
     Value::Object(map)
 }
 
+fn tiles_variables(userid: &str, cursor: Option<&str>) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert("count".to_string(), serde_json::json!(10));
+    map.insert(
+        "cursor".to_string(),
+        cursor.map_or(Value::Null, |c| serde_json::json!(c)),
+    );
+    map.insert("previousProfileId".to_string(), Value::Null);
+    map.insert("renderLocation".to_string(), Value::Null);
+    map.insert("scale".to_string(), serde_json::json!(1));
+    map.insert("id".to_string(), serde_json::json!(userid));
+    map.insert(
+        "__relay_internal__pv__ProfileCometFeaturedHighlightsPortraitAspectRatioGKrelayprovider"
+            .to_string(),
+        Value::Bool(true),
+    );
+    Value::Object(map)
+}
+
+fn highlight_container_ids(payloads: &[Value]) -> Vec<String> {
+    fn walk(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                if map.get("__typename").and_then(Value::as_str)
+                    == Some("StoryHighlightContainer")
+                {
+                    let id = value_string(map.get("id"));
+                    if !id.is_empty() && !out.contains(&id) {
+                        out.push(id);
+                    }
+                    return;
+                }
+                for child in map.values() {
+                    walk(child, out);
+                }
+            }
+            Value::Array(list) => {
+                for child in list {
+                    walk(child, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut ids = Vec::new();
+    for payload in payloads {
+        walk(payload, &mut ids);
+    }
+    ids
+}
+
+fn tiles_page_info(payloads: &[Value]) -> Option<(bool, String)> {
+    fn walk(value: &Value) -> Option<(bool, String)> {
+        match value {
+            Value::Object(map) => {
+                if let Some(conn) = map
+                    .get("profile_tile_sections")
+                    .and_then(Value::as_object)
+                {
+                    if let Some(info) = conn.get("page_info").and_then(Value::as_object) {
+                        return Some((
+                            info.get("has_next_page")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
+                            info.get("end_cursor")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                        ));
+                    }
+                }
+                for child in map.values() {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            Value::Array(list) => {
+                for child in list {
+                    if let Some(found) = walk(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    payloads.iter().find_map(walk)
+}
+
 async fn graphql_query(
     ctx: &Ctx<'_>,
     session: &mut CometSession,
@@ -1723,7 +1815,48 @@ async fn extract_mode(
             let mut bucket_ids = highlight_bucket_ids(&html);
             let mut session = harvest_comet(ctx, &userid).await?;
             if bucket_ids.is_empty() {
-                eprintln!("[facebook] {user}: no highlight buckets in profile HTML, trying stories tray GraphQL");
+                eprintln!("[facebook] {user}: no highlight buckets in profile HTML, trying tiles GraphQL");
+                let tiles_doc =
+                    preloader_doc_id(&html, "ProfileCometTilesFeedPaginationQuery")
+                        .unwrap_or_else(|| "29653375030950225".to_string());
+                let referer = format!("{ROOT}/{user}");
+                let mut cursor: Option<String> = None;
+                for _ in 0..10 {
+                    let variables = tiles_variables(&userid, cursor.as_deref());
+                    let payloads = match graphql_query(
+                        ctx,
+                        &mut session,
+                        "ProfileCometTilesFeedPaginationQuery",
+                        &tiles_doc,
+                        &variables,
+                        &referer,
+                    )
+                    .await
+                    {
+                        Ok(payloads) => payloads,
+                        Err(err) => {
+                            eprintln!("[facebook] {user}: tiles GraphQL failed ({err:#})");
+                            break;
+                        }
+                    };
+                    for id in highlight_container_ids(&payloads) {
+                        if !bucket_ids.contains(&id) {
+                            bucket_ids.push(id);
+                        }
+                    }
+                    match tiles_page_info(&payloads) {
+                        Some((true, next))
+                            if !next.is_empty()
+                                && cursor.as_deref() != Some(next.as_str()) =>
+                        {
+                            cursor = Some(next);
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            if bucket_ids.is_empty() {
+                eprintln!("[facebook] {user}: no highlight buckets from tiles GraphQL, trying stories tray GraphQL");
                 let variables = nav_variables(&userid);
                 let referer = format!("{ROOT}/stories/{userid}");
                 let friendly = "StoriesSuspenseNavigationPaneRootWithEntryPointQuery";
@@ -2043,6 +2176,26 @@ mod tests {
             highlight_bucket_ids(r#"{"highlight_units_section":{"units":[{"bucket_id":"1234567890123"}]}}"#),
             vec!["1234567890123".to_string()]
         );
+        let tiles_payload: Value = serde_json::json!({
+            "data": {"node": {"profile_tile_sections": {
+                "edges": [{"node": {"profile_tile_section_type": "FEATURED_HIGHLIGHTS", "profile_tile_views": {"nodes": [{"view_style_renderer": {"__typename": "ProfileTileViewFeaturedHighlightsRenderer", "view": {"profile_tile_items": {"edges": [
+                    {"node": {"node": {"__typename": "StoryHighlightContainer", "id": "1820051255701709", "name": "Collection"}}},
+                    {"node": {"node": {"__typename": "StoryHighlightContainer", "id": "1655364749486135", "name": "x"}}}
+                ]}}}}]}}}],
+                "page_info": {"has_next_page": false, "end_cursor": "photos"}
+            }}}
+        });
+        assert_eq!(
+            highlight_container_ids(&[tiles_payload.clone()]),
+            vec!["1820051255701709".to_string(), "1655364749486135".to_string()]
+        );
+        assert_eq!(
+            tiles_page_info(&[tiles_payload]),
+            Some((false, "photos".to_string()))
+        );
+        let vars = tiles_variables("100053742253526", None);
+        assert_eq!(vars.get("id").and_then(Value::as_str), Some("100053742253526"));
+        assert!(vars.get("cursor").is_some_and(Value::is_null));
         assert_eq!(
             profile_story_bucket_ids(
                 r#"{"story_bucket":{"nodes":[{"should_show_close_friend_badge":false,"id":"122095131560563899","first_story_to_show":{"id":"999"}}]}}"#
