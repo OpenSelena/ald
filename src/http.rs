@@ -1496,6 +1496,7 @@ struct ClientBuildConfig<'a> {
 fn build_reqwest_client(cfg: ClientBuildConfig<'_>) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .cookie_provider(cfg.jar)
+        .http1_only()
         .connect_timeout(Duration::from_secs_f64(cfg.timeout_secs))
         .read_timeout(Duration::from_secs_f64(cfg.timeout_secs.max(5.0)));
     let mut header_map = reqwest::header::HeaderMap::new();
