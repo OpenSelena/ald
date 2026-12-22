@@ -1322,6 +1322,14 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
             }
         }
     }
+    match polaris_resolve_user(ctx, user).await {
+        Ok((uid, uobj)) => return Ok((uid, uobj)),
+        Err(err) => {
+            if err.to_string().contains("authentication required") && auth_err.is_none() {
+                auth_err = Some(err);
+            }
+        }
+    }
     match api_get_json(ctx, &format!("/v1/users/web_profile_info/?username={encoded}")).await {
         Ok(data) => {
             if let Some(uobj) = data.pointer("/data/user") {
@@ -1332,14 +1340,6 @@ async fn resolve_user(ctx: &Ctx<'_>, user: &str) -> Result<(String, Value)> {
         }
         Err(err) => {
             if err.to_string().contains("authentication required") {
-                auth_err = Some(err);
-            }
-        }
-    }
-    match polaris_resolve_user(ctx, user).await {
-        Ok((uid, uobj)) => return Ok((uid, uobj)),
-        Err(err) => {
-            if err.to_string().contains("authentication required") && auth_err.is_none() {
                 auth_err = Some(err);
             }
         }
@@ -1894,6 +1894,24 @@ impl InstagramExtractor {
                     Err(err) => {
                         if last_err.is_none() {
                             last_err = Some(err);
+                        }
+                    }
+                }
+                if !instagram_api_is_graphql(ctx) {
+                    match polaris_profile_posts(ctx, &username, tx).await {
+                        Ok((mut items, produced)) if produced > 0 => {
+                            if tx.is_none() {
+                                qualify_carousel_ids(&mut items);
+                                apply_instagram_options(ctx, &mut items);
+                            }
+                            return Ok(Extraction { items, queue: Vec::new() });
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            eprintln!("[instagram] graphql profile posts fallback failed ({e:#})");
+                            if last_err.is_none() {
+                                last_err = Some(e);
+                            }
                         }
                     }
                 }
