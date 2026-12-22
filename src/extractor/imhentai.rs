@@ -209,7 +209,7 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
             Regex::new(r#"https://m\d+\.[^/"]+/[^/"]+/[^/"]+/\d+t\.jpg"#).unwrap()
         });
         if let Some(found) = re.find(html) {
-            data_src = found.as_str().to_string();
+            data_src = found.as_str();
             thumb_derived = true;
         }
     }
