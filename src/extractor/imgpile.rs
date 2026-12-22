@@ -76,6 +76,19 @@ fn parse_post_html(slug: &str, html: &str) -> Result<Vec<MediaItem>> {
         }
     }
     if urls.is_empty() {
+        // Fallback for current layout: direct CDN anchors
+        // (<a href="https://cdn.imgpile.com/f/..._xl.jpg">) without
+        // the legacy post-media wrapper.
+        let mut seen = HashSet::new();
+        for chunk in html.split("<a href=\"http").skip(1) {
+            let rest = between(chunk, "", "\"");
+            let url = format!("http{rest}");
+            if url.contains("cdn.imgpile.com") && seen.insert(url.clone()) {
+                urls.push((String::new(), url));
+            }
+        }
+    }
+    if urls.is_empty() {
         return Err(anyhow!("imgpile {slug}: no media found"));
     }
 

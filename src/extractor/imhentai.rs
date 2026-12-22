@@ -191,7 +191,7 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
             base_fields.insert("type".into(), ty);
         }
     }
-    let data_src = {
+    let mut data_src = {
         let dq = between(html, "data-src=\"", "\"");
         if dq.is_empty() {
             between(html, "data-src='", "'")
@@ -199,6 +199,20 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
             dq
         }
     };
+    let mut thumb_derived = false;
+    if data_src.is_empty() {
+        // Current layout: no data-src lazyload; thumbnails at
+        // https://m{server}.<host>/<img_dir>/<hash>/<n>t.jpg and
+        // full pages are <n>.webp in the same directory.
+        static THUMB_RE: OnceLock<Regex> = OnceLock::new();
+        let re = THUMB_RE.get_or_init(|| {
+            Regex::new(r#"https://m\d+\.[^/"]+/[^/"]+/[^/"]+/\d+t\.jpg"#).unwrap()
+        });
+        if let Some(found) = re.find(html) {
+            data_src = found.as_str().to_string();
+            thumb_derived = true;
+        }
+    }
     if data_src.is_empty() {
         return Err(anyhow!("imhentai {id}: missing image base URL"));
     }
@@ -243,20 +257,28 @@ fn extract_gallery_items(root: &str, id: &str, html: &str) -> Result<Vec<MediaIt
         }
     }
 
-    let count: usize = between(html, "id=\"load_pages\" value=\"", "\"")
+    let mut count: usize = between(html, "id=\"load_pages\" value=\"", "\"")
         .trim()
         .parse()
         .unwrap_or(0);
+    if count == 0 {
+        count = between(html, "data-total-pages=\"", "\"")
+            .trim()
+            .parse()
+            .unwrap_or(0);
+    }
+    let primary_ext = if thumb_derived { "webp" } else { "jpg" };
     let mut items = Vec::with_capacity(count);
     for i in 1..=count {
-        let url = format!("{base}{i}.jpg");
+        let url = format!("{base}{i}.{primary_ext}");
         let mut fields = base_fields.clone();
         fields.insert("num".into(), i.to_string());
         fields.insert("count".into(), count.to_string());
         fields.insert("filename".into(), format!("imhentai_{id}_{i:03}"));
-        fields.insert("extension".into(), "jpg".into());
-        let fallbacks: Vec<String> = ["png", "gif", "webp", "avif"]
+        fields.insert("extension".into(), primary_ext.into());
+        let fallbacks: Vec<String> = ["jpg", "png", "gif", "webp", "avif"]
             .iter()
+            .filter(|ext| **ext != primary_ext)
             .map(|ext| format!("{base}{i}.{ext}"))
             .collect();
         fields.insert(
