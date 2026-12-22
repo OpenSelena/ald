@@ -26,10 +26,13 @@ fn chapter_re() -> &'static Regex {
 }
 
 fn is_host(url: &Url) -> bool {
-    matches!(
-        url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
-        Some("dandadan.net") | Some("www.dandadan.net")
-    )
+    match url.host_str() {
+        Some(host) => {
+            let host = host.to_ascii_lowercase();
+            host == "dandadan.net" || host.ends_with(".dandadan.net")
+        }
+        None => false,
+    }
 }
 
 fn parse_mode(url: &Url) -> Option<Mode> {
@@ -175,7 +178,8 @@ impl Extractor for DandadanExtractor {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Dandadan URL"))?;
         match mode {
             Mode::Chapter { path } => {
-                let page_url = format!("{ROOT}{path}");
+                let host = url.host_str().unwrap_or("dandadan.net");
+                let page_url = format!("{}://{host}{path}", url.scheme());
                 let html = ctx.client.get_text(&page_url, &[]).await?;
                 let page_reverse = ctx
                     .config
@@ -219,6 +223,12 @@ mod tests {
         assert_eq!(
             parse_mode(&Url::parse("https://www.dandadan.net/").unwrap()),
             Some(Mode::Manga)
+        );
+        assert_eq!(
+            parse_mode(&Url::parse("https://w6.dandadan.net/manga/dandadan-chapter-1/").unwrap()),
+            Some(Mode::Chapter {
+                path: "/manga/dandadan-chapter-1/".into(),
+            })
         );
         assert!(parse_mode(&Url::parse("https://dandadan.net/other/").unwrap()).is_none());
     }
