@@ -9,6 +9,7 @@ FAIL (nonzero exit), TIMEOUT.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ def main() -> int:
     ap.add_argument("--workdir", default="/tmp/opencode/ald-smoke/files")
     ap.add_argument("--per-timeout", type=int, default=120)
     ap.add_argument("--cookies-from-browser", default="")
+    ap.add_argument("--keep-files", action="store_true", help="keep downloaded files (default: delete after verdict)")
     args = ap.parse_args()
 
     with open(MANIFEST) as f:
@@ -72,6 +74,8 @@ def main() -> int:
                 error = " | ".join(lines[-3:])[:300]
         except subprocess.TimeoutExpired:
             verdict = "TIMEOUT"
+        if not args.keep_files:
+            shutil.rmtree(dest, ignore_errors=True)
         entry_result = {
             "category": category,
             "manifest_status": entry.get("status"),
