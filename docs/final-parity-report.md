@@ -333,8 +333,9 @@ Real ALD bugs found and fixed (each live-verified twice, exit 0):
   (`d49ab86`), Facebook Highlights pagination (`58417db`..`78b21d0`,
   full-profile download verified: 286 files).
 
-Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23):
-105 `working`, 9 `auth-required`, 138 `upstream-blocked`. `working` requires
+Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23,
+plus repeat-smoke promotions in `c16fa52`): 110 `working`, 9
+`auth-required`, 133 `upstream-blocked`. `working` requires
 repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
 baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
 `upstream-blocked` pending repetition. Downgrades from `working` are limited
@@ -345,9 +346,15 @@ Remaining failure classes are upstream, not ALD parse bugs: Cloudflare/TLS
 fingerprint bot walls (same-minute Python/curl 200 vs ALD 403 with identical
 headers; captured ClientHellos show ALD's `native-tls` defaults differ from
 urllib3/curl — explicit cipher list, session_ticket extension, missing
-ALPN/padding — and `native-tls` exposes no cipher/ticket controls; HTTP/1.1-only
-`585ed57` and system-OpenSSL `5a8f482` experiments did not change the 403s and
-were reverted), dead instance APIs (misskey, mastodon,
+ALPN/padding — and `native-tls` exposes no cipher/ticket controls. Three
+further experiments also kept the 403s and were reverted: HTTP/1.1-only
+(`585ed57`), system-OpenSSL Linux builds (`5a8f482`), and a vendored
+`native-tls` patch setting CPython's cipher string + `NO_TICKET`
+(`fd39a1b`/`4b54200`, alone and combined with system OpenSSL in `39f3746` —
+ticket extension and, with the system library, supported groups then matched
+Python, but cipher order stayed different and ALPN/padding were still absent).
+Closing this class needs a custom TLS connector, not `native-tls` defaults.),
+dead instance APIs (misskey, mastodon,
 girlsreleased set API), dead fixtures (everia media, tiktok shortlink,
 lensdump adult gate), DNS failures (kemono.cr, media.128ducks.com), and
 unbounded eager pagination (hotleak creators, rule34us tag mode; gallery-dl
