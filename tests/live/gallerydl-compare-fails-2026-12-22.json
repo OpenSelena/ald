@@ -1,0 +1,666 @@
+[
+ {
+  "category": "2chen",
+  "url": "https://2chen.club/tv",
+  "rc": 8,
+  "elapsed": 1.5,
+  "out": "[sturdychan][warning] Cloudflare challenge | [sturdychan][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://sturdychan.help/tv/catalog'",
+  "last": "[sturdychan][warning] Cloudflare challenge | [sturdychan][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://sturdychan.help/tv/catalog'"
+ },
+ {
+  "category": "8chan",
+  "url": "https://8chan.cc/vhs/",
+  "rc": 1,
+  "elapsed": 0.7,
+  "out": "[8chan][error] An unexpected error occurred: IndexError - tuple index out of range. Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues .",
+  "last": "[8chan][error] An unexpected error occurred: IndexError - tuple index out of range. Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues ."
+ },
+ {
+  "category": "agnph",
+  "url": "https://agn.ph/gallery/post/?search=azuu",
+  "rc": 0,
+  "elapsed": 2.2,
+  "out": "http://agn.ph/gallery/data/9e/cd/9ecd259d5ffb99f168a185e78663c994.jpg",
+  "last": "http://agn.ph/gallery/data/9e/cd/9ecd259d5ffb99f168a185e78663c994.jpg"
+ },
+ {
+  "category": "ahottie",
+  "url": "https://ahottie.top/albums/5d54b221c19ff9c9126ffd62859c6603",
+  "rc": 4,
+  "elapsed": 11.2,
+  "out": "[ahottie][error] HttpError:  NameResolutionError: Failed to resolve 'ahottie.top' ([Errno -2] Name or service not known)",
+  "last": "[ahottie][error] HttpError:  NameResolutionError: Failed to resolve 'ahottie.top' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "allporncomic",
+  "url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
+  "rc": 0,
+  "elapsed": 1.9,
+  "out": "https://allporncomic.com/porncomic/dat-ass-the-legend-of-zelda-breath-of-the-wild-nuezou/ | https://allporncomic.com/porncomic/magical-music-various-stormfeder/ | https://allporncomic.com/porncomic/taking-steps-to-ensure-hyrules-prosperity-the-legend-of-zelda-morikoke/ | https://allporncomic.com/porncomic/breasts-of-the-wild-the-legend-of-zelda-stormfeder/",
+  "last": "https://allporncomic.com/porncomic/breasts-of-the-wild-the-legend-of-zelda-stormfeder/ | https://allporncomic.com/porncomic/super-smash-bros-various-witchking00/ | https://allporncomic.com/porncomic/smash-bros-extreme-super-smash-bros-witchking00/"
+ },
+ {
+  "category": "architizer",
+  "url": "https://architizer.com/firms/olson-kundig/",
+  "rc": 8,
+  "elapsed": 1.3,
+  "out": "[architizer][warning] Cloudflare challenge | [architizer][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://architizer.com/firms/olson-kundig/?requesting_merlin=pages'",
+  "last": "[architizer][warning] Cloudflare challenge | [architizer][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://architizer.com/firms/olson-kundig/?requesting_merlin=pages'"
+ },
+ {
+  "category": "arena",
+  "url": "https://are.na/evan-collins-1522646491/cassette-futurism",
+  "rc": 4,
+  "elapsed": 0.9,
+  "out": "[arena][error] HttpError: '403 Forbidden' for 'https://api.are.na/v2/channels/cassette-futurism'",
+  "last": "[arena][error] HttpError: '403 Forbidden' for 'https://api.are.na/v2/channels/cassette-futurism'"
+ },
+ {
+  "category": "artstation",
+  "url": "https://artstn.co/p/LQVJr",
+  "rc": 0,
+  "elapsed": 2.4,
+  "out": "https://cdnb.artstation.com/p/assets/images/images/008/760/279/8k/sung-choi-molten-rain-sung-choi-1300px.jpg?1515121538&d3a7=b89d33dc5ca5 | | https://cdnb.artstation.com/p/assets/images/images/008/760/279/4k/sung-choi-molten-rain-sung-choi-1300px.jpg?1515121538&d3a7=b89d33dc5ca5 | | https://cdnb.artstation.com/p/assets/images/images/008/760/279/large/sung-choi-molten-rain-sung-choi-1300px.jpg?1515",
+  "last": "| https://cdnb.artstation.com/p/assets/images/images/008/760/279/large/sung-choi-molten-rain-sung-choi-1300px.jpg?1515121538&d3a7=b89d33dc5ca5 | | https://cdnb.artstation.com/p/assets/images/images/008/760/279/medium/sung-choi-molten-rain-sung-choi-1300px.jpg?1515121538&d3a7=b89d33dc5ca5 | | https://cdnb.artstation.com/p/assets/images/images/008/760/279/small/sung-choi-molten-rain-sung-choi-1300px"
+ },
+ {
+  "category": "behance",
+  "url": "https://www.behance.net/alexstrohl",
+  "rc": 0,
+  "elapsed": 1.1,
+  "out": "https://www.behance.net/gallery/110130589/Season-Of-The-Sun | https://www.behance.net/gallery/95008947/Landmannalaugar | https://www.behance.net/gallery/92663681/Chamonix-Illustration | https://www.behance.net/gallery/69022275/Alternative-Living-Austria",
+  "last": "https://www.behance.net/gallery/21834015/The-Fjords-of-Norway | https://www.behance.net/gallery/21833797/Glacier-National-Park | https://www.behance.net/gallery/21324767/Nevada-City"
+ },
+ {
+  "category": "bellazon",
+  "url": "https://www.bellazon.com/main/forum/3-actresses/",
+  "rc": "TIMEOUT",
+  "elapsed": 60.0,
+  "out": "TIMEOUT",
+  "last": "TIMEOUT"
+ },
+ {
+  "category": "bluesky",
+  "url": "https://bsky.app/hashtag/nature",
+  "rc": 0,
+  "elapsed": 2.7,
+  "out": "https://mycena.us-west.host.bsky.network/xrpc/com.atproto.sync.getBlob?did=did:plc:vcpqgt4bfahgxralkpjzpwqx&cid=bafkreierqbxwoaamzbh6alwuddup26vs75sccm47wkmxwhykuqnu366ayy",
+  "last": "https://mycena.us-west.host.bsky.network/xrpc/com.atproto.sync.getBlob?did=did:plc:vcpqgt4bfahgxralkpjzpwqx&cid=bafkreierqbxwoaamzbh6alwuddup26vs75sccm47wkmxwhykuqnu366ayy"
+ },
+ {
+  "category": "bunkr",
+  "url": "https://bunkr.ac/a/Lktg9Keq",
+  "rc": 0,
+  "elapsed": 1.7,
+  "out": "https://c5bu-b.cdn.cr/test-\u30c6\u30b9\u30c8-\"&>-QjgneIQv.png",
+  "last": "https://c5bu-b.cdn.cr/test-\u30c6\u30b9\u30c8-\"&>-QjgneIQv.png"
+ },
+ {
+  "category": "comick",
+  "url": "https://comick.io/comic/00-boku-no-hero-academia/0nJzK-volume-1-en",
+  "rc": 1,
+  "elapsed": 1.0,
+  "out": "[comick][error] An unexpected error occurred: JSONDecodeError - Expecting value: line 1 column 1 (char 0). Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues .",
+  "last": "[comick][error] An unexpected error occurred: JSONDecodeError - Expecting value: line 1 column 1 (char 0). Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues ."
+ },
+ {
+  "category": "comicvine",
+  "url": "https://comicvine.gamespot.com/batman/4005-1699/images/?tag=Fan%20Art%20%26%20Cosplay",
+  "rc": 8,
+  "elapsed": 0.5,
+  "out": "[comicvine][warning] Cloudflare challenge | [comicvine][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://comicvine.gamespot.com/batman/4005-1699/images/?tag=Fan%20Art%20%26%20Cosplay'",
+  "last": "[comicvine][warning] Cloudflare challenge | [comicvine][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://comicvine.gamespot.com/batman/4005-1699/images/?tag=Fan%20Art%20%26%20Cosplay'"
+ },
+ {
+  "category": "cyberfile",
+  "url": "https://cyberfile.me/7d79",
+  "rc": 4,
+  "elapsed": 2.9,
+  "out": "[cyberfile][error] User input required (password)",
+  "last": "[cyberfile][error] User input required (password)"
+ },
+ {
+  "category": "erome",
+  "url": "https://www.erome.com/a/ACGo2Pmy",
+  "rc": 4,
+  "elapsed": 1.7,
+  "out": "[erome][error] ACGo2Pmy: Album deleted for copyright issue ('410 Gone' for 'https://www.erome.com/a/ACGo2Pmy')",
+  "last": "[erome][error] ACGo2Pmy: Album deleted for copyright issue ('410 Gone' for 'https://www.erome.com/a/ACGo2Pmy')"
+ },
+ {
+  "category": "everia",
+  "url": "https://everia.club/2019/03/26/moeka-yahagi-%e7%9f%a2%e4%bd%9c%e8%90%8c%e5%a4%8f-b-l-t-graph-2019%e5%b9%b403%e6%9c%88%e5%8f%b7-vol-41/",
+  "rc": "TIMEOUT",
+  "elapsed": 60.1,
+  "out": "TIMEOUT",
+  "last": "TIMEOUT"
+ },
+ {
+  "category": "fapello",
+  "url": "https://fapello.com/carrykey/000/",
+  "rc": 4,
+  "elapsed": 1.0,
+  "out": "[fapello][error] HttpError: '404 Not Found' for 'https://fapello.com/carrykey/000/'",
+  "last": "[fapello][error] HttpError: '404 Not Found' for 'https://fapello.com/carrykey/000/'"
+ },
+ {
+  "category": "fikfap",
+  "url": "https://fikfap.com/hash/foo-bar",
+  "rc": 4,
+  "elapsed": 1.2,
+  "out": "[fikfap][error] HttpError: '404 Not Found' for 'https://api.fikfap.com/hashtags/label/foo-bar/posts?amount=21'",
+  "last": "[fikfap][error] HttpError: '404 Not Found' for 'https://api.fikfap.com/hashtags/label/foo-bar/posts?amount=21'"
+ },
+ {
+  "category": "foolfuuka",
+  "url": "https://arch.b4k.co/meta/thread/196/",
+  "rc": 0,
+  "elapsed": 1.6,
+  "out": "https://arch.b4k.dev/media/meta/image/1481/33/14813348737492.jpg",
+  "last": "https://arch.b4k.dev/media/meta/image/1481/33/14813348737492.jpg"
+ },
+ {
+  "category": "foriio",
+  "url": "https://www.foriio.com/konoha-inc",
+  "rc": 0,
+  "elapsed": 1.8,
+  "out": "https://foriio.com/works/1868200 | https://foriio.com/works/1998734 | https://foriio.com/works/2093606 | https://foriio.com/works/2295278",
+  "last": "https://foriio.com/works/2295278 | https://foriio.com/works/1867751 | https://foriio.com/works/2081544"
+ },
+ {
+  "category": "girlsreleased",
+  "url": "https://girlsreleased.com/model/11545/Ariana%20Regent",
+  "rc": 0,
+  "elapsed": 1.8,
+  "out": "https://girlsreleased.com/set/142701 | https://girlsreleased.com/set/142700 | https://girlsreleased.com/set/142699 | https://girlsreleased.com/set/142698",
+  "last": "https://girlsreleased.com/set/142696 | https://girlsreleased.com/set/142691 | https://girlsreleased.com/set/142690"
+ },
+ {
+  "category": "girlswithmuscle",
+  "url": "https://www.girlswithmuscle.com/2526619/",
+  "rc": 0,
+  "elapsed": 1.5,
+  "out": "",
+  "last": ""
+ },
+ {
+  "category": "hentai2read",
+  "url": "https://hentai2read.com/amazon_elixir/",
+  "rc": 0,
+  "elapsed": 1.5,
+  "out": "[hentai2read][info] No results for https://hentai2read.com/amazon_elixir/",
+  "last": "[hentai2read][info] No results for https://hentai2read.com/amazon_elixir/"
+ },
+ {
+  "category": "hentaicosplays",
+  "url": "https://fr.porn-image.com/image/enako-enako-24/",
+  "rc": 0,
+  "elapsed": 0.9,
+  "out": "",
+  "last": ""
+ },
+ {
+  "category": "imagepond",
+  "url": "https://imagepond.net/album/CDilP/?sort=date_desc&page=1",
+  "rc": 4,
+  "elapsed": 2.3,
+  "out": "[imagepond][error] HttpError: '404 Not Found' for 'https://www.imagepond.net/a/CDilP?sort=date_desc&page=1'",
+  "last": "[imagepond][error] HttpError: '404 Not Found' for 'https://www.imagepond.net/a/CDilP?sort=date_desc&page=1'"
+ },
+ {
+  "category": "imgth",
+  "url": "https://imgth.com/gallery/37/wallpaper-anime",
+  "rc": 4,
+  "elapsed": 14.5,
+  "out": "[imgth][error] HttpError:  SSLError: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1148)",
+  "last": "[imgth][error] HttpError:  SSLError: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1148)"
+ },
+ {
+  "category": "issuu",
+  "url": "https://issuu.com/foodhome1955/docs/fh_winter2025-issuu-011625",
+  "rc": 4,
+  "elapsed": 1.4,
+  "out": "[issuu][error] NotFoundError: Requested publication could not be found",
+  "last": "[issuu][error] NotFoundError: Requested publication could not be found"
+ },
+ {
+  "category": "joyreactor",
+  "url": "http://anime.reactor.cc/post/3576250",
+  "rc": 4,
+  "elapsed": 2.5,
+  "out": "[reactor][error] HttpError: '403 Forbidden' for 'https://reactor.cc/post/3576250'",
+  "last": "[reactor][error] HttpError: '403 Forbidden' for 'https://reactor.cc/post/3576250'"
+ },
+ {
+  "category": "kabeuchi",
+  "url": "https://kabe-uchiroom.com/mypage/?id=123456789",
+  "rc": 4,
+  "elapsed": 1.2,
+  "out": "[kabeuchi][error] NotFoundError: Requested user could not be found",
+  "last": "[kabeuchi][error] NotFoundError: Requested user could not be found"
+ },
+ {
+  "category": "kaliscan",
+  "url": "https://kaliscan.me/manga/2142-whats-wrong-with-secretary-kim",
+  "rc": 4,
+  "elapsed": 10.6,
+  "out": "[kaliscan][error] HttpError:  NameResolutionError: Failed to resolve 'kaliscan.me' ([Errno -2] Name or service not known)",
+  "last": "[kaliscan][error] HttpError:  NameResolutionError: Failed to resolve 'kaliscan.me' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "keenspot",
+  "url": "http://barkercomic.keenspot.com/",
+  "rc": 0,
+  "elapsed": 1.6,
+  "out": "http://cdn.barkercomic.keenspot.com/comics/barker20101025.jpg",
+  "last": "http://cdn.barkercomic.keenspot.com/comics/barker20101025.jpg"
+ },
+ {
+  "category": "kemono",
+  "url": "https://beta.kemono.cr/subscribestar/user/alcorart/post/184330",
+  "rc": 0,
+  "elapsed": 3.0,
+  "out": "https://kemono.cr/data/attachments/subscribestar/alcorart/184330/07923b489299b7990b4e374ce643b11d.png",
+  "last": "https://kemono.cr/data/attachments/subscribestar/alcorart/184330/07923b489299b7990b4e374ce643b11d.png"
+ },
+ {
+  "category": "khinsider",
+  "url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
+  "rc": 8,
+  "elapsed": 0.5,
+  "out": "[khinsider][warning] Cloudflare challenge | [khinsider][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii'",
+  "last": "[khinsider][warning] Cloudflare challenge | [khinsider][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii'"
+ },
+ {
+  "category": "komikcast",
+  "url": "https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/",
+  "rc": "TIMEOUT",
+  "elapsed": 60.1,
+  "out": "TIMEOUT",
+  "last": "TIMEOUT"
+ },
+ {
+  "category": "lensdump",
+  "url": "https://lensdump.com/i/tyoAyM",
+  "rc": 0,
+  "elapsed": 6.5,
+  "out": "",
+  "last": ""
+ },
+ {
+  "category": "listal",
+  "url": "https://www.listal.com/jim-carrey/pictures",
+  "rc": 0,
+  "elapsed": 2.3,
+  "out": "https://ilarge.lisimg.com/image/31372512/1080full-jim-carrey.jpg",
+  "last": "https://ilarge.lisimg.com/image/31372512/1080full-jim-carrey.jpg"
+ },
+ {
+  "category": "luscious",
+  "url": "https://luscious.net/albums/not-found_277035/",
+  "rc": 4,
+  "elapsed": 1.4,
+  "out": "[luscious][error] NotFoundError: Requested album could not be found",
+  "last": "[luscious][error] NotFoundError: Requested album could not be found"
+ },
+ {
+  "category": "madokami",
+  "url": "https://manga.madokami.al/Manga/K/K_/K___/K%20-%20Memory%20of%20Red",
+  "rc": 16,
+  "elapsed": 0.5,
+  "out": "[madokami][error] AuthRequired: username & password needed to access this resource",
+  "last": "[madokami][error] AuthRequired: username & password needed to access this resource"
+ },
+ {
+  "category": "mangafire",
+  "url": "https://mangafire.to/manga/my-noble-family-is-headed-for-ruin-so-i-may-as-well-study-magic-in-my-free-timee.xjj0w",
+  "rc": 1,
+  "elapsed": 1.9,
+  "out": "[mangafire][error] An unexpected error occurred: JSONDecodeError - Expecting value: line 1 column 1 (char 0). Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues .",
+  "last": "[mangafire][error] An unexpected error occurred: JSONDecodeError - Expecting value: line 1 column 1 (char 0). Please run gallery-dl again with the --verbose flag, copy its output and report this issue on https://github.com/mikf/gallery-dl/issues ."
+ },
+ {
+  "category": "mangafox",
+  "url": "http://fanfox.net/manga/black_clover/vTBD/c295/1.html",
+  "rc": 4,
+  "elapsed": 1.3,
+  "out": "[mangafox][error] NotFoundError: Requested chapter could not be found",
+  "last": "[mangafox][error] NotFoundError: Requested chapter could not be found"
+ },
+ {
+  "category": "moebooru",
+  "url": "https://konachan.com/pool/show/95",
+  "rc": 8,
+  "elapsed": 0.8,
+  "out": "[konachan][warning] Cloudflare challenge | [konachan][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://konachan.com/post.json?tags=pool%3A95&page=1&limit=100'",
+  "last": "[konachan][warning] Cloudflare challenge | [konachan][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://konachan.com/post.json?tags=pool%3A95&page=1&limit=100'"
+ },
+ {
+  "category": "motherless",
+  "url": "https://motherless.com/8850983",
+  "rc": 4,
+  "elapsed": 10.6,
+  "out": "[motherless][error] HttpError:  NameResolutionError: Failed to resolve 'motherless.com' ([Errno -2] Name or service not known)",
+  "last": "[motherless][error] HttpError:  NameResolutionError: Failed to resolve 'motherless.com' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "myhentaigallery",
+  "url": "https://myhentaigallery.com/g/16247",
+  "rc": 0,
+  "elapsed": 1.9,
+  "out": "/cdn-cgi/scripts/7d0fa10a/cloudflare-static/rocket-loader.min.js",
+  "last": "/cdn-cgi/scripts/7d0fa10a/cloudflare-static/rocket-loader.min.js"
+ },
+ {
+  "category": "nekohouse",
+  "url": "https://nekohouse.su/fantia/user/19235",
+  "rc": 4,
+  "elapsed": 10.8,
+  "out": "[nekohouse][error] HttpError:  NameResolutionError: Failed to resolve 'nekohouse.su' ([Errno -5] No address associated with hostname)",
+  "last": "[nekohouse][error] HttpError:  NameResolutionError: Failed to resolve 'nekohouse.su' ([Errno -5] No address associated with hostname)"
+ },
+ {
+  "category": "newgrounds",
+  "url": "https://art.ngfiles.com/images/0/94_tomfulp_ryu-is-hawt.gif",
+  "rc": 1,
+  "elapsed": 2.7,
+  "out": "[newgrounds][warning] Unable to get download URL for 'https://www.newgrounds.com/art/view/tomfulp/ryu-is-hawt' | [newgrounds][info] No results for https://art.ngfiles.com/images/0/94_tomfulp_ryu-is-hawt.gif",
+  "last": "[newgrounds][warning] Unable to get download URL for 'https://www.newgrounds.com/art/view/tomfulp/ryu-is-hawt' | [newgrounds][info] No results for https://art.ngfiles.com/images/0/94_tomfulp_ryu-is-hawt.gif"
+ },
+ {
+  "category": "nijie",
+  "url": "https://horne.red/history_nuita.php?id=58000",
+  "rc": 16,
+  "elapsed": 0.8,
+  "out": "[horne][error] AuthenticationError: Username and password required",
+  "last": "[horne][error] AuthenticationError: Username and password required"
+ },
+ {
+  "category": "nitter",
+  "url": "https://lightbrd.com/supernaturepics",
+  "rc": 4,
+  "elapsed": 0.7,
+  "out": "[lightbrd][error] HttpError: '403 Forbidden' for 'https://lightbrd.com/supernaturepics'",
+  "last": "[lightbrd][error] HttpError: '403 Forbidden' for 'https://lightbrd.com/supernaturepics'"
+ },
+ {
+  "category": "pexels",
+  "url": "https://www.pexels.com/@109764575",
+  "rc": 4,
+  "elapsed": 13.0,
+  "out": "[pexels][warning] '520 <none>' for 'https://www.pexels.com/en-us/api/v3/users/109764575/media/recent?page=1&per_page=24' | [pexels][error] API request failed",
+  "last": "[pexels][warning] '520 <none>' for 'https://www.pexels.com/en-us/api/v3/users/109764575/media/recent?page=1&per_page=24' | [pexels][error] API request failed"
+ },
+ {
+  "category": "pholder",
+  "url": "https://pholder.com/r/lavaporn",
+  "rc": 4,
+  "elapsed": 0.6,
+  "out": "[pholder][error] HttpError: '403 Forbidden' for 'https://pholder.com//r/lavaporn?page=1'",
+  "last": "[pholder][error] HttpError: '403 Forbidden' for 'https://pholder.com//r/lavaporn?page=1'"
+ },
+ {
+  "category": "photovogue",
+  "url": "https://vogue.com/photovogue/photographers/221252",
+  "rc": 4,
+  "elapsed": 12.1,
+  "out": "[photovogue][error] HttpError: '500 Internal Server Error' for 'https://api.vogue.com/production/photos?count=50&order_by=DESC&page=0&photographer_id=221252'",
+  "last": "[photovogue][error] HttpError: '500 Internal Server Error' for 'https://api.vogue.com/production/photos?count=50&order_by=DESC&page=0&photographer_id=221252'"
+ },
+ {
+  "category": "picazor",
+  "url": "https://picazor.com/en/kailey-mae",
+  "rc": 0,
+  "elapsed": 1.0,
+  "out": "https://picazor.com/uploads/s2/n26/mo30/kailey-mae/onlyfans/0xfqea9/kailey-mae-onlyfans-hrhr9-2.jpg",
+  "last": "https://picazor.com/uploads/s2/n26/mo30/kailey-mae/onlyfans/0xfqea9/kailey-mae-onlyfans-hrhr9-2.jpg"
+ },
+ {
+  "category": "pinterest",
+  "url": "https://jp.pinterest.com/pin/851532242064221228/",
+  "rc": 0,
+  "elapsed": 1.2,
+  "out": "https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.jpg | | https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.png | | https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.webp",
+  "last": "https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.jpg | | https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.png | | https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.webp"
+ },
+ {
+  "category": "pixiv-novel",
+  "url": "https://www.pixiv.net/en/users/11/bookmarks/novels/TAG?rest=hide",
+  "rc": 16,
+  "elapsed": 0.4,
+  "out": "[pixiv-novel][error] AuthenticationError: 'refresh-token' required. | Run `gallery-dl oauth:pixiv` to get one.",
+  "last": "[pixiv-novel][error] AuthenticationError: 'refresh-token' required. | Run `gallery-dl oauth:pixiv` to get one."
+ },
+ {
+  "category": "pixnet",
+  "url": "https://albertayu773.pixnet.net/",
+  "rc": 4,
+  "elapsed": 1.3,
+  "out": "[pixnet][error] HttpError: '404 Not Found' for 'https://albertayu773.pixnet.net/album/list'",
+  "last": "[pixnet][error] HttpError: '404 Not Found' for 'https://albertayu773.pixnet.net/album/list'"
+ },
+ {
+  "category": "postmill",
+  "url": "https://raddle.me/",
+  "rc": 4,
+  "elapsed": 1.8,
+  "out": "[raddle][error] HttpError: '403 Forbidden' for 'https://raddle.me/'",
+  "last": "[raddle][error] HttpError: '403 Forbidden' for 'https://raddle.me/'"
+ },
+ {
+  "category": "readcomiconline",
+  "url": "https://readcomiconline.li/Artist/Simone-Buonfantino/LatestUpdate",
+  "rc": 4,
+  "elapsed": 19.9,
+  "out": "[readcomiconline][error] HttpError:  NameResolutionError: Failed to resolve 'readcomiconline.li' ([Errno -2] Name or service not known)",
+  "last": "[readcomiconline][error] HttpError:  NameResolutionError: Failed to resolve 'readcomiconline.li' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "reddit",
+  "url": "https://www.reddit.com/r/lavaporn/comments/2a00np/",
+  "rc": 4,
+  "elapsed": 1.8,
+  "out": "[reddit][error] .theme-light,:root{--rem360:22.5rem;--rem320:20rem;--rem192:12rem;--rem144:9rem;--rem128:8rem;--rem96:6rem;--rem90:5.625rem;--rem88:5.5rem;--rem64:4rem;--rem56:3.5rem;--rem48:3rem;--rem40:2.5rem;--rem36:2.25rem;--rem32:2rem;--rem28:1.75rem;--rem26:1.625rem;--rem24:1.5rem;--rem22:1.375rem;--rem20:1.25rem;--rem18:1.125rem;--rem16:1rem;--rem15:0.9375rem;--rem14:0.875rem;--rem12:0.75re",
+  "last": "[reddit][error] .theme-light,:root{--rem360:22.5rem;--rem320:20rem;--rem192:12rem;--rem144:9rem;--rem128:8rem;--rem96:6rem;--rem90:5.625rem;--rem88:5.5rem;--rem64:4rem;--rem56:3.5rem;--rem48:3rem;--rem40:2.5rem;--rem36:2.25rem;--rem32:2rem;--rem28:1.75rem;--rem26:1.625rem;--rem24:1.5rem;--rem22:1.375rem;--rem20:1.25rem;--rem18:1.125rem;--rem16:1rem;--rem15:0.9375rem;--rem14:0.875rem;--rem12:0.75re"
+ },
+ {
+  "category": "seiga",
+  "url": "https://lohas.nicoseiga.jp/o/759a4ef1c639106ba4d665ee6333832e647d0e4e/1549727594/5977527",
+  "rc": 16,
+  "elapsed": 0.8,
+  "out": "[seiga][error] AuthorizationError: username & password or 'user_session' cookie required",
+  "last": "[seiga][error] AuthorizationError: username & password or 'user_session' cookie required"
+ },
+ {
+  "category": "simplyhentai",
+  "url": "https://www.simply-hentai.com/2-mangas",
+  "rc": "TIMEOUT",
+  "elapsed": 60.0,
+  "out": "TIMEOUT",
+  "last": "TIMEOUT"
+ },
+ {
+  "category": "skeb",
+  "url": "https://skeb.jp/@4ra_su4/sentrequests",
+  "rc": 4,
+  "elapsed": 1.9,
+  "out": "[skeb][error] HttpError: '404 Not Found' for 'https://skeb.jp/api/users/4ra_su4/works?role=client&sort=date&offset=0'",
+  "last": "[skeb][error] HttpError: '404 Not Found' for 'https://skeb.jp/api/users/4ra_su4/works?role=client&sort=date&offset=0'"
+ },
+ {
+  "category": "slickpic",
+  "url": "https://mattcrandall.slickpic.com/",
+  "rc": 8,
+  "elapsed": 0.7,
+  "out": "[slickpic][warning] Cloudflare challenge | [slickpic][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://mattcrandall.slickpic.com/gallery?viewer'",
+  "last": "[slickpic][warning] Cloudflare challenge | [slickpic][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://mattcrandall.slickpic.com/gallery?viewer'"
+ },
+ {
+  "category": "smugmug",
+  "url": "https://tdm.smugmug.com/",
+  "rc": 4,
+  "elapsed": 0.9,
+  "out": "[smugmug][error] NotFoundError: Requested path could not be found",
+  "last": "[smugmug][error] NotFoundError: Requested path could not be found"
+ },
+ {
+  "category": "tcbscans",
+  "url": "https://onepiecechapters.com/chapters/44/ace-novel-manga-adaptation-chapter-1",
+  "rc": 4,
+  "elapsed": 12.1,
+  "out": "[tcbscans][error] HttpError: '521 <none>' for 'https://onepiecechapters.com/chapters/44/ace-novel-manga-adaptation-chapter-1'",
+  "last": "[tcbscans][error] HttpError: '521 <none>' for 'https://onepiecechapters.com/chapters/44/ace-novel-manga-adaptation-chapter-1'"
+ },
+ {
+  "category": "thehentaiworld",
+  "url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
+  "rc": 0,
+  "elapsed": 1.6,
+  "out": "https://thehentaiworld.com/wp-login.php?redirect_to=https%3A%2F%2Fthehentaiworld.com%2F3d-cgi-hentai-images%2Fciri-and-shani-cekc-the-witcher-3%2F",
+  "last": "https://thehentaiworld.com/wp-login.php?redirect_to=https%3A%2F%2Fthehentaiworld.com%2F3d-cgi-hentai-images%2Fciri-and-shani-cekc-the-witcher-3%2F"
+ },
+ {
+  "category": "tiktok",
+  "url": "https://vm.tiktok.com/ZGdh4WUhr/",
+  "rc": 4,
+  "elapsed": 1.0,
+  "out": "[tiktok][error] NotFoundError: Requested post could not be found",
+  "last": "[tiktok][error] NotFoundError: Requested post could not be found"
+ },
+ {
+  "category": "tmohentai",
+  "url": "https://tmohentai.com/contents/653c2aeaa693c",
+  "rc": 4,
+  "elapsed": 10.6,
+  "out": "[tmohentai][error] HttpError:  NameResolutionError: Failed to resolve 'tmohentai.com' ([Errno -5] No address associated with hostname)",
+  "last": "[tmohentai][error] HttpError:  NameResolutionError: Failed to resolve 'tmohentai.com' ([Errno -5] No address associated with hostname)"
+ },
+ {
+  "category": "toyhouse",
+  "url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
+  "rc": 8,
+  "elapsed": 0.5,
+  "out": "[toyhouse][warning] Cloudflare challenge | [toyhouse][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://toyhou.se/~images/40587320'",
+  "last": "[toyhouse][warning] Cloudflare challenge | [toyhouse][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://toyhou.se/~images/40587320'"
+ },
+ {
+  "category": "tungsten",
+  "url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
+  "rc": 8,
+  "elapsed": 0.8,
+  "out": "[tungsten][warning] Cloudflare challenge | [tungsten][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://tungsten.run/model/9vHB2hNUdg/'",
+  "last": "[tungsten][warning] Cloudflare challenge | [tungsten][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://tungsten.run/model/9vHB2hNUdg/'"
+ },
+ {
+  "category": "unsplash",
+  "url": "https://unsplash.com/@_______life_",
+  "rc": 4,
+  "elapsed": 1.4,
+  "out": "[unsplash][error] HttpError: '403 Forbidden' for 'https://unsplash.com/napi/users/_______life_/photos?order_by=latest&per_page=20&page=1'",
+  "last": "[unsplash][error] HttpError: '403 Forbidden' for 'https://unsplash.com/napi/users/_______life_/photos?order_by=latest&per_page=20&page=1'"
+ },
+ {
+  "category": "uploadir",
+  "url": "https://uploadir.com/u/fllda6xl",
+  "rc": 4,
+  "elapsed": 10.9,
+  "out": "[uploadir][error] HttpError:  NameResolutionError: Failed to resolve 'uploadir.com' ([Errno -2] Name or service not known)",
+  "last": "[uploadir][error] HttpError:  NameResolutionError: Failed to resolve 'uploadir.com' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "urlgalleries",
+  "url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
+  "rc": "TIMEOUT",
+  "elapsed": 60.0,
+  "out": "TIMEOUT",
+  "last": "TIMEOUT"
+ },
+ {
+  "category": "urlshortener",
+  "url": "https://bit.ly/3cWIUgq",
+  "rc": 0,
+  "elapsed": 1.7,
+  "out": "https://gumroad.com/l/storm_b1",
+  "last": "https://gumroad.com/l/storm_b1"
+ },
+ {
+  "category": "vichan",
+  "url": "https://8kun.top/test/res/65248.html",
+  "rc": 0,
+  "elapsed": 1.7,
+  "out": "https://media.128ducks.com/file_store/d1d911ffb65f47b82e185bf479b340bc763be3b9a280325436367fb2df8dc4a4.jpg",
+  "last": "https://media.128ducks.com/file_store/d1d911ffb65f47b82e185bf479b340bc763be3b9a280325436367fb2df8dc4a4.jpg"
+ },
+ {
+  "category": "vsco",
+  "url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
+  "rc": 0,
+  "elapsed": 1.2,
+  "out": "https://image-aws-us-west-2.vsco.co/7ab777/67146416/5d34b93ef632433030707ce2/vsco5d34b90b0f13b.jpg",
+  "last": "https://image-aws-us-west-2.vsco.co/7ab777/67146416/5d34b93ef632433030707ce2/vsco5d34b90b0f13b.jpg"
+ },
+ {
+  "category": "warosu",
+  "url": "https://warosu.org/fa/thread/18460691",
+  "rc": 0,
+  "elapsed": 1.2,
+  "out": "",
+  "last": ""
+ },
+ {
+  "category": "weasyl",
+  "url": "https://www.weasyl.com/favorites/furoferre",
+  "rc": 8,
+  "elapsed": 0.6,
+  "out": "[weasyl][warning] Cloudflare challenge | [weasyl][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://www.weasyl.com/favorites/furoferre?feature=submit'",
+  "last": "[weasyl][warning] Cloudflare challenge | [weasyl][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://www.weasyl.com/favorites/furoferre?feature=submit'"
+ },
+ {
+  "category": "weebdex",
+  "url": "https://weebdex.org/chapter/0fignihbv8",
+  "rc": 4,
+  "elapsed": 10.8,
+  "out": "[weebdex][error] HttpError:  NameResolutionError: Failed to resolve 'api.weebdex.org' ([Errno -2] Name or service not known)",
+  "last": "[weebdex][error] HttpError:  NameResolutionError: Failed to resolve 'api.weebdex.org' ([Errno -2] Name or service not known)"
+ },
+ {
+  "category": "weibo",
+  "url": "https://m.weibo.cn/5746766133/4339748116375525",
+  "rc": 0,
+  "elapsed": 8.0,
+  "out": "[weibo][info] Sina Visitor System | https://f.us.sinaimg.cn/001pish9lx07rz92nLSo010412001OQd0E010.mp4?label=mp4_720p&template=1280x720.20.0&ori=0&ps=1CwnkDw1GXwCQx&Expires=1797962061&ssig=wxMikkWm4S&KID=unistore,video",
+  "last": "[weibo][info] Sina Visitor System | https://f.us.sinaimg.cn/001pish9lx07rz92nLSo010412001OQd0E010.mp4?label=mp4_720p&template=1280x720.20.0&ori=0&ps=1CwnkDw1GXwCQx&Expires=1797962061&ssig=wxMikkWm4S&KID=unistore,video"
+ },
+ {
+  "category": "xasiat",
+  "url": "https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/",
+  "rc": 8,
+  "elapsed": 0.7,
+  "out": "[xasiat][warning] Cloudflare challenge | [xasiat][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/'",
+  "last": "[xasiat][warning] Cloudflare challenge | [xasiat][error] ChallengeError: Cloudflare challenge (403 Forbidden) for 'https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/'"
+ },
+ {
+  "category": "xenforo",
+  "url": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/",
+  "rc": 0,
+  "elapsed": 0.5,
+  "out": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/full",
+  "last": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/full"
+ },
+ {
+  "category": "xhamster",
+  "url": "https://en.xhamster.com/photos/gallery/11748968",
+  "rc": 4,
+  "elapsed": 2.0,
+  "out": "[xhamster][error] HttpError: '410 Gone' for 'https://xhamster.com/photos/gallery/11748968'",
+  "last": "[xhamster][error] HttpError: '410 Gone' for 'https://xhamster.com/photos/gallery/11748968'"
+ },
+ {
+  "category": "zerochan",
+  "url": "https://www.zerochan.net/1",
+  "rc": 4,
+  "elapsed": 1.3,
+  "out": "[zerochan][warning] 'deleted' | [zerochan][info] No results for https://www.zerochan.net/1",
+  "last": "[zerochan][warning] 'deleted' | [zerochan][info] No results for https://www.zerochan.net/1"
+ }
+]

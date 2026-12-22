@@ -1,0 +1,226 @@
+[
+ {
+  "category": "agnph",
+  "url": "https://agn.ph/gallery/post/?search=azuu",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 3.6,
+  "error": "</head><body> | <h1>Not Found</h1> | <p>The requested URL was not found | done: 0 downloaded, 0 skipped, 2 failed"
+ },
+ {
+  "category": "allporncomic",
+  "url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.2,
+  "error": "ald: error: allporncomic failed for https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest: GET https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "artstation",
+  "url": "https://artstn.co/p/LQVJr",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.4,
+  "error": "body { | height: 100vh; | width: 100vw; | ov"
+ },
+ {
+  "category": "behance",
+  "url": "https://www.behance.net/alexstrohl",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 2.9,
+  "error": "</head> | <body> | <script> | document.cookie = \"js"
+ },
+ {
+  "category": "bluesky",
+  "url": "https://bsky.app/hashtag/nature",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.6,
+  "error": "ald: error: bluesky failed for https://bsky.app/hashtag/nature: GET https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=%23nature&limit=100 failed with 403 Forbidden: <html><head><title>403 Forbidden</title><link href='//fonts.bunny.net/css?family=Rubik:300,400,500' rel='stylesheet' type='text/css'><style>html, body { width: 100%; margin: 0; padding: 0; text-align:"
+ },
+ {
+  "category": "bunkr",
+  "url": "https://bunkr.ac/a/Lktg9Keq",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.6,
+  "error": "<head> | <meta charset=\"utf-8\"/> | <meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\"/> | <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/>"
+ },
+ {
+  "category": "foolfuuka",
+  "url": "https://arch.b4k.co/meta/thread/196/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.8,
+  "error": "failed /tmp/opencode/retest/foolfuuka/b4k/meta/196 this archive is useless/14813348737492 1446715055601.jpg: GET https://arch.b4k.dev/media/meta/image/1481/33/14813348737492.jpg returned 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam | done: 0 downloaded, 0 skipped, 1 failed"
+ },
+ {
+  "category": "foriio",
+  "url": "https://www.foriio.com/konoha-inc",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 2.9,
+  "error": "warning: [foriio] queued URL failed for https://foriio.com/works/2093606: GET https://api.foriio.com/api/v1/works/2093606 failed with 403 Forbidden: {\"error\":\"forbidden\"} | warning: [foriio] queued URL failed for https://foriio.com/works/2295278: GET https://api.foriio.com/api/v1/works/2295278 failed with 403 Forbidden: {\"error\":\"forbidden\"} | warning: [foriio] queued URL failed for https://foriio.com/works/1867751: GET https://api.foriio.com/api/v1/works/1867751 failed with 403 Forbidden: {\"err"
+ },
+ {
+  "category": "girlsreleased",
+  "url": "https://girlsreleased.com/model/11545/Ariana%20Regent",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 5.1,
+  "error": "warning: [girlsreleased] queued URL failed for https://girlsreleased.com/set/142697: GET https://girlsreleased.com/api/0.2/set/142697 failed with 404 Not Found: | warning: [girlsreleased] queued URL failed for https://girlsreleased.com/set/142696: GET https://girlsreleased.com/api/0.2/set/142696 failed with 404 Not Found: | warning: [girlsreleased] queued URL failed for https://girlsreleased.com/set/142691: GET https://girlsreleased.com/api/0.2/set/142691 failed with 404 Not Found: | warning: [g"
+ },
+ {
+  "category": "girlswithmuscle",
+  "url": "https://www.girlswithmuscle.com/2526619/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.2,
+  "error": "ald: error: girlswithmuscle failed for https://www.girlswithmuscle.com/2526619/: girlswithmuscle post 2526619: media URL not found"
+ },
+ {
+  "category": "keenspot",
+  "url": "http://barkercomic.keenspot.com/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 14.3,
+  "error": "warning: retry 2/4 GET https://barkercomic.keenspot.com/d/20101025.html after error (error sending request) \u2014 retrying in 2000ms | warning: retry 3/4 GET https://barkercomic.keenspot.com/d/20101025.html after error (error sending request) \u2014 retrying in 3000ms | warning: retry 4/4 GET https://barkercomic.keenspot.com/d/20101025.html after error (error sending request) \u2014 retrying in 4000ms | ald: error: keenspot failed for http://barkercomic.keenspot.com/: GET https://barkercomic.keenspot.com/d/20"
+ },
+ {
+  "category": "kemono",
+  "url": "https://beta.kemono.cr/subscribestar/user/alcorart/post/184330",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 70.1,
+  "error": ""
+ },
+ {
+  "category": "listal",
+  "url": "https://www.listal.com/jim-carrey/pictures",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: listal failed for https://www.listal.com/jim-carrey/pictures: GET https://www.listal.com/jim-carrey/pictures failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "myhentaigallery",
+  "url": "https://myhentaigallery.com/g/16247",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.4,
+  "error": "ald: error: myhentaigallery failed for https://myhentaigallery.com/g/16247: GET https://myhentaigallery.com/g/16247 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "picazor",
+  "url": "https://picazor.com/en/kailey-mae",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: picazor failed for https://picazor.com/en/kailey-mae: GET https://picazor.com/api/files/kailey-mae/sfiles?page=1 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "pinterest",
+  "url": "https://jp.pinterest.com/pin/851532242064221228/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.2,
+  "error": "<Error><Code>AccessDenied</Code><Message>Access Denied</Message><RequestId>G7XMJNBM5P9FGCEW</RequestId><HostId>FVqJ6xTyVlpq3oG2Xl/J8R+U865Ff8r43GMPxmS0MIWDLvrmq3 | failed /tmp/opencode/retest/pinterest/pinterest/pinterest_851532242064221228_bfee470023093dfe9e2bfd9558b7cf3d.jpg: GET https://i.pinimg.com/originals/bf/ee/47/bfee470023093dfe9e2bfd9558b7cf3d.jpg returned 403 Forbidden: <?xml version=\"1.0\" encoding=\"UTF-8\"?> | <Error><Code>AccessDenied</Code><Message>Access Denied</Message><RequestId>"
+ },
+ {
+  "category": "thehentaiworld",
+  "url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: thehentaiworld failed for https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/: GET https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/ failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "urlshortener",
+  "url": "https://bit.ly/3cWIUgq",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.6,
+  "error": "ald: error: no extractor for URL: https://gumroad.com/l/storm_b1"
+ },
+ {
+  "category": "vichan",
+  "url": "https://8kun.top/test/res/65248.html",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 11.0,
+  "error": "failed /tmp/opencode/retest/vichan/8kun/test/65248 <p class=\"body-line ltr \">don't mind me<_p>/1528835654 angry&dog&noises<>.jpg: GET https://media.128ducks.com/file_store/d1d911ffb65f47b82e185bf479b340bc763be3b9a280325436367fb2df8dc4a4.jpg: error sending request for url (https://media.128ducks.com/file_store/d1d911ffb65f47b82e185bf479b340bc763be3b9a280325436367fb2df8dc4a4.jpg) | failed /tmp/opencode/retest/vichan/8kun/test/65248 <p class=\"body-line ltr \">don't mind me<_p>/1528835850 patchi.png:"
+ },
+ {
+  "category": "vsco",
+  "url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: vsco failed for https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2: GET https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2 failed with 403 Forbidden: <!DOCTYPE html> | <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 7]>    <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 8]>    <html class=\"no-"
+ },
+ {
+  "category": "weibo",
+  "url": "https://m.weibo.cn/5746766133/4339748116375525",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 3.6,
+  "error": "ald: error: weibo failed for https://m.weibo.cn/5746766133/4339748116375525: GET https://weibo.com/ajax/statuses/show?id=4339748116375525&isGetLongText=true failed with 403 Forbidden: {\"error\":\"Forbidden\"}"
+ },
+ {
+  "category": "xenforo",
+  "url": "https://allthefallen.moe/forum/index.php?media/1737485564664-png.224260/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 17.4,
+  "error": "failed /tmp/opencode/retest/xenforo/atfforum/1737485564664 png (224260)/224260_01_224260_1737485564664.png: GET https://allthefallen.moe/forum/media/1737485564664-png.224260/full returned unexpected HTML payload | done: 0 downloaded, 0 skipped, 1 failed"
+ },
+ {
+  "category": "everia",
+  "url": "https://everia.club/2019/03/26/moeka-yahagi-%e7%9f%a2%e4%bd%9c%e8%90%8c%e5%a4%8f-b-l-t-graph-2019%e5%b9%b403%e6%9c%88%e5%8f%b7-vol-41/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 64.7,
+  "error": "\u0000\u0000\u0000 | IHDR\u0000\u0000\u0000\ufffd\u0000\u0000\u0000\ufffd\b\u0003\u0000\u0000\u0000\ufffd\ufffd^\ufffd\u0000\u0000\u0000\u0003sBIT\b\b\b\ufffd\ufffdO\ufffd\u0000\u0000\u0000-PLTEGpL___\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd______\ufffd\ufffd\ufffd___uuu\ufffd\ufffd\ufffd\ufffd\ufffd\u007f?\u0000\u0000\u0000\u000etRNS\u0000f}\ufffd\ufffd\ufffd\u068c\ufffdC\u001f\ufffd\\o$\ufffd\b\ufffd\u0000\u0000\u0002\ufffdIDATx\ufffd\ufffd\u0452\ufffd0\u0010\u0005w\b\" \ufffd\ufffd\ufffd{\ufffd\ufffd | \ufffd\ufffd\ufffd\ufffd*fnu\ufffd\ufffd\ufffd\ufffd\u0004\ufffd\ufffd\ufffd\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\ufffd5t | done: 0 downloaded, 0 skipped, 2 failed"
+ },
+ {
+  "category": "simplyhentai",
+  "url": "https://www.simply-hentai.com/2-mangas",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: simplyhentai failed for https://www.simply-hentai.com/2-mangas: GET https://api-v3.simply-hentai.com/v3/mangas?page=1 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "urlgalleries",
+  "url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: urlgalleries failed for https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/: GET https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/?a=10000 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "komikcast",
+  "url": "https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 10.2,
+  "error": "warning: retry 2/4 GET https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/ after error (error sending request) \u2014 retrying in 2000ms | warning: retry 3/4 GET https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/ after error (error sending request) \u2014 retrying in 3000ms | warning: retry 4/4 GET https://komikcast.com/chapter/apotheosis-chapter-02-2-bahasa-indonesia/ after error (error sending request) \u2014 retrying in 4000ms | ald: error: komikcast failed for https"
+ },
+ {
+  "category": "bellazon",
+  "url": "https://www.bellazon.com/main/forum/3-actresses/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.1,
+  "error": "ald: error: bellazon failed for https://www.bellazon.com/main/forum/3-actresses/: GET https://www.bellazon.com/main/forum/3-actresses/ failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta nam"
+ },
+ {
+  "category": "tiktok",
+  "url": "https://vm.tiktok.com/ZGdh4WUhr/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.0,
+  "error": "ald: error: no extractor for URL: https://www.tiktok.com/"
+ }
+]

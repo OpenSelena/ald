@@ -305,3 +305,48 @@ manifest/report closeout commit is validated by required CI as well.
 - Optional gallery-dl behaviors explicitly excluded in `docs/config-parity.md`
   remain unsupported where documented (for example, browser/CAPTCHA style
   automation and optional metadata fetch modes).
+
+## Live verification audit (2026-12-22/23)
+
+Full installed-binary smoke of all 252 manifest categories
+(`ald -d <tmp> --range 1-3 <smoke_url>`, residential IP, files deleted after
+verdict; artifact `tests/live/baseline-smoke-2026-12-22.json`): PASS 102,
+FAIL 99, TIMEOUT 26, EMPTY 21, NO_URL 4. Every FAIL was compared against
+gallery-dl 1.32.22 (`tests/live/gallerydl-compare-fails-2026-12-22.json`,
+`tests/live/retest-fails-2026-12-22.json`); timeouts were retried at a 300s
+cap and auth categories with Firefox cookies.
+
+Real ALD bugs found and fixed (each live-verified twice, exit 0):
+
+- `dandadan` (`2302577`): accept `*.dandadan.net` chapter hosts.
+- `imgpile` / `imhentai` (`acf45e8`, `e78d944`): current CDN-anchor and
+  thumbnail-template page layouts.
+- `wikiart` (`09db425`): `json=3`-only artist-collection pagination
+  (duplicate `json` params returned empty).
+- `keenspot` / `agnph` (`e78b2e8`): protocol-relative URLs inherit the root
+  scheme; agnph `http://` file URLs upgraded to https.
+- `bunkr` (`184845b`): album extraction now at gallery-dl API parity
+  (`window.albumFiles` + `_001_v2` POST + XOR decrypt); the CDN still
+  returns 403 on download to both tools, so it stays `upstream-blocked`.
+- Earlier same-day fixes: Twitter user-id/transaction-id/streaming
+  (`ad848da`, `cb7c788`, `f413259`), Instagram Polaris-first resolve/fallback
+  (`d49ab86`), Facebook Highlights pagination (`58417db`..`78b21d0`,
+  full-profile download verified: 286 files).
+
+Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23):
+105 `working`, 9 `auth-required`, 138 `upstream-blocked`. `working` requires
+repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
+baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
+`upstream-blocked` pending repetition. Downgrades from `working` are limited
+to FAIL/EMPTY baseline verdicts (e.g. dead fixtures `tiktok`, `everia`) and
+are recorded per-category in the manifest rationales.
+
+Remaining failure classes are upstream, not ALD parse bugs: Cloudflare/TLS
+fingerprint bot walls (identical 403 in curl-header-equivalent Python
+requests vs reqwest native-tls), dead instance APIs (misskey, mastodon,
+girlsreleased set API), dead fixtures (everia media, tiktok shortlink,
+lensdump adult gate), DNS failures (kemono.cr, media.128ducks.com), and
+unbounded eager pagination (hotleak creators, rule34us tag mode; gallery-dl
+streams these and stops via `--range` — paginated streaming remains out of
+scope). The 4 NO_URL rows (`foolslide`, `lolisafe`, `noop`, `oauth`) keep
+their design-based statuses.
