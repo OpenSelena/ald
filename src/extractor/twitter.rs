@@ -2049,17 +2049,26 @@ async fn graphql_user_timeline(
     let user_id = if let Some(rest_id) = username.strip_prefix("id:") {
         rest_id.to_string()
     } else {
-        static REST_ID_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        let re = REST_ID_RE.get_or_init(|| regex::Regex::new(r#""rest_id":"(\d+)""#).unwrap());
-        if let Some(cap) = re.captures(&html) {
-            cap[1].to_string()
-        } else {
-            let user_obj = fetch_user_object(ctx, username).await?;
-            user_obj
+        let from_api = match fetch_user_object(ctx, username).await {
+            Ok(user_obj) => user_obj
                 .get("rest_id")
                 .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("user id not found for {username}"))?
-                .to_string()
+                .map(str::to_string),
+            Err(_) => None,
+        };
+        match from_api {
+            Some(id) => id,
+            None => {
+                static REST_ID_RE: std::sync::OnceLock<regex::Regex> =
+                    std::sync::OnceLock::new();
+                let re =
+                    REST_ID_RE.get_or_init(|| regex::Regex::new(r#""rest_id":"(\d+)""#).unwrap());
+                if let Some(cap) = re.captures(&html) {
+                    cap[1].to_string()
+                } else {
+                    anyhow::bail!("user id not found for {username}");
+                }
+            }
         }
     };
     let options = TwitterOptions::from_config(ctx);
