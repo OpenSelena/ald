@@ -228,8 +228,9 @@ fn extract_comic_images(
         if img.is_empty() || img.ends_with(".js") {
             continue;
         }
-        let resolved = if img.starts_with("//") {
-            format!("https:{img}")
+        let resolved = if let Some(stripped) = img.strip_prefix("//") {
+            let scheme = root.split("://").next().filter(|s| *s == "http" || *s == "https").unwrap_or("https");
+            format!("{scheme}://{stripped}")
         } else if img.starts_with('/') {
             format!("{root}{img}")
         } else {
@@ -387,6 +388,15 @@ mod tests {
             find_next(page_html, &layout.next_strategy).as_deref(),
             Some("/d/20050102.html")
         );
+
+        let http_items = extract_comic_images(
+            r#"<img class="ksc" src="//cdn.example.com/a.jpg">"#,
+            "http://mycomic.keenspot.com",
+            "mycomic",
+            layout.image_marker,
+            "http://mycomic.keenspot.com/d/20050101.html",
+        );
+        assert_eq!(http_items[0].url, "http://cdn.example.com/a.jpg");
 
         let twokinds_index = r#"<a href="/comic/1/">First Comic</a>"#;
         let tk = detect_layout("twokinds", twokinds_index).unwrap();

@@ -844,7 +844,8 @@ pub fn join_url(root: &str, url: &str) -> String {
     if url.starts_with("http://") || url.starts_with("https://") {
         url.to_string()
     } else if let Some(stripped) = url.strip_prefix("//") {
-        format!("https://{stripped}")
+        let scheme = root.split("://").next().filter(|s| *s == "http" || *s == "https").unwrap_or("https");
+        format!("{scheme}://{stripped}")
     } else if let Some(stripped) = url.strip_prefix('/') {
         format!("{}/{stripped}", root.trim_end_matches('/'))
     } else {
@@ -1040,6 +1041,7 @@ mod tests {
     fn joins_relative_urls() {
         assert_eq!(join_url("https://x.org", "https://y.org/a.jpg"), "https://y.org/a.jpg");
         assert_eq!(join_url("https://x.org", "//y.org/a.jpg"), "https://y.org/a.jpg");
+        assert_eq!(join_url("http://x.org", "//y.org/a.jpg"), "http://y.org/a.jpg");
         assert_eq!(join_url("https://x.org/", "/a.jpg"), "https://x.org/a.jpg");
         assert_eq!(join_url("https://x.org", "a.jpg"), "https://x.org/a.jpg");
     }

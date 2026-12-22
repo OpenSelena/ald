@@ -169,6 +169,7 @@ fn select_file_url(post: &BTreeMap<String, String>, url_cfg: Option<&Value>) -> 
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|s| join_url(ROOT, s))
+            .map(|u| u.replacen("http://agn.ph/", "https://agn.ph/", 1))
     };
     match url_cfg {
         Some(Value::String(key)) => pick(key),
@@ -423,6 +424,16 @@ mod tests {
         assert_eq!(item.fields["tags_general"], "solo");
         assert_eq!(item.fields["search_tags"], "solo");
         assert_eq!(item.fields["extension"], "png");
+    }
+
+    #[test]
+    #[test]
+    fn upgrades_http_file_url_to_https() {
+        let mut post = BTreeMap::new();
+        post.insert("id".into(), "669520".into());
+        post.insert("file_url".into(), "http://agn.ph/gallery/data/9e/cd/9ecd.jpg".into());
+        let item = build_post_item(post, None, None, None).unwrap();
+        assert_eq!(item.url, "https://agn.ph/gallery/data/9e/cd/9ecd.jpg");
     }
 
     #[test]
