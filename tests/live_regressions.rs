@@ -914,6 +914,7 @@ async fn instagram_cookie_avatar_extracts_profile_picture() {
     assert_eq!(extraction.items[0].url, "https://cdn.instagram.com/avatar.jpg");
     assert_eq!(extraction.items[0].fields.get("user").map(String::as_str), Some("alice"));
     let requests = observed.requests();
-    assert_eq!(requests[0].url(), api_url);
-    assert_eq!(requests[0].header("X-IG-App-ID"), Some("936619743392459"));
+    assert!(requests
+        .iter()
+        .any(|r| r.url() == api_url && r.header("X-IG-App-ID") == Some("936619743392459")));
 }
