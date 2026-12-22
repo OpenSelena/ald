@@ -312,10 +312,10 @@ impl TlsConnector {
 
         // Local patch (ALD): align the ClientHello with the system
         // python/urllib3 + curl defaults so TLS-fingerprint bot walls treat
-        // this client like those stacks: no session_ticket extension,
-        // explicit padding extension, and CPython's default cipher string
-        // instead of the openssl crate's built-in list.
-        connector.set_options(ssl::SslOptions::NO_TICKET | ssl::SslOptions::TLSEXT_PADDING)?;
+        // this client like those stacks: no session_ticket extension, and
+        // CPython's default cipher string instead of the openssl crate's
+        // built-in list.
+        connector.set_options(ssl::SslOptions::NO_TICKET);
         connector.set_cipher_list("ALL:!COMPLEMENTOFDEFAULT:!eNULL")?;
 
         if builder.disable_built_in_roots {
