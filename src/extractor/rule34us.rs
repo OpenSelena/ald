@@ -4,6 +4,7 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+use tokio::sync::mpsc;
 use url::Url;
 
 use crate::extractor::{
@@ -144,18 +145,57 @@ impl Extractor for Rule34usExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported rule34.us URL"))?;
-        match mode {
-            Mode::Post { id } => {
-                let page_url = format!("{ROOT}/index.php?r=posts/view&id={id}");
-                let html = ctx.client.get_text(&page_url, &[]).await?;
-                Ok(Extraction {
-                    items: vec![parse_post_view(&id, &html)?],
-                    queue: Vec::new(),
-                })
+        extract_impl(ctx, url, None).await
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
             }
-            Mode::Tag { tags } => {
-                let mut queue = Vec::new();
+        }
+        Ok(out.queue)
+    }
+}
+
+fn offer_item(
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+    item: MediaItem,
+    acc: &mut Vec<MediaItem>,
+) -> bool {
+    match tx {
+        Some(tx) => tx.send(item).is_ok(),
+        None => {
+            acc.push(item);
+            true
+        }
+    }
+}
+
+async fn extract_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported rule34.us URL"))?;
+    match mode {
+        Mode::Post { id } => {
+            let page_url = format!("{ROOT}/index.php?r=posts/view&id={id}");
+            let html = ctx.client.get_text(&page_url, &[]).await?;
+            Ok(Extraction {
+                items: vec![parse_post_view(&id, &html)?],
+                queue: Vec::new(),
+            })
+        }
+        Mode::Tag { tags } => {
+            if tx.is_some() {
+                let mut items = Vec::new();
                 let mut cursor_id: Option<String> = None;
                 for _ in 0..100 {
                     let q_val = match cursor_id {
@@ -170,18 +210,49 @@ impl Extractor for Rule34usExtractor {
                     let cnt = ids.len();
                     let last = ids.last().cloned();
                     for pid in ids {
-                        queue.push(format!("{ROOT}/index.php?r=posts/view&id={pid}"));
+                        let page_url = format!("{ROOT}/index.php?r=posts/view&id={pid}");
+                        let post_html = ctx.client.get_text(&page_url, &[]).await?;
+                        let item = parse_post_view(&pid, &post_html)?;
+                        if !offer_item(tx, item, &mut items) {
+                            return Ok(Extraction::default());
+                        }
                     }
                     if cnt < PER_PAGE || last.is_none() {
                         break;
                     }
                     cursor_id = last;
                 }
-                Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
-                })
+                return Ok(Extraction {
+                    items,
+                    queue: Vec::new(),
+                });
             }
+            let mut queue = Vec::new();
+            let mut cursor_id: Option<String> = None;
+            for _ in 0..100 {
+                let q_val = match cursor_id {
+                    Some(ref last) if !tags.is_empty() => format!("{tags} id:<{last}"),
+                    Some(ref last) => format!("id:<{last}"),
+                    None => tags.clone(),
+                };
+                let enc_q = utf8_percent_encode(&q_val, NON_ALPHANUMERIC).to_string();
+                let api_url = format!("{ROOT}/index.php?r=posts/index&q={enc_q}");
+                let html = ctx.client.get_text(&api_url, &[]).await?;
+                let ids = parse_tag_post_ids(&html);
+                let cnt = ids.len();
+                let last = ids.last().cloned();
+                for pid in ids {
+                    queue.push(format!("{ROOT}/index.php?r=posts/view&id={pid}"));
+                }
+                if cnt < PER_PAGE || last.is_none() {
+                    break;
+                }
+                cursor_id = last;
+            }
+            Ok(Extraction {
+                items: Vec::new(),
+                queue,
+            })
         }
     }
 }

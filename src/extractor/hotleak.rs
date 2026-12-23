@@ -1,6 +1,7 @@
 use anyhow::{anyhow, bail, Result};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use tokio::sync::mpsc;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
@@ -302,6 +303,38 @@ impl Extractor for HotleakExtractor {
         parse_mode(url).is_some()
     }
 
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported hotleak URL: {url}"))?;
+        match mode {
+            Mode::Post { .. } => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+            Mode::Creator { creator } => {
+                stream_creator(ctx, &creator, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::Category { category, query } => {
+                let base = format!("{ROOT}/{category}");
+                stream_listing(ctx, &base, &query, &tx).await
+            }
+            Mode::Search { query } => {
+                let base = format!("{ROOT}/search");
+                stream_listing(ctx, &base, &query, &tx).await
+            }
+        }
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}/{creator}"
     }
@@ -390,6 +423,101 @@ impl Extractor for HotleakExtractor {
             }
         }
     }
+}
+
+async fn stream_creator(
+    ctx: &Ctx<'_>,
+    creator: &str,
+    tx: &mpsc::UnboundedSender<MediaItem>,
+) -> Result<bool> {
+    let mut seen_ids = HashSet::new();
+    for page in 1u32..=1000 {
+        let api_url = format!("{ROOT}/{creator}?page={page}");
+        let headers = [("X-Requested-With", "XMLHttpRequest")];
+        let mut body_opt = None;
+        for attempt in 0..=3u32 {
+            let (status, body) = ctx.client.get_text_status(&api_url, &headers).await?;
+            if status == 404 {
+                bail!("hotleak creator {creator} not found");
+            }
+            if status == 429 && attempt < 3 {
+                tokio::time::sleep(Duration::from_secs(2 * u64::from(attempt + 1))).await;
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                bail!("GET {api_url} failed with status {status}");
+            }
+            body_opt = Some(body);
+            break;
+        }
+        let body = body_opt.ok_or_else(|| anyhow!("hotleak creator {creator}: rate limited"))?;
+        let json: Value = serde_json::from_str(&body)?;
+        let batch = parse_creator_posts(creator, &json)?;
+        if batch.is_empty() {
+            break;
+        }
+        let mut added = 0usize;
+        for item in batch {
+            let key = format!("{}_{}", item.fields["type"], item.fields["id"]);
+            if seen_ids.insert(key) {
+                added += 1;
+                if tx.send(item).is_err() {
+                    return Ok(false);
+                }
+            }
+        }
+        if added == 0 {
+            break;
+        }
+    }
+    Ok(true)
+}
+
+async fn stream_listing(
+    ctx: &Ctx<'_>,
+    base: &str,
+    raw_query: &str,
+    tx: &mpsc::UnboundedSender<MediaItem>,
+) -> Result<Vec<String>> {
+    let (start_page, pairs) = initial_page_and_pairs(raw_query);
+    let mut seen = HashSet::new();
+    for offset in 0..1000u32 {
+        let url = build_listing_url(base, &pairs, start_page + offset);
+        let html = ctx.client.get_text(&url, &[]).await?;
+        let links = parse_listing_links(&html);
+        if links.is_empty() {
+            break;
+        }
+        let mut added = 0usize;
+        for link in links {
+            if !seen.insert(link.clone()) {
+                continue;
+            }
+            added += 1;
+            let Ok(link_url) = Url::parse(&link) else {
+                continue;
+            };
+            match parse_mode(&link_url) {
+                Some(Mode::Post { creator, kind, id }) => {
+                    let page = ctx.client.get_text(&link, &[]).await?;
+                    let item = parse_post_html(&creator, &kind, &id, &page, &link)?;
+                    if tx.send(item).is_err() {
+                        return Ok(Vec::new());
+                    }
+                }
+                Some(Mode::Creator { creator }) => {
+                    if !stream_creator(ctx, &creator, tx).await? {
+                        return Ok(Vec::new());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if added == 0 {
+            break;
+        }
+    }
+    Ok(Vec::new())
 }
 
 #[cfg(test)]

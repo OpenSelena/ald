@@ -1,6 +1,7 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::sync::mpsc;
 use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 use url::form_urlencoded::Serializer;
@@ -205,6 +206,99 @@ impl Extractor for NaverBlogExtractor {
         parse_mode(url).is_some()
     }
 
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode =
+            parse_mode(&url).ok_or_else(|| anyhow!("unsupported Naver Blog URL: {url}"))?;
+        match mode {
+            Mode::Post { .. } => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+            Mode::Blog { blog_id } => {
+                let first_url = format!("{ROOT}/PostList.nhn?blogId={blog_id}");
+                let html = ctx.client.get_text(&first_url, &[]).await?;
+                let first_log_no = between(&html, r#"gnFirstLogNo = ""#, "\"");
+                let mut log_no = if first_log_no.is_empty() {
+                    "0".to_string()
+                } else {
+                    first_log_no.to_string()
+                };
+                let mut sort_date = String::new();
+                let mut seen_posts = HashSet::new();
+                let mut seen_cursors = HashSet::new();
+                loop {
+                    if !seen_cursors.insert(format!("{log_no}:{sort_date}")) {
+                        break;
+                    }
+                    let api_url = build_post_list_url(&blog_id, &log_no, &sort_date);
+                    let data = ctx
+                        .client
+                        .get_json(&api_url, &[("Referer", &first_url)])
+                        .await?;
+                    if let Some(list) = data.get("postList").and_then(Value::as_array) {
+                        for post in list {
+                            let no = post
+                                .get("logNo")
+                                .and_then(|v| {
+                                    v.as_u64()
+                                        .map(|n| n.to_string())
+                                        .or_else(|| v.as_str().map(str::to_string))
+                                })
+                                .unwrap_or_default();
+                            if !no.is_empty() && seen_posts.insert(no.clone()) {
+                                let items = fetch_post_items(ctx, &blog_id, &no).await?;
+                                for item in items {
+                                    if tx.send(item).is_err() {
+                                        return Ok(Vec::new());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !data
+                        .get("hasNextPage")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
+                        break;
+                    }
+                    let next_log = data
+                        .get("nextIndexLogNo")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .map(|n| n.to_string())
+                                .or_else(|| v.as_str().map(str::to_string))
+                        })
+                        .unwrap_or_default();
+                    let next_sort = data
+                        .get("nextIndexSortDate")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .map(|n| n.to_string())
+                                .or_else(|| v.as_str().map(str::to_string))
+                        })
+                        .unwrap_or_default();
+                    if next_log.is_empty() {
+                        break;
+                    }
+                    log_no = next_log;
+                    sort_date = next_sort;
+                }
+                Ok(Vec::new())
+            }
+        }
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}"
     }
@@ -400,6 +494,263 @@ impl Extractor for NaverBlogExtractor {
             }
         }
     }
+}
+
+async fn fetch_post_items(
+    ctx: &Ctx<'_>,
+    blog_id: &str,
+    post_id: &str,
+) -> Result<Vec<MediaItem>> {
+    let page_url = format!("{ROOT}/PostView.nhn?blogId={blog_id}&logNo={post_id}");
+    let html = ctx.client.get_text(&page_url, &[]).await?;
+
+    let title = unescape_html(between(&html, r#""og:title" content=""#, "\""));
+    let description = unescape_html(between(&html, r#""og:description" content=""#, "\""))
+        .replace("&nbsp;", " ");
+    let blog_num = between(&html, "var blogNo = '", "'").to_string();
+    let user = between(&html, "var nickName = '", "'").to_string();
+    let user = if user.is_empty() {
+        blog_id.to_string()
+    } else {
+        user
+    };
+    let raw_date = {
+        let d = between(&html, r#"se_publishDate pcol2">"#, "<");
+        if !d.is_empty() {
+            d.trim().to_string()
+        } else {
+            between(&html, r#"_postAddDate">"#, "<").trim().to_string()
+        }
+    };
+    let date = normalize_post_date(&raw_date);
+
+    let mut media: Vec<(String, bool)> = extract_post_image_urls(&html)
+        .into_iter()
+        .map(|u| (u, false))
+        .collect();
+
+    let include_videos = ctx
+        .config
+        .extractor_value("naver-blog", "videos")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if include_videos {
+        for (vid, inkey) in extract_video_modules(&html) {
+            let vod_url = build_vod_url(&vid, &inkey);
+            if let Ok(vod_json) = ctx.client.get_json(&vod_url, &[]).await {
+                if let Some(src) = best_vod_source(&vod_json) {
+                    media.push((src, true));
+                }
+            }
+        }
+    }
+
+    let mut items = Vec::new();
+    for (idx, (media_url, is_video)) in media.into_iter().enumerate() {
+        let num = idx + 1;
+        let ext = extension_from_url(&media_url)
+            .unwrap_or_else(|| if is_video { "mp4" } else { "jpg" }.to_string());
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "naver-blog".into());
+        fields.insert("blog_id".into(), blog_id.to_string());
+        fields.insert("post_id".into(), post_id.to_string());
+        if !blog_num.is_empty() {
+            fields.insert("blog_num".into(), blog_num.clone());
+        }
+        fields.insert("user".into(), user.clone());
+        if !title.is_empty() {
+            fields.insert("title".into(), title.clone());
+        }
+        if !description.is_empty() {
+            fields.insert("description".into(), description.clone());
+        }
+        if !date.is_empty() {
+            fields.insert("date".into(), date.clone());
+        }
+        fields.insert(
+            "blog".into(),
+            serde_json::json!({
+                "id": blog_id,
+                "num": &blog_num,
+                "user": &user,
+            })
+            .to_string(),
+        );
+        fields.insert(
+            "post".into(),
+            serde_json::json!({
+                "title": &title,
+                "description": &description,
+                "num": post_id,
+                "date": &date,
+            })
+            .to_string(),
+        );
+        fields.insert("num".into(), num.to_string());
+        fields.insert("filename".into(), format!("{num:03}"));
+        fields.insert("extension".into(), ext);
+
+        items.push(MediaItem {
+            url: media_url,
+            fields,
+            referer: Some(page_url.clone()),
+        });
+    }
+    Ok(items)
+}
+
+async fn fetch_post_items(
+    ctx: &Ctx<'_>,
+    blog_id: &str,
+    post_id: &str,
+) -> Result<Vec<MediaItem>> {
+    let page_url = format!("{ROOT}/PostView.nhn?blogId={blog_id}&logNo={post_id}");
+    let html = ctx.client.get_text(&page_url, &[]).await?;
+
+    let title = unescape_html(between(&html, r#""og:title" content=""#, "\""));
+    let description = unescape_html(between(&html, r#""og:description" content=""#, "\""))
+        .replace("&nbsp;", " ");
+    let blog_num = between(&html, "var blogNo = '", "'").to_string();
+    let user = between(&html, "var nickName = '", "'").to_string();
+    let user = if user.is_empty() {
+        blog_id.to_string()
+    } else {
+        user
+    };
+    let raw_date = {
+        let d = between(&html, r#"se_publishDate pcol2">"#, "<");
+        if !d.is_empty() {
+            d.trim().to_string()
+        } else {
+            between(&html, r#"_postAddDate">"#, "<").trim().to_string()
+        }
+    };
+    let date = normalize_post_date(&raw_date);
+
+    let mut media: Vec<(String, bool)> = extract_post_image_urls(&html)
+        .into_iter()
+        .map(|u| (u, false))
+        .collect();
+
+    let include_videos = ctx
+        .config
+        .extractor_value("naver-blog", "videos")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    if include_videos {
+        for (vid, inkey) in extract_video_modules(&html) {
+            let vod_url = build_vod_url(&vid, &inkey);
+            if let Ok(vod_json) = ctx.client.get_json(&vod_url, &[]).await {
+                if let Some(src) = best_vod_source(&vod_json) {
+                    media.push((src, true));
+                }
+            }
+        }
+    }
+
+    let mut items = Vec::new();
+    for (idx, (media_url, is_video)) in media.into_iter().enumerate() {
+        let num = idx + 1;
+        let ext = extension_from_url(&media_url)
+            .unwrap_or_else(|| if is_video { "mp4" } else { "jpg" }.to_string());
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "naver-blog".into());
+        fields.insert("blog_id".into(), blog_id.to_string());
+        fields.insert("post_id".into(), post_id.to_string());
+        if !blog_num.is_empty() {
+            fields.insert("blog_num".into(), blog_num.clone());
+        }
+        fields.insert("user".into(), user.clone());
+        if !title.is_empty() {
+            fields.insert("title".into(), title.clone());
+        }
+        if !description.is_empty() {
+            fields.insert("description".into(), description.clone());
+        }
+        if !date.is_empty() {
+            fields.insert("date".into(), date.clone());
+        }
+        fields.insert(
+            "blog".into(),
+            serde_json::json!({
+                "id": blog_id,
+                "num": &blog_num,
+                "user": &user,
+            })
+            .to_string(),
+        );
+        fields.insert(
+            "post".into(),
+            serde_json::json!({
+                "title": &title,
+                "description": &description,
+                "num": post_id,
+                "date": &date,
+            })
+            .to_string(),
+        );
+        fields.insert("num".into(), num.to_string());
+        fields.insert("filename".into(), format!("{num:03}"));
+        fields.insert("extension".into(), ext);
+
+        items.push(MediaItem {
+            url: media_url,
+            fields,
+            referer: Some(page_url.clone()),
+        });
+    }
+    Ok(items)
+}
+
+async fn fetch_post_items(
+    ctx: &Ctx<'_>,
+    blog_id: &str,
+    post_id: &str,
+) -> Result<Vec<MediaItem>> {
+    let page_url = format!("{ROOT}/PostView.nhn?blogId={blog_id}&logNo={post_id}");
+    let html = ctx.client.get_text(&page_url, &[]).await?;
+    let title = unescape_html(between(&html, r#""og:title" content=""#, "\""));
+    let description = unescape_html(between(&html, r#""og:description" content=""#, "\""))
+        .replace("&nbsp;", " ");
+    let blog_num = between(&html, "var blogNo = '", "'").to_string();
+    let user = between(&html, "var nickName = '", "'").to_string();
+    let user = if user.is_empty() { blog_id.to_string() } else { user };
+    let raw_date = {
+        let d = between(&html, r#"se_publishDate pcol2">"#, "<");
+        if !d.is_empty() { d.trim().to_string() } else { between(&html, r#"_postAddDate">"#, "<").trim().to_string() }
+    };
+    let date = normalize_post_date(&raw_date);
+    let mut media: Vec<(String, bool)> = extract_post_image_urls(&html).into_iter().map(|u| (u, false)).collect();
+    let include_videos = ctx.config.extractor_value("naver-blog", "videos").and_then(Value::as_bool).unwrap_or(true);
+    if include_videos {
+        for (vid, inkey) in extract_video_modules(&html) {
+            let vod_url = build_vod_url(&vid, &inkey);
+            if let Ok(vod_json) = ctx.client.get_json(&vod_url, &[]).await {
+                if let Some(src) = best_vod_source(&vod_json) { media.push((src, true)); }
+            }
+        }
+    }
+    let mut items = Vec::new();
+    for (idx, (media_url, is_video)) in media.into_iter().enumerate() {
+        let num = idx + 1;
+        let ext = extension_from_url(&media_url).unwrap_or_else(|| if is_video { "mp4" } else { "jpg" }.to_string());
+        let mut fields = BTreeMap::new();
+        fields.insert("category".into(), "naver-blog".into());
+        fields.insert("blog_id".into(), blog_id.to_string());
+        fields.insert("post_id".into(), post_id.to_string());
+        if !blog_num.is_empty() { fields.insert("blog_num".into(), blog_num.clone()); }
+        fields.insert("user".into(), user.clone());
+        if !title.is_empty() { fields.insert("title".into(), title.clone()); }
+        if !description.is_empty() { fields.insert("description".into(), description.clone()); }
+        if !date.is_empty() { fields.insert("date".into(), date.clone()); }
+        fields.insert("blog".into(), serde_json::json!({"id": blog_id, "num": &blog_num, "user": &user}).to_string());
+        fields.insert("post".into(), serde_json::json!({"title": &title, "description": &description, "num": post_id, "date": &date}).to_string());
+        fields.insert("num".into(), num.to_string());
+        fields.insert("filename".into(), format!("{num:03}"));
+        fields.insert("extension".into(), ext);
+        items.push(MediaItem { url: media_url, fields, referer: Some(page_url.clone()) });
+    }
+    Ok(items)
 }
 
 #[cfg(test)]

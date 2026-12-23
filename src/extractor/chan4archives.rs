@@ -4,6 +4,7 @@ use percent_encoding::percent_decode_str;
 use regex::Regex;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
+use tokio::sync::mpsc;
 use url::Url;
 
 use crate::extractor::{
@@ -287,6 +288,64 @@ impl Extractor for Chan4archivesExtractor {
 
     fn matches(&self, url: &Url) -> bool {
         parse_mode(url).is_some()
+    }
+
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode =
+            parse_mode(&url).ok_or_else(|| anyhow!("unsupported 4chanarchives URL: {url}"))?;
+        match mode {
+            Mode::Thread { .. } => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+            Mode::Board { board, page } => {
+                let mut seen = HashSet::new();
+                for pnum in (page..).take(500) {
+                    let page_url = format!("{ROOT}/board/{board}/{pnum}");
+                    let html = match ctx.client.get_text(&page_url, &[]).await {
+                        Ok(html) => html,
+                        Err(_) => break,
+                    };
+                    let threads = parse_board_threads(&html);
+                    if threads.is_empty() {
+                        break;
+                    }
+                    let mut fresh = 0usize;
+                    for t in threads {
+                        if !seen.insert(t.clone()) {
+                            continue;
+                        }
+                        fresh += 1;
+                        let thread_id = t
+                            .trim_end_matches('/')
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        let thtml = ctx.client.get_text(&t, &[]).await?;
+                        for item in parse_thread_html(&thtml, &board, &thread_id) {
+                            if tx.send(item).is_err() {
+                                return Ok(Vec::new());
+                            }
+                        }
+                    }
+                    if fresh == 0 {
+                        break;
+                    }
+                }
+                Ok(Vec::new())
+            }
+        }
     }
 
     fn directory_format(&self) -> &'static str {

@@ -1,6 +1,7 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use tokio::sync::mpsc;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use url::Url;
@@ -477,6 +478,91 @@ impl Extractor for ItakuExtractor {
     }
 
 
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported itaku URL"))?;
+        let allow_videos = ctx
+            .config
+            .extractor_value("itaku", "videos")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let ordering = match ctx
+            .config
+            .extractor_value("itaku", "order")
+            .and_then(Value::as_str)
+        {
+            Some("a" | "asc" | "r" | "reverse") => "date_added",
+            Some(o) if !matches!(o, "d" | "desc") && !o.is_empty() => o,
+            _ => "-date_added",
+        };
+        match mode {
+            Mode::UserGallery { user, section } => {
+                let uid = resolve_user_id(ctx, &user).await?;
+                let mut api_url = format!(
+                    "{API_ROOT}/galleries/images/?{}&owner={uid}",
+                    default_gallery_query(ordering)
+                );
+                if let Some(sec) = section {
+                    api_url.push_str("&sections=");
+                    api_url.push_str(&sec);
+                }
+                stream_images(ctx, api_url, allow_videos, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::UserStars { user, section } => {
+                let uid = resolve_user_id(ctx, &user).await?;
+                let mut api_url = format!(
+                    "{API_ROOT}/galleries/images/user_starred_imgs/?{}&stars_of={uid}&ordering=-like_date",
+                    default_gallery_query(ordering)
+                );
+                if let Some(sec) = section {
+                    api_url.push_str("&sections=");
+                    api_url.push_str(&sec);
+                }
+                stream_images(ctx, api_url, allow_videos, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::BookmarksImage { folder_id } => {
+                let api_url = format!(
+                    "{API_ROOT}/galleries/images/?{}&bookmark_folder={folder_id}",
+                    default_gallery_query(ordering)
+                );
+                stream_images(ctx, api_url, allow_videos, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::UserPosts { user, folder } => {
+                let uid = resolve_user_id(ctx, &user).await?;
+                let mut api_url = format!(
+                    "{API_ROOT}/posts/?maturity_rating=SFW&maturity_rating=Questionable&maturity_rating=NSFW&ordering={ordering}&page=1&page_size=30&owner={uid}"
+                );
+                if let Some(f) = folder {
+                    api_url.push_str("&folders=");
+                    api_url.push_str(&f);
+                }
+                stream_posts(ctx, api_url, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::Search { raw_query } => {
+                let api_url = build_search_api_url(&raw_query, ordering)?;
+                stream_images(ctx, api_url, allow_videos, &tx).await?;
+                Ok(Vec::new())
+            }
+            _ => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+        }
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}/{owner_username}"
     }
@@ -505,6 +591,88 @@ fn extract_user_profile_urls(results: &[Value]) -> Vec<String> {
         }
     }
     queue
+}
+
+async fn stream_images(
+    ctx: &Ctx<'_>,
+    initial_url: String,
+    allow_videos: bool,
+    tx: &mpsc::UnboundedSender<MediaItem>,
+) -> Result<()> {
+    let mut url = initial_url;
+    for _ in 0..100 {
+        let resp = ctx
+            .client
+            .get_json(&url, &[("Accept", "application/json")])
+            .await?;
+        if let Some(arr) = resp.get("results").and_then(Value::as_array) {
+            for r in arr {
+                if let Some(id) = r.get("id").and_then(Value::as_u64) {
+                    let img = ctx
+                        .client
+                        .get_json(
+                            &format!("{API_ROOT}/galleries/images/{id}/"),
+                            &[("Accept", "application/json")],
+                        )
+                        .await?;
+                    if let Some(item) = image_json_to_item(&img, allow_videos) {
+                        if tx.send(item).is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+        let Some(next) = resp
+            .pointer("/links/next")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            break;
+        };
+        url = if next.starts_with("http") {
+            next.to_string()
+        } else {
+            format!("{ROOT}{next}")
+        };
+    }
+    Ok(())
+}
+
+async fn stream_posts(
+    ctx: &Ctx<'_>,
+    initial_url: String,
+    tx: &mpsc::UnboundedSender<MediaItem>,
+) -> Result<()> {
+    let mut url = initial_url;
+    for _ in 0..100 {
+        let resp = ctx
+            .client
+            .get_json(&url, &[("Accept", "application/json")])
+            .await?;
+        if let Some(arr) = resp.get("results").and_then(Value::as_array) {
+            for post in arr {
+                for item in post_json_to_items(post) {
+                    if tx.send(item).is_err() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let Some(next) = resp
+            .pointer("/links/next")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            break;
+        };
+        url = if next.starts_with("http") {
+            next.to_string()
+        } else {
+            format!("{ROOT}{next}")
+        };
+    }
+    Ok(())
 }
 
 #[cfg(test)]

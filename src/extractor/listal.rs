@@ -4,6 +4,8 @@ use percent_encoding::percent_decode_str;
 use std::collections::{BTreeMap, HashSet};
 use url::Url;
 
+use tokio::sync::mpsc;
+
 use crate::extractor::{extension_from_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://www.listal.com";
@@ -185,56 +187,22 @@ impl Extractor for ListalExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Listal URL: {url}"))?;
-        match mode {
-            Mode::Image { id } => {
-                let page_url = format!("{ROOT}/viewimage/{id}h");
-                let page = ctx.client.get_text(&page_url, &[]).await?;
-                let item = extract_image_item(&page, &id, &page_url)
-                    .ok_or_else(|| anyhow!("listal {id}: image URL not found"))?;
-                Ok(Extraction {
-                    items: vec![item],
-                    queue: Vec::new(),
-                })
-            }
-            Mode::People { name } => {
-                let base_url = format!("{ROOT}/{name}/pictures");
-                let mut image_ids = Vec::new();
-                let mut seen_ids = HashSet::new();
-                let mut seen_pages = HashSet::new();
-                let mut pnum = 1u64;
-                let mut req_url = base_url.clone();
+        extract_impl(ctx, url, None).await
+    }
 
-                while seen_pages.insert(req_url.clone()) {
-                    let page = ctx.client.get_text(&req_url, &[]).await?;
-                    let mut added = 0usize;
-                    for id in extract_people_image_ids(&page) {
-                        if seen_ids.insert(id.clone()) {
-                            image_ids.push(id);
-                            added += 1;
-                        }
-                    }
-                    if page.contains("<span class='nextprev'>Next") || added == 0 {
-                        break;
-                    }
-                    pnum += 1;
-                    req_url = format!("{base_url}/{pnum}");
-                }
-
-                let mut items = Vec::with_capacity(image_ids.len());
-                for id in image_ids {
-                    let page_url = format!("{ROOT}/viewimage/{id}h");
-                    let page = ctx.client.get_text(&page_url, &[]).await?;
-                    if let Some(item) = extract_image_item(&page, &id, &page_url) {
-                        items.push(item);
-                    }
-                }
-                Ok(Extraction {
-                    items,
-                    queue: Vec::new(),
-                })
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let out = extract_impl(ctx, url, Some(&tx)).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
             }
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
@@ -247,6 +215,76 @@ impl Extractor for ListalExtractor {
 
     fn archive_format(&self) -> &'static str {
         "{id}/{filename}"
+    }
+}
+
+fn offer_item(
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+    item: MediaItem,
+    acc: &mut Vec<MediaItem>,
+) -> bool {
+    match tx {
+        Some(tx) => tx.send(item).is_ok(),
+        None => {
+            acc.push(item);
+            true
+        }
+    }
+}
+
+async fn extract_impl(
+    ctx: &Ctx<'_>,
+    url: Url,
+    tx: Option<&mpsc::UnboundedSender<MediaItem>>,
+) -> Result<Extraction> {
+    let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Listal URL: {url}"))?;
+    match mode {
+        Mode::Image { id } => {
+            let page_url = format!("{ROOT}/viewimage/{id}h");
+            let page = ctx.client.get_text(&page_url, &[]).await?;
+            let item = extract_image_item(&page, &id, &page_url)
+                .ok_or_else(|| anyhow!("listal {id}: image URL not found"))?;
+            Ok(Extraction {
+                items: vec![item],
+                queue: Vec::new(),
+            })
+        }
+        Mode::People { name } => {
+            let base_url = format!("{ROOT}/{name}/pictures");
+            let mut items = Vec::new();
+            let mut seen_ids = HashSet::new();
+            let mut seen_pages = HashSet::new();
+            let mut pnum = 1u64;
+            let mut req_url = base_url.clone();
+
+            while seen_pages.insert(req_url.clone()) {
+                let page = ctx.client.get_text(&req_url, &[]).await?;
+                let mut added = 0usize;
+                for id in extract_people_image_ids(&page) {
+                    if !seen_ids.insert(id.clone()) {
+                        continue;
+                    }
+                    added += 1;
+                    let page_url = format!("{ROOT}/viewimage/{id}h");
+                    let detail = ctx.client.get_text(&page_url, &[]).await?;
+                    if let Some(item) = extract_image_item(&detail, &id, &page_url) {
+                        if !offer_item(tx, item, &mut items) {
+                            return Ok(Extraction::default());
+                        }
+                    }
+                }
+                if page.contains("<span class='nextprev'>Next") || added == 0 {
+                    break;
+                }
+                pnum += 1;
+                req_url = format!("{base_url}/{pnum}");
+            }
+
+            Ok(Extraction {
+                items,
+                queue: Vec::new(),
+            })
+        }
     }
 }
 

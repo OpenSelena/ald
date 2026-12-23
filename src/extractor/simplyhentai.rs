@@ -1,6 +1,7 @@
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use std::collections::BTreeMap;
+use tokio::sync::mpsc;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
@@ -417,6 +418,70 @@ impl Extractor for SimplyhentaiExtractor {
         }
     }
 
+    async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported simplyhentai URL"))?;
+        match mode {
+            Mode::Gallery { .. } => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+            Mode::Listing { endpoint, params } => {
+                let mut page = params
+                    .iter()
+                    .find(|(key, _)| key == "page")
+                    .and_then(|(_, value)| value.parse::<u64>().ok())
+                    .unwrap_or(1)
+                    .max(1);
+                loop {
+                    let mut page_params = params.clone();
+                    if let Some(existing) = page_params.iter_mut().find(|(key, _)| key == "page") {
+                        existing.1 = page.to_string();
+                    } else {
+                        page_params.push(("page".to_string(), page.to_string()));
+                    }
+                    let data = request_api(ctx, &endpoint, &page_params).await?;
+                    let galleries = listing_entries(&data);
+                    if galleries.is_empty() {
+                        break;
+                    }
+                    for gallery in &galleries {
+                        let Some(slug) = gallery.get("slug").and_then(serde_json::Value::as_str)
+                        else {
+                            continue;
+                        };
+                        let items = fetch_gallery_items(ctx, slug).await?;
+                        for item in items {
+                            if tx.send(item).is_err() {
+                                return Ok(Vec::new());
+                            }
+                        }
+                    }
+                    let total_pages =
+                        data.pointer("/pagination/pages").and_then(serde_json::Value::as_u64);
+                    match total_pages {
+                        Some(total) if total > 0 && page >= total => break,
+                        Some(_) => page += 1,
+                        None => break,
+                    }
+                    if page > 10_000 {
+                        break;
+                    }
+                }
+                Ok(Vec::new())
+            }
+        }
+    }
+
     fn directory_format(&self) -> &'static str {
         "{category}/{gallery_id} {title}"
     }
@@ -428,6 +493,60 @@ impl Extractor for SimplyhentaiExtractor {
     fn archive_format(&self) -> &'static str {
         "{id}"
     }
+}
+
+async fn fetch_gallery_items(ctx: &Ctx<'_>, slug: &str) -> Result<Vec<MediaItem>> {
+    let endpoint = format!("/manga/{slug}");
+    let response = request_api(ctx, &endpoint, &[]).await?;
+    let data = response
+        .get("data")
+        .cloned()
+        .ok_or_else(|| anyhow!("simplyhentai gallery response missing data"))?;
+    let base_fields = gallery_fields(&data, slug);
+    let image_count = data
+        .get("image_count")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(32);
+    let images = if image_count > 12 {
+        let pages_response = request_api(ctx, &format!("{endpoint}/pages"), &[]).await?;
+        page_images(&pages_response)
+    } else {
+        gallery_images(&data)
+    };
+    let series_slug = match data.get("series") {
+        Some(serde_json::Value::Object(map)) => map
+            .get("slug")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("8-original-work")
+            .to_string(),
+        _ => "8-original-work".to_string(),
+    };
+    let count = images.len();
+    let mut items = Vec::with_capacity(count);
+    for (idx, (media_url, image_id)) in images.into_iter().enumerate() {
+        let num = idx + 1;
+        let mut fields = base_fields.clone();
+        fields.insert("num".into(), num.to_string());
+        fields.insert("count".into(), count.to_string());
+        let item_id = if image_id.is_empty() {
+            num.to_string()
+        } else {
+            image_id
+        };
+        fields.insert("id".into(), item_id.clone());
+        fields.insert("image_id".into(), item_id);
+        fields.insert("filename".into(), format!("{slug}_{num:03}"));
+        fields.insert(
+            "extension".into(),
+            extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string()),
+        );
+        items.push(MediaItem {
+            url: media_url,
+            fields,
+            referer: Some(format!("{ROOT}/{series_slug}/{slug}")),
+        });
+    }
+    Ok(items)
 }
 
 #[cfg(test)]
