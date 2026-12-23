@@ -37,9 +37,9 @@
       "status": "working"
     },
     "4chanarchives": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 255 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. C26 archive format aligned to gallery-dl. Local residential-IP smoke 2026-12-20: board pagination exceeded the 100s smoke harness timeout. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. 300s-cap retry 2026-12-22: PASS. Repeat installed-binary smoke 2026-12-23: TIMEOUT at 180s cap (slow eager pagination; earlier 300s-cap retry PASSed 2026-12-22). Kept upstream-blocked pending repeated verification.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams board mode, thread by thread as it is listed, so --range stops early; previously blocked on datacenter-IP smoke only). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 4s then 3s.",
       "smoke_url": "https://4chanarchives.com/board/c",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "500px": {
       "rationale": "Offline GraphQL/REST contract tests cover serialized query variables, v1 photo parameters, and metadata; live smoke verification pending. C26 formats adopted on existing px500.rs (nested user/gallery JSON, gallery directory override). Local residential-IP smoke 2026-12-20: api.500px.com GraphQL returned non-JSON (API block/change). Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: 500px failed for https://500px.com/fashvamp: invalid JSON from https://api.500px.com/graphql: expected value at line 1 column 1).",
@@ -402,9 +402,9 @@
       "status": "upstream-blocked"
     },
     "hotleak": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50560981690/50561624176 timed out after 70s on the creator smoke URL. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. Timeout-retry (300s) still TIMEOUT 2026-12-22: creators listing pagination is unbounded (new links at page 1000); gallery-dl streams and needs `--range` to stop, eager ALD extraction cannot terminate. Kept upstream-blocked (paginated streaming out of scope).",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams creator/category/search listings as it is listed, so --range stops early; previously TIMEOUT at the 120s/180s harness caps). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 4-5s.",
       "smoke_url": "https://hotleak.vip/creators",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "imagebam": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50530909344/50532074955 observed empty success on the gallery URL (current pages emit apex imagebam.com thumb links and no www links). Installed-binary baseline smoke 2026-12-22: EMPTY (exit 0, no files).",
@@ -482,9 +482,9 @@
       "status": "upstream-blocked"
     },
     "itaku": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. 300s-cap retry 2026-12-22: PASS. Repeat installed-binary smoke 2026-12-23: TIMEOUT at 180s cap (slow eager pagination; earlier 300s-cap retry PASSed 2026-12-22). Kept upstream-blocked pending repeated verification.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams image/post listings as it is listed, so --range stops early; previously TIMEOUT at the 180s cap). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 8s then 6s.",
       "smoke_url": "https://itaku.ee/home/images?maturity_rating=SFW&date_range=&ordering=-date_added&text=hello&is_video=true",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "itchio": {
       "rationale": "Live-verified 2026-12-20: game smoke URL extracted 3 items in GitHub smoke runs 50540252206 and 50541937228. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -562,9 +562,9 @@
       "status": "working"
     },
     "listal": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: listal failed for https://www.listal.com/jim-carrey/pictures: GET https://www.listal.com/jim-carrey/pictures failed with 403 For). CF TLS wall passed after 2026-12-23 alignment fix, but smoke timed out twice at 180s (slow eager pagination; streaming out of scope). Kept upstream-blocked.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams picture/listing pages as it is listed, so --range stops early; previously Cloudflare 403 from runner IPs and then TIMEOUT). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 2-3s.",
       "smoke_url": "https://www.listal.com/jim-carrey/pictures",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "livedoor": {
       "rationale": "Live-verified 2026-12-20: post smoke URL extracted 3 items in GitHub smoke runs 50534739862 and 50536360182. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -692,9 +692,9 @@
       "status": "working"
     },
     "naver-blog": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed request timeout from the runner IP. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. 300s-cap retry 2026-12-22: PASS. Repeat installed-binary smoke 2026-12-23: TIMEOUT at 180s cap (slow eager pagination; earlier 300s-cap retry PASSed 2026-12-22). Kept upstream-blocked pending repeated verification.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams blog post listing (PostList API) as it is listed, so --range stops early; previously TIMEOUT at the 120s cap). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 4s then 3s.",
       "smoke_url": "https://blog.naver.com/PostList.naver?blogId=gukjung",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "naver-chzzk": {
       "rationale": "Live-verified 2026-12-20: smoke URL extracted 1095 items in GitHub smoke runs 50582550838/50583584597. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -902,9 +902,9 @@
       "status": "working"
     },
     "rule34us": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 timed out after 70s on the search smoke URL. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. Timeout-retry (300s) still TIMEOUT 2026-12-22: single-post view works in gallery-dl; tag mode eager 100-page queue build exceeds harness caps (streaming out of scope). Kept upstream-blocked.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams tag-mode post listings as it is listed, so --range stops early; previously TIMEOUT at the 120s harness cap). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 68s then 19s.",
       "smoke_url": "https://rule34.us/index.php?r=posts/index&q=",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "rule34vault": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed 400 Bad Request from the playlist API. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: rule34vault failed for https://rule34vault.com/playlists/view/20164: POST https://rule34vault.com/api/v2/post/search/playlist/20).",
@@ -972,9 +972,9 @@
       "status": "working"
     },
     "simplyhentai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: simplyhentai failed for https://www.simply-hentai.com/2-mangas: GET https://api-v3.simply-hentai.com/v3/mangas?page=1 failed wit). CF TLS wall passed after 2026-12-23 alignment fix, but smoke timed out twice at 180s (slow eager pagination; streaming out of scope). Kept upstream-blocked.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams listing pages as it is listed, so --range stops early; previously Cloudflare 403 and then FAIL). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 6s then 1s. That run also exposed a real bug: non-ASCII gallery slugs were placed raw in the Referer header, failing the request builder; referers are now percent-encoded (src/downloader.rs, src/extractor/simplyhentai.rs, commit 0b5bb9f).",
       "smoke_url": "https://www.simply-hentai.com/2-mangas",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "sizebooru": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",

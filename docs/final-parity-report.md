@@ -334,8 +334,9 @@ Real ALD bugs found and fixed (each live-verified twice, exit 0):
   full-profile download verified: 286 files).
 
 Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23,
-plus repeat-smoke promotions in `c16fa52` and TLS-fix promotions
-2026-12-23): 116 `working`, 9 `auth-required`, 127 `upstream-blocked`.
+plus repeat-smoke promotions in `c16fa52`, TLS-fix promotions, and
+paginated-streaming promotions 2026-12-23): 123 `working`, 9 `auth-required`,
+120 `upstream-blocked`.
 `working` requires
 repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
 baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
@@ -354,13 +355,45 @@ cipher order and supported groups now match Python exactly and ALPN is
 present (padding extension still absent, ALPN position differs). Live
 re-verification (double runs, `tests/live/cf-cluster-2026-12-23.json`)
 promoted allporncomic, picazor, bellazon, vsco, artstation, and xasiat to
-`working`; listal/simplyhentai now pass the TLS wall but time out on eager
-pagination, and tungsten/toyhouse/weasyl/slickpic/behance still fail their
+`working`; listal/simplyhentai then passed the TLS wall but still timed out on
+eager pagination (fixed by streaming, below), and
+tungsten/toyhouse/weasyl/slickpic/behance still fail their
 stricter bot walls.),
 dead instance APIs (misskey, mastodon,
 girlsreleased set API), dead fixtures (everia media, tiktok shortlink,
 lensdump adult gate), DNS failures (kemono.cr, media.128ducks.com), and
-unbounded eager pagination (hotleak creators, rule34us tag mode; gallery-dl
-streams these and stops via `--range` — paginated streaming remains out of
-scope). The 4 NO_URL rows (`foolslide`, `lolisafe`, `noop`, `oauth`) keep
+the remaining eager pagination cases listed in the streaming section below.
+The 4 NO_URL rows (`foolslide`, `lolisafe`, `noop`, `oauth`) keep
 their design-based statuses.
+
+## Paginated streaming (2026-12-23)
+
+gallery-dl streams a listing and stops as soon as `--range`/`--chapter-range`
+is satisfied; ALD previously materialised every page before emitting the first
+item, so listing-first categories timed out. Seven extractors now override
+`Extractor::extract_stream` and push `MediaItem`s as each page is parsed, so
+the range filter can stop extraction early
+(`529dee6`, `26a0ef0`, `7803385`):
+
+- `hotleak` — creator, category, and search listings; per-post detail pages are
+  fetched inline.
+- `rule34us` — tag-mode post listings.
+- `listal` — picture/listing pages.
+- `simplyhentai` — listing pages, via a shared `fetch_gallery_items` helper.
+- `4chanarchives` — board mode, thread by thread.
+- `itaku` — image/post listings via `stream_images`/`stream_posts`.
+- `naver-blog` — blog post listing (`PostList` API) in streaming mode.
+
+Installed-binary verification 2026-12-23 (GitHub-built release, commit
+`0b5bb9f`, residential IP, `ald --range 1-3 -d <tmp> <smoke_url>`): all seven
+categories PASS on two consecutive runs with 3 files each — hotleak 4–5s,
+rule34us 68s/19s (video downloads dominate), listal 2–3s, simplyhentai 6s/1s,
+4chanarchives 3–4s, itaku 6–8s, naver-blog 3–4s. All seven previously ended in
+a TIMEOUT (or Cloudflare 403) before this change and are now `working`.
+
+That first streaming run also exposed a general bug: non-ASCII gallery slugs
+(e.g. `simplyhentai`) were placed raw in the `Referer` header, which makes the
+request builder fail with `builder error` on every file. Referers are now
+percent-encoded at the source and the downloader falls back to a normalised URL
+when a header value is not valid ASCII (`src/downloader.rs`,
+`src/extractor/simplyhentai.rs`, `0b5bb9f`).
