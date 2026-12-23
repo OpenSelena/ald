@@ -151,8 +151,8 @@ fn parse_submission_items(sub: &Value, id_hint: &str) -> Vec<MediaItem> {
         .unwrap_or("")
         .to_string();
     let user = sub
-        .get("owner")
-        .or_else(|| sub.get("owner_login"))
+        .get("owner_login")
+        .or_else(|| sub.get("owner"))
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
@@ -216,10 +216,15 @@ fn parse_journal_items(journal: &Value, id: &str) -> Vec<MediaItem> {
         .unwrap_or("")
         .to_string();
     let user = journal
-        .get("owner")
-        .or_else(|| journal.get("owner_login"))
+        .get("owner_login")
+        .or_else(|| journal.get("owner"))
         .and_then(Value::as_str)
         .unwrap_or("")
+        .to_string();
+    let display = journal
+        .get("owner")
+        .and_then(Value::as_str)
+        .unwrap_or(user.as_str())
         .to_string();
     let content = journal
         .get("content")
@@ -241,7 +246,7 @@ fn parse_journal_items(journal: &Value, id: &str) -> Vec<MediaItem> {
     fields.insert("_filename_format".into(), "{journalid} {title}.{extension}".into());
     fields.insert("_archive_format".into(), "{journalid}".into());
     fields.insert("title".into(), title.clone());
-    fields.insert("user".into(), user);
+    fields.insert("user".into(), display);
     if !date.is_empty() {
         fields.insert("date".into(), date);
     }
@@ -426,6 +431,24 @@ impl Extractor for WeasylExtractor {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn journal_saves_content_as_html() {
+        let journal = json!({
+            "journalid": 12345,
+            "title": "Last Call",
+            "owner": "Silvixen",
+            "owner_login": "silvixen",
+            "content": "<p>hello</p>",
+            "posted_at": "2019-02-15T00:00:42Z"
+        });
+        let items = parse_journal_items(&journal, "12345");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "text:<p>hello</p>");
+        assert_eq!(items[0].fields["owner_login"], "silvixen");
+        assert_eq!(items[0].fields["extension"], "html");
+        assert_eq!(items[0].fields["user"], "Silvixen");
+    }
 
     #[test]
     fn route_matching() {
