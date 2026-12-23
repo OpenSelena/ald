@@ -49,7 +49,7 @@ native-tls = { path = "vendor/native-tls" }
 # Linux-gnu builds link the system OpenSSL so the TLS ClientHello comes
 # from the same library as python/curl stacks; other targets stay vendored.
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["native-tls", "native-tls-alpn", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "native-tls-alpn", "http2", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
 
 [target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "native-tls-alpn", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "native-tls-alpn", "http2", "json", "cookies", "stream", "gzip", "brotli", "deflate", "socks"] }

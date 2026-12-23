@@ -318,7 +318,21 @@ impl TlsConnector {
         connector.set_security_level(2);
         // ALL includes SSL_OP_TLSEXT_PADDING on OpenSSL >= 1.1.
         connector.set_options(ssl::SslOptions::ALL | ssl::SslOptions::NO_TICKET);
-        connector.set_cipher_list("ALL:!COMPLEMENTOFDEFAULT:!eNULL")?;
+        connector.set_cipher_list(
+            "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:\
+             ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:\
+             ECDHE-ECDSA-AES256-CCM:ECDHE-ECDSA-AES128-GCM-SHA256:\
+             ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-CCM:\
+             ECDHE-ECDSA-AES128-SHA256:ECDHE-RSA-AES128-SHA256:\
+             ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:\
+             ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:\
+             AES256-GCM-SHA384:AES256-CCM:AES128-GCM-SHA256:AES128-CCM:\
+             AES256-SHA256:AES128-SHA256:AES256-SHA:AES128-SHA:\
+             DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305:\
+             DHE-RSA-AES256-CCM:DHE-RSA-AES128-GCM-SHA256:\
+             DHE-RSA-AES128-CCM:DHE-RSA-AES256-SHA256:\
+             DHE-RSA-AES128-SHA256:DHE-RSA-AES256-SHA:DHE-RSA-AES128-SHA",
+        )?;
 
         if builder.disable_built_in_roots {
             connector.set_cert_store(X509StoreBuilder::new()?.build());
