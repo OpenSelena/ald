@@ -435,7 +435,7 @@ async fn bluesky_search_streams_page_one_before_later_page_failure() {
     let posts = vec![post(1), post(2)];
     transport.insert(
         "GET",
-        "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100",
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100",
         ReplayResponse::new(
             200,
             json!({"posts": posts, "cursor": "c2"}).to_string(),
@@ -443,7 +443,7 @@ async fn bluesky_search_streams_page_one_before_later_page_failure() {
     );
     transport.insert(
         "GET",
-        "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100&cursor=c2",
+        "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=wolf&limit=100&cursor=c2",
         ReplayResponse::new(503, "page two down"),
     );
     let (result, items, observed) =
