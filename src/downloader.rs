@@ -153,6 +153,14 @@ enum AttemptResult {
     Fatal(String),
 }
 
+fn referer_header_value(raw: &str) -> Option<reqwest::header::HeaderValue> {
+    if let Ok(value) = reqwest::header::HeaderValue::from_str(raw) {
+        return Some(value);
+    }
+    let encoded = url::Url::parse(raw).ok()?;
+    reqwest::header::HeaderValue::from_str(encoded.as_str()).ok()
+}
+
 fn check_size_bounds(size: u64, opts: &DownloadOptions) -> Option<&'static str> {
     if opts.filesize_min.is_some_and(|min| size < min) {
         return Some("filesize");
@@ -814,7 +822,9 @@ async fn try_once(
         }
     }
     if let Some(referer) = &task.referer {
-        req = req.header(REFERER, referer);
+        if let Some(value) = referer_header_value(referer) {
+            req = req.header(REFERER, value);
+        }
     }
     if let Some(auth) = task.fields.get("_http_auth") {
         req = req.header(reqwest::header::AUTHORIZATION, auth);

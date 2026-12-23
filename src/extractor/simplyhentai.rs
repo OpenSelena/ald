@@ -169,7 +169,7 @@ fn gallery_queue_url(gallery: &serde_json::Value) -> Option<String> {
         Some(serde_json::Value::String(series)) => series.clone(),
         _ => "8-original-work".to_string(),
     };
-    Some(format!("{ROOT}/{series_slug}/{slug}"))
+    Some(gallery_referer(&series_slug, slug))
 }
 
 fn title_list(data: &serde_json::Value, key: &str) -> Vec<String> {
@@ -410,7 +410,7 @@ impl Extractor for SimplyhentaiExtractor {
                     items.push(MediaItem {
                         url: media_url,
                         fields,
-                        referer: Some(format!("{ROOT}/{series_slug}/{slug}")),
+                        referer: Some(gallery_referer(&series_slug, &slug)),
                     });
                 }
                 Ok(Extraction { items, queue: Vec::new() })
@@ -543,10 +543,15 @@ async fn fetch_gallery_items(ctx: &Ctx<'_>, slug: &str) -> Result<Vec<MediaItem>
         items.push(MediaItem {
             url: media_url,
             fields,
-            referer: Some(format!("{ROOT}/{series_slug}/{slug}")),
+            referer: Some(gallery_referer(&series_slug, slug)),
         });
     }
     Ok(items)
+}
+
+fn gallery_referer(series_slug: &str, slug: &str) -> String {
+    let raw = format!("{ROOT}/{series_slug}/{slug}");
+    Url::parse(&raw).map(|u| u.to_string()).unwrap_or(raw)
 }
 
 #[cfg(test)]
