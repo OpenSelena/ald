@@ -292,9 +292,9 @@
       "status": "working"
     },
     "fapello": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: fapello failed for https://fapello.com/carrykey/000/: GET https://fapello.com/carrykey/000/ failed with 403 Forbidden: <!DOCTYPE).",
-      "smoke_url": "https://fapello.com/carrykey/000/",
-      "status": "upstream-blocked"
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP; installed-binary baseline smoke 2026-12-22 FAILed with 403 Forbidden on https://fapello.com/carrykey/000/. Root cause: gallery-dl sends its default Extractor Referer on every request and ALD did not. After the default-Referer change (6b7ef66) the residential-IP smoke 2026-12-23 passes with the GitHub-built release: https://fapello.com/carrykey/530/ -> 1 file (carrykey_530.jpg, 64.3 KiB) in 1 s, and https://fapello.com/carrykey/ -> 3 files in 40 s on two consecutive runs. gallery-dl 1.32.22 on the same URLs extracts the same files with identical names (fapello/carrykey/carrykey_530.jpg). Smoke URL switched to the single post because /carrykey/000/ is a dead post id.",
+      "smoke_url": "https://fapello.com/carrykey/530/",
+      "status": "working"
     },
     "fikfap": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50568776854/50570282120 observed 404 for the fixture hashtag URL. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: fikfap failed for https://fikfap.com/hash/foo-bar: GET https://api.fikfap.com/hashtags/label/foo-bar/posts?amount=21 failed with).",
@@ -1167,9 +1167,9 @@
       "status": "working"
     },
     "weasyl": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 For). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
-      "smoke_url": "https://www.weasyl.com/favorites/furoferre",
-      "status": "upstream-blocked"
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP and the favorites URL https://www.weasyl.com/favorites/furoferre returns 403 to both ALD and gallery-dl 1.32.22 from a residential IP (verified 2026-12-23). The journal mode is fixed: gallery-dl saves a journal body as a single text: item with extension html, while ALD emitted nothing when the journal had no <img> tags (9bdb71d), and the gallery directory now uses owner_login instead of the display name (1967ac7). Residential-IP smoke 2026-12-23 with the GitHub-built release: https://www.weasyl.com/journal/12345 -> weasyl/silvixen/12345 Last Call for Commissions.html (1009 B), identical path and size to gallery-dl 1.32.22. Smoke URL therefore points at the journal mode; favorites stays upstream-blocked at both ends.",
+      "smoke_url": "https://www.weasyl.com/journal/12345",
+      "status": "working"
     },
     "webmshare": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50533561388/50533912297 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",

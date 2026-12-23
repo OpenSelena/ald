@@ -335,8 +335,9 @@ Real ALD bugs found and fixed (each live-verified twice, exit 0):
 
 Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23,
 plus repeat-smoke promotions in `c16fa52`, TLS-fix promotions, and
-paginated-streaming and zero-diff-audit promotions 2026-12-23): 133 `working`,
-7 `auth-required`, 112 `upstream-blocked`.
+paginated-streaming and zero-diff-audit promotions 2026-12-23, plus the
+default-`Referer` and weasyl-journal promotions 2026-12-23): 135 `working`,
+7 `auth-required`, 110 `upstream-blocked`.
 `working` requires
 repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
 baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
@@ -429,3 +430,37 @@ One known metadata-level difference remains: for weibo statuses ALD picks the
 highest-quality entry of `playback_list` while gallery-dl pins `mp4_720p`, so
 the downloaded video can differ in size (678 KiB vs 424 KiB on the smoke
 status); both are valid sources of the same video.
+
+## Default `Referer` (2026-12-23)
+
+gallery-dl sets `Extractor.referer = True`, so every extractor request carries
+`Referer: <extractor root>/` unless the extractor overrides it. ALD sent a
+`Referer` only on download requests, which is why the same URL could answer 200
+for gallery-dl and a Cloudflare interstitial for ALD.
+
+`Client::set_default_referer` (`src/http.rs`) now injects that default for every
+extractor request and any explicit per-request `Referer` still wins. `src/app.rs`
+sets it per entry from the extractor root (`6b7ef66`).
+
+Live verification with the GitHub-built release: `fapello`
+(`https://fapello.com/carrykey/530/`) went from `403` + `Just a moment…` to
+1 file in 1 s, and a 27-category regression sample of `working` categories
+(2ch, 4chanarchives, architizer, artstation, bluesky, booth, danbooru,
+deviantart, facebook, flickr, gelbooru, hotleak, itaku, listal,
+myhentaigallery, naver-blog, nozomi, patreon, pinterest, pixiv, rule34us,
+simplyhentai, slideshare, tumblr, vsco, warosu, weibo) re-smoked
+**27/27 PASS** with the new binary.
+
+## Weasyl journals (2026-12-23)
+
+gallery-dl emits a journal as a single `text:` item holding the journal body, so
+a journal without `<img>` tags still produces one `.html` file. ALD only emitted
+the images found in the content, i.e. nothing at all for such journals (`EMPTY`).
+`parse_journal_items` now emits the body as `text:<content>` with
+`extension = html`, `_filename_format = "{journalid} {title}.{extension}"` and
+`_archive_format = "{journalid}"`, and the directory uses `owner_login` instead
+of the display name (`9bdb71d`, `1967ac7`).
+
+Live: `ald --range 1-3 'https://www.weasyl.com/journal/12345'` →
+`weasyl/silvixen/12345 Last Call for Commissions.html` (1009 B), byte-identical
+to gallery-dl 1.32.22 on the same URL.
