@@ -80,6 +80,7 @@ pub struct Client {
     tls12: bool,
     truststore: Option<PathBuf>,
     default_headers: Vec<(String, String)>,
+    default_referer: Arc<Mutex<Option<String>>>,
     retry_codes: Vec<u16>,
     ip_family: Option<IpFamily>,
     sleep_request_ms: Option<(u64, u64)>,
@@ -662,6 +663,7 @@ impl Client {
             tls12: opts.tls12,
             truststore: opts.truststore,
             default_headers,
+            default_referer: Arc::new(Mutex::new(None)),
             retry_codes: opts.retry_codes,
             ip_family: opts.ip_family,
             sleep_request_ms: opts.sleep_request_ms,
@@ -705,6 +707,7 @@ impl Client {
             tls12: self.tls12,
             truststore: self.truststore.clone(),
             default_headers,
+            default_referer: self.default_referer.clone(),
             retry_codes: scope.retry_codes,
             ip_family: self.ip_family,
             sleep_request_ms: self.sleep_request_ms,
@@ -735,6 +738,16 @@ impl Client {
         for (name, value) in &self.default_headers {
             if !has_header(&resolved, name) {
                 resolved.push((name.clone(), value.clone()));
+            }
+        }
+        if !has_header(&resolved, "Referer") {
+            let referer = self
+                .default_referer
+                .lock()
+                .ok()
+                .and_then(|guard| guard.clone());
+            if let Some(referer) = referer {
+                resolved.push(("Referer".to_string(), referer));
             }
         }
         if let Some(url) = url {
@@ -826,6 +839,16 @@ impl Client {
             bail!("network access is disabled in HTTP replay mode");
         }
         Ok(&self.http)
+    }
+
+    /// Set the `Referer` sent when a request does not provide one.
+    ///
+    /// Mirrors gallery-dl's default `referer` behaviour (`Extractor.referer`),
+    /// which sends `<root>/` for every extractor request.
+    pub fn set_default_referer(&self, referer: Option<String>) {
+        if let Ok(mut guard) = self.default_referer.lock() {
+            *guard = referer;
+        }
     }
 
     pub fn verify_tls_enabled(&self) -> bool {

@@ -940,8 +940,11 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         } else {
             None
         };
+        let entry_client = isolated_client.as_ref().unwrap_or(&scoped_client);
+        let origin = url.origin().ascii_serialization();
+        entry_client.set_default_referer((origin != "null").then(|| format!("{origin}/")));
         let entry_ctx = Ctx {
-            client: isolated_client.as_ref().unwrap_or(&scoped_client),
+            client: entry_client,
             config: &config,
         };
         let reverse_pages = config.extractor_bool(category, "page-reverse", config.page_reverse);
