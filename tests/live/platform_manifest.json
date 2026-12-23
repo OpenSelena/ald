@@ -72,9 +72,9 @@
       "status": "upstream-blocked"
     },
     "allporncomic": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: allporncomic failed for https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest: GET https://allporncomic.c).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: allporncomic failed for https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest: GET https://allporncomic.c). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "ao3": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 2 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. Timeout-retry (300s) still TIMEOUT 2026-12-22; direct probes return Cloudflare 429 bot-overload from this IP. Kept upstream-blocked.",
@@ -97,9 +97,9 @@
       "status": "upstream-blocked"
     },
     "artstation": {
-      "rationale": "Offline replay regressions cover Firefox/browser headers, Cache-Control, Cloudflare Polish no-cache image URLs, 8k upgrade, fallbacks, and request metrics; live Cloudflare status pending smoke. Installed-binary baseline smoke 2026-12-22: FAIL (height: 100vh; | width: 100vw; | ov).",
+      "rationale": "Offline replay regressions cover Firefox/browser headers, Cache-Control, Cloudflare Polish no-cache image URLs, 8k upgrade, fallbacks, and request metrics; live Cloudflare status pending smoke. Installed-binary baseline smoke 2026-12-22: FAIL (height: 100vh; | width: 100vw; | ov). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://artstn.co/p/LQVJr",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "aryion": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed empty success for the favorites smoke URL from the runner (guest login scrape yields no items). Installed-binary baseline smoke 2026-12-22: EMPTY (exit 0, no files).",
@@ -117,14 +117,14 @@
       "status": "working"
     },
     "behance": {
-      "rationale": "Live-verified 2026-12-20: smoke URL queued 11 URLs in GitHub smoke runs 50582545902/50583191843. Installed-binary baseline smoke 2026-12-22: FAIL (<body> | <script> | document.cookie = \"js).",
+      "rationale": "Live-verified 2026-12-20: smoke URL queued 11 URLs in GitHub smoke runs 50582545902/50583191843. Installed-binary baseline smoke 2026-12-22: FAIL (<body> | <script> | document.cookie = \"js). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://www.behance.net/alexstrohl",
       "status": "upstream-blocked"
     },
     "bellazon": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bellazon failed for https://www.bellazon.com/main/forum/3-actresses/: GET https://www.bellazon.com/main/forum/3-actresses/ faile).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bellazon failed for https://www.bellazon.com/main/forum/3-actresses/: GET https://www.bellazon.com/main/forum/3-actresses/ faile). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://www.bellazon.com/main/forum/3-actresses/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "bilibili": {
       "rationale": "Live-verified 2026-12-20: smoke URL queued 103 URLs in GitHub smoke runs 50582550838/50583584597. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -527,7 +527,7 @@
       "status": "upstream-blocked"
     },
     "khinsider": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: khinsider failed for https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii: GET https://downloads.khinsider.).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50540252206/50541937228 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: khinsider failed for https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii: GET https://downloads.khinsider.). After 2026-12-23 TLS alignment: EMPTY x2 (Cloudflare challenge page yields no items). Kept upstream-blocked.",
       "smoke_url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
       "status": "upstream-blocked"
     },
@@ -562,7 +562,7 @@
       "status": "working"
     },
     "listal": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: listal failed for https://www.listal.com/jim-carrey/pictures: GET https://www.listal.com/jim-carrey/pictures failed with 403 For).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: listal failed for https://www.listal.com/jim-carrey/pictures: GET https://www.listal.com/jim-carrey/pictures failed with 403 For). CF TLS wall passed after 2026-12-23 alignment fix, but smoke timed out twice at 180s (slow eager pagination; streaming out of scope). Kept upstream-blocked.",
       "smoke_url": "https://www.listal.com/jim-carrey/pictures",
       "status": "upstream-blocked"
     },
@@ -792,9 +792,9 @@
       "status": "working"
     },
     "picazor": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: picazor failed for https://picazor.com/en/kailey-mae: GET https://picazor.com/api/files/kailey-mae/sfiles?page=1 failed with 403).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582532041/50583181246 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: picazor failed for https://picazor.com/en/kailey-mae: GET https://picazor.com/api/files/kailey-mae/sfiles?page=1 failed with 403). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://picazor.com/en/kailey-mae",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pictoa": {
       "rationale": "Live-verified 2026-12-20: smoke URL queued 1 URL in GitHub smoke runs 50582532041/50583181246. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
@@ -972,7 +972,7 @@
       "status": "working"
     },
     "simplyhentai": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: simplyhentai failed for https://www.simply-hentai.com/2-mangas: GET https://api-v3.simply-hentai.com/v3/mangas?page=1 failed wit).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582555524/50583591502 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: simplyhentai failed for https://www.simply-hentai.com/2-mangas: GET https://api-v3.simply-hentai.com/v3/mangas?page=1 failed wit). CF TLS wall passed after 2026-12-23 alignment fix, but smoke timed out twice at 180s (slow eager pagination; streaming out of scope). Kept upstream-blocked.",
       "smoke_url": "https://www.simply-hentai.com/2-mangas",
       "status": "upstream-blocked"
     },
@@ -987,7 +987,7 @@
       "status": "upstream-blocked"
     },
     "slickpic": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50586197965/50586726490 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: slickpic failed for https://mattcrandall.slickpic.com/: GET https://mattcrandall.slickpic.com/gallery?viewer failed with 403 For).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50586197965/50586726490 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: slickpic failed for https://mattcrandall.slickpic.com/: GET https://mattcrandall.slickpic.com/gallery?viewer failed with 403 For). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://mattcrandall.slickpic.com/",
       "status": "upstream-blocked"
     },
@@ -1057,7 +1057,7 @@
       "status": "upstream-blocked"
     },
     "thehentaiworld": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: thehentaiworld failed for https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/: GET https://thehen).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582541324/50583186417 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: thehentaiworld failed for https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/: GET https://thehen). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
       "status": "upstream-blocked"
     },
@@ -1072,7 +1072,7 @@
       "status": "upstream-blocked"
     },
     "toyhouse": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: toyhouse failed for https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png: GET https://toyhou.se/~images/40).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: toyhouse failed for https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png: GET https://toyhou.se/~images/40). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
       "status": "upstream-blocked"
     },
@@ -1087,7 +1087,7 @@
       "status": "upstream-blocked"
     },
     "tungsten": {
-      "rationale": "Live-verified 2026-12-20: smoke URL reported working in GitHub smoke runs 50586202087/50586726490 (run 50586202087: extracted 239 items; run 50586726490: extracted 238 items). Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: tungsten failed for https://tungsten.run/model/9vHB2hNUdg/chroma: GET https://tungsten.run/model/9vHB2hNUdg/ failed with 403 For).",
+      "rationale": "Live-verified 2026-12-20: smoke URL reported working in GitHub smoke runs 50586202087/50586726490 (run 50586202087: extracted 239 items; run 50586726490: extracted 238 items). Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: tungsten failed for https://tungsten.run/model/9vHB2hNUdg/chroma: GET https://tungsten.run/model/9vHB2hNUdg/ failed with 403 For). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
       "status": "upstream-blocked"
     },
@@ -1117,7 +1117,7 @@
       "status": "upstream-blocked"
     },
     "urlgalleries": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed request failure for the gallery URL from the runner. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: urlgalleries failed for https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/: GET https://urlgalleries.c).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50563235890/50563911198 observed request failure for the gallery URL from the runner. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: urlgalleries failed for https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/: GET https://urlgalleries.c). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
       "status": "upstream-blocked"
     },
@@ -1147,9 +1147,9 @@
       "status": "working"
     },
     "vsco": {
-      "rationale": "Offline regressions cover gallery CDN URL rewriting, shared API headers/session, avatar GET redirect resolution, collection/space preloaded-state parsing, and video toggles; live status pending smoke. Installed-binary baseline smoke 2026-12-22: FAIL (<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![e).",
+      "rationale": "Offline regressions cover gallery CDN URL rewriting, shared API headers/session, avatar GET redirect resolution, collection/space preloaded-state parsing, and video toggles; live status pending smoke. Installed-binary baseline smoke 2026-12-22: FAIL (<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![e). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "wallhaven": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
@@ -1167,7 +1167,7 @@
       "status": "upstream-blocked"
     },
     "weasyl": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 For).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 For). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
       "smoke_url": "https://www.weasyl.com/favorites/furoferre",
       "status": "upstream-blocked"
     },
@@ -1217,9 +1217,9 @@
       "status": "working"
     },
     "xasiat": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50549567852/50549987941 observed 403 Forbidden from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![e).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50549567852/50549987941 observed 403 Forbidden from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> | <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![e). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
       "smoke_url": "https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "xenforo": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22: FAIL (failed /tmp/opencode/ald-smoke/files/xenforo/atfforum/1737485564664 png (224260)/224260_01_224260_1737485564664.png: GET https://allthefalle).",

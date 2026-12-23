@@ -1,0 +1,290 @@
+[
+ {
+  "category": "listal",
+  "run": 1,
+  "url": "https://www.listal.com/jim-carrey/pictures",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.1,
+  "error": ""
+ },
+ {
+  "category": "simplyhentai",
+  "run": 1,
+  "url": "https://www.simply-hentai.com/2-mangas",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.1,
+  "error": ""
+ },
+ {
+  "category": "bellazon",
+  "run": 1,
+  "url": "https://www.bellazon.com/main/forum/3-actresses/",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 164.2,
+  "error": ""
+ },
+ {
+  "category": "thehentaiworld",
+  "run": 1,
+  "url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.6,
+  "error": "failed /tmp/opencode/cfcl/thehentaiworld-1/thehentaiworld/Ciri and Shani \u2013 CEKC \u2013  The Witcher 3 (251992-1).php: GET https://thehentaiworld.com/wp-login.php?redirect_to=https%3A%2F%2Fthehentaiworld.com%2F3d-cgi-hentai-images%2Fciri-and-shani-cekc-the-witcher-3%2F returned 403 Forbidden: <!DOCTYPE ht"
+ },
+ {
+  "category": "urlgalleries",
+  "run": 1,
+  "url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 50.0,
+  "error": "failed /tmp/opencode/cfcl/urlgalleries-1/fappic/89nywrd17cru.jpg: GET https://fappic.com/8w2tgkh73bqw/89nywrd17cru.jpg returned unexpected HTML payload | done: 0 downloaded, 0 skipped, 1 failed"
+ },
+ {
+  "category": "vsco",
+  "run": 1,
+  "url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.9,
+  "error": ""
+ },
+ {
+  "category": "artstation",
+  "run": 1,
+  "url": "https://artstn.co/p/LQVJr",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 2.4,
+  "error": ""
+ },
+ {
+  "category": "behance",
+  "run": 1,
+  "url": "https://www.behance.net/alexstrohl",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.3,
+  "error": "<body> | <script> | document.cookie = \"js"
+ },
+ {
+  "category": "tungsten",
+  "run": 1,
+  "url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: tungsten failed for https://tungsten.run/model/9vHB2hNUdg/chroma: GET https://tungsten.run/model/9vHB2hNUdg/ failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "toyhouse",
+  "run": 1,
+  "url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: toyhouse failed for https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png: GET https://toyhou.se/~images/40587320 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; cha"
+ },
+ {
+  "category": "weasyl",
+  "run": 1,
+  "url": "https://www.weasyl.com/favorites/furoferre",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "xasiat",
+  "run": 1,
+  "url": "https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.7,
+  "error": ""
+ },
+ {
+  "category": "slickpic",
+  "run": 1,
+  "url": "https://mattcrandall.slickpic.com/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: slickpic failed for https://mattcrandall.slickpic.com/: GET https://mattcrandall.slickpic.com/gallery?viewer failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "khinsider",
+  "run": 1,
+  "url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
+  "verdict": "EMPTY",
+  "files": 0,
+  "elapsed": 0.6,
+  "error": ""
+ },
+ {
+  "category": "allporncomic",
+  "run": 1,
+  "url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 6.1,
+  "error": ""
+ },
+ {
+  "category": "picazor",
+  "run": 1,
+  "url": "https://picazor.com/en/kailey-mae",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 7.8,
+  "error": ""
+ },
+ {
+  "category": "listal",
+  "run": 2,
+  "url": "https://www.listal.com/jim-carrey/pictures",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.1,
+  "error": ""
+ },
+ {
+  "category": "simplyhentai",
+  "run": 2,
+  "url": "https://www.simply-hentai.com/2-mangas",
+  "verdict": "TIMEOUT",
+  "files": 0,
+  "elapsed": 180.1,
+  "error": ""
+ },
+ {
+  "category": "bellazon",
+  "run": 2,
+  "url": "https://www.bellazon.com/main/forum/3-actresses/",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 156.9,
+  "error": ""
+ },
+ {
+  "category": "thehentaiworld",
+  "run": 2,
+  "url": "https://thehentaiworld.com/3d-cgi-hentai-images/ciri-and-shani-cekc-the-witcher-3/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.4,
+  "error": "failed /tmp/opencode/cfcl/thehentaiworld-2/thehentaiworld/Ciri and Shani \u2013 CEKC \u2013  The Witcher 3 (251992-1).php: GET https://thehentaiworld.com/wp-login.php?redirect_to=https%3A%2F%2Fthehentaiworld.com%2F3d-cgi-hentai-images%2Fciri-and-shani-cekc-the-witcher-3%2F returned 403 Forbidden: <!DOCTYPE ht"
+ },
+ {
+  "category": "urlgalleries",
+  "run": 2,
+  "url": "https://urlgalleries.com/beautiesonearth/7893239/bianca-bell-alluring-smile/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 44.5,
+  "error": "failed /tmp/opencode/cfcl/urlgalleries-2/fappic/89nywrd17cru.jpg: GET https://fappic.com/8w2tgkh73bqw/89nywrd17cru.jpg returned unexpected HTML payload | done: 0 downloaded, 0 skipped, 1 failed"
+ },
+ {
+  "category": "vsco",
+  "run": 2,
+  "url": "https://vsco.co/erenyildiz/media/5d34b93ef632433030707ce2",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.4,
+  "error": ""
+ },
+ {
+  "category": "artstation",
+  "run": 2,
+  "url": "https://artstn.co/p/LQVJr",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.1,
+  "error": ""
+ },
+ {
+  "category": "behance",
+  "run": 2,
+  "url": "https://www.behance.net/alexstrohl",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 1.2,
+  "error": "<body> | <script> | document.cookie = \"js"
+ },
+ {
+  "category": "tungsten",
+  "run": 2,
+  "url": "https://tungsten.run/model/9vHB2hNUdg/chroma",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.2,
+  "error": "ald: error: tungsten failed for https://tungsten.run/model/9vHB2hNUdg/chroma: GET https://tungsten.run/model/9vHB2hNUdg/ failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "toyhouse",
+  "run": 2,
+  "url": "https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: toyhouse failed for https://f2.toyhou.se/file/f2-toyhou-se/images/40587320_TT1NaBUr3FLkS1p.png: GET https://toyhou.se/~images/40587320 failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; cha"
+ },
+ {
+  "category": "weasyl",
+  "run": 2,
+  "url": "https://www.weasyl.com/favorites/furoferre",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.3,
+  "error": "ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "xasiat",
+  "run": 2,
+  "url": "https://www.xasiat.com/albums/28156/photobook-2024-12-09-bomb/",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 1.6,
+  "error": ""
+ },
+ {
+  "category": "slickpic",
+  "run": 2,
+  "url": "https://mattcrandall.slickpic.com/",
+  "verdict": "FAIL",
+  "files": 0,
+  "elapsed": 0.2,
+  "error": "ald: error: slickpic failed for https://mattcrandall.slickpic.com/: GET https://mattcrandall.slickpic.com/gallery?viewer failed with 403 Forbidden: <!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equ"
+ },
+ {
+  "category": "khinsider",
+  "run": 2,
+  "url": "https://downloads.khinsider.com/game-soundtracks/album/horizon-riders-wii",
+  "verdict": "EMPTY",
+  "files": 0,
+  "elapsed": 0.5,
+  "error": ""
+ },
+ {
+  "category": "allporncomic",
+  "run": 2,
+  "url": "https://allporncomic.com/characters/princess-zeldab/page/2/?m_orderby=latest",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 7.2,
+  "error": ""
+ },
+ {
+  "category": "picazor",
+  "run": 2,
+  "url": "https://picazor.com/en/kailey-mae",
+  "verdict": "PASS",
+  "files": 1,
+  "elapsed": 18.0,
+  "error": ""
+ }
+]

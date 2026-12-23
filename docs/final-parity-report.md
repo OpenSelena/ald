@@ -334,8 +334,9 @@ Real ALD bugs found and fixed (each live-verified twice, exit 0):
   full-profile download verified: 286 files).
 
 Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23,
-plus repeat-smoke promotions in `c16fa52`): 110 `working`, 9
-`auth-required`, 133 `upstream-blocked`. `working` requires
+plus repeat-smoke promotions in `c16fa52` and TLS-fix promotions
+2026-12-23): 116 `working`, 9 `auth-required`, 127 `upstream-blocked`.
+`working` requires
 repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
 baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
 `upstream-blocked` pending repetition. Downgrades from `working` are limited
@@ -344,16 +345,18 @@ are recorded per-category in the manifest rationales.
 
 Remaining failure classes are upstream, not ALD parse bugs: Cloudflare/TLS
 fingerprint bot walls (same-minute Python/curl 200 vs ALD 403 with identical
-headers; captured ClientHellos show ALD's `native-tls` defaults differ from
-urllib3/curl — explicit cipher list, session_ticket extension, missing
-ALPN/padding — and `native-tls` exposes no cipher/ticket controls. Three
-further experiments also kept the 403s and were reverted: HTTP/1.1-only
-(`585ed57`), system-OpenSSL Linux builds (`5a8f482`), and a vendored
-`native-tls` patch setting CPython's cipher string + `NO_TICKET`
-(`fd39a1b`/`4b54200`, alone and combined with system OpenSSL in `39f3746` —
-ticket extension and, with the system library, supported groups then matched
-Python, but cipher order stayed different and ALPN/padding were still absent).
-Closing this class needs a custom TLS connector, not `native-tls` defaults.),
+headers; captured ClientHellos showed ALD's `native-tls` defaults differ from
+urllib3/curl — cipher order, session_ticket extension, missing ALPN/padding.
+Resolved 2026-12-23 (`ef54d4c`..`89da157`) with a vendored `native-tls` patch
+(security level 2, `NO_TICKET`, explicit Python-order cipher list),
+system OpenSSL on Linux-gnu, and reqwest `native-tls-alpn`+`http2` features:
+cipher order and supported groups now match Python exactly and ALPN is
+present (padding extension still absent, ALPN position differs). Live
+re-verification (double runs, `tests/live/cf-cluster-2026-12-23.json`)
+promoted allporncomic, picazor, bellazon, vsco, artstation, and xasiat to
+`working`; listal/simplyhentai now pass the TLS wall but time out on eager
+pagination, and tungsten/toyhouse/weasyl/slickpic/behance still fail their
+stricter bot walls.),
 dead instance APIs (misskey, mastodon,
 girlsreleased set API), dead fixtures (everia media, tiktok shortlink,
 lensdump adult gate), DNS failures (kemono.cr, media.128ducks.com), and
