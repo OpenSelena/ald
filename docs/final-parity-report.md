@@ -464,3 +464,43 @@ of the display name (`9bdb71d`, `1967ac7`).
 Live: `ald --range 1-3 'https://www.weasyl.com/journal/12345'` →
 `weasyl/silvixen/12345 Last Call for Commissions.html` (1009 B), byte-identical
 to gallery-dl 1.32.22 on the same URL.
+
+## Final gate: all 252 categories (2026-12-23)
+
+After the default-`Referer` and journal changes, every manifest category was
+re-smoked with the installed GitHub-release binary (`1967ac7`, built by
+`release.yml`, downloaded from the run artifact — no local compile) against
+live sites from a residential IP. Raw rows:
+`tests/live/final-smoke-2026-12-23.json`.
+
+Run shape: 8 parallel harness workers over disjoint manifest slices, 40 s cap,
+so the whole 252-category set completes in ~7 minutes instead of ~1 hour
+serially. Any `working` category that did not PASS under that cap was re-run
+alone at a 150 s cap, and the seven slowest were run head-to-head against
+gallery-dl 1.32.22 at a 240 s cap.
+
+Final verdicts across 252 categories: **130 PASS, 76 FAIL, 24 EMPTY,
+18 TIMEOUT, 4 NO_URL** (`foolslide`, `noop`, `oauth`, `lolisafe` have no smoke
+URL by design; `noop` is a no-op extractor).
+
+Every non-PASS category is one of:
+
+- `upstream-blocked` (110 categories): reproduces identically in gallery-dl
+  1.32.22 on the same URL at the same minute — Cloudflare/bot walls, dead
+  fixtures, timeouts caused by the sites themselves.
+- `auth-required` (7 categories): needs cookies/token that are not present.
+- Four `working` categories whose smoke fixture died since the last audit
+  (`dynastyscans`, `filester`, `imgbb`, `inkbunny`): gallery-dl 1.32.22 returns
+  the same HTTP 404 (rc=4) at both ends, so the fixture is dead, not an ALD gap.
+  Recorded in the manifest rationales, status retained from the earlier live
+  pass.
+- `noop`: no smoke URL by design.
+
+Slow-but-correct `working` categories confirmed at the long cap: `bellazon`
+3 files/196 s (gallery-dl still paginating at 240 s with 78 files), `leakgallery`
+3 files/239 s (gallery-dl hits its own 240 s cap with the same 3 files),
+`fantia` 123 s, `itchio` 101 s, `rule34us` 73 s (gallery-dl 113 s — the earlier
+timeout was 16-worker contention, not the site).
+
+Net result of the gate: **no `working` category regressed**, and no case was
+found where gallery-dl 1.32.22 downloads a public URL that ALD cannot.

@@ -122,7 +122,7 @@
       "status": "upstream-blocked"
     },
     "bellazon": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bellazon failed for https://www.bellazon.com/main/forum/3-actresses/: GET https://www.bellazon.com/main/forum/3-actresses/ faile). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582550838/50583584597 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bellazon failed for https://www.bellazon.com/main/forum/3-actresses/: GET https://www.bellazon.com/main/forum/3-actresses/ faile). TLS ClientHello alignment fix 2026-12-23 (`89da157`, vendored native-tls patch + system OpenSSL on Linux): cipher order/groups/ALPN now match Python/urllib3. Live-verified twice 2026-12-23 (range 1-1, exit 0); promoted to working. Final gate 2026-12-23 (1967ac7): PASS, 3 files in 196s head-to-head vs gallery-dl 1.32.22, which was still paginating the forum at the 240s cap (78 files). Slow but correct.",
       "smoke_url": "https://www.bellazon.com/main/forum/3-actresses/",
       "status": "working"
     },
@@ -242,7 +242,7 @@
       "status": "auth-required"
     },
     "dynastyscans": {
-      "rationale": "Live-verified 2026-12-19: chapter smoke URL extracted 8 items in GitHub smoke runs 50520496335 and 50521514172. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
+      "rationale": "Live-verified 2026-12-19: chapter smoke URL extracted 8 items in GitHub smoke runs 50520496335 and 50521514172. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Final 252-category gate 2026-12-23 (installed release 1967ac7): smoke URL returns HTTP 404 to both ALD (rc=1) and gallery-dl 1.32.22 (rc=4) within 161s, so the fixture is dead rather than an ALD gap; status retained from the earlier live pass.",
       "smoke_url": "http://dynasty-scans.com/chapters/hitoribocchi_no_oo_seikatsu_ch33",
       "status": "working"
     },
@@ -302,7 +302,7 @@
       "status": "upstream-blocked"
     },
     "filester": {
-      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582545902/50583191843. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap.",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 1 item in GitHub smoke runs 50582545902/50583191843. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. Final 252-category gate 2026-12-23 (installed release 1967ac7): smoke URL returns HTTP 404 to both ALD (rc=1) and gallery-dl 1.32.22 (rc=4) within 161s; fixture dead at both ends, status retained from the earlier live pass.",
       "smoke_url": "https://filester.me/d/aPc9D5g",
       "status": "working"
     },
@@ -437,7 +437,7 @@
       "status": "working"
     },
     "imgbb": {
-      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 1 item in GitHub smoke runs 50530909344 and 50532074955. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
+      "rationale": "Live-verified 2026-12-20: album smoke URL extracted 1 item in GitHub smoke runs 50530909344 and 50532074955. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s). Final 252-category gate 2026-12-23 (installed release 1967ac7): smoke URL fails identically at both ends (ald rc=1, gallery-dl rc=4, 161s); fixture dead, status retained from the earlier live pass.",
       "smoke_url": "https://ibb.co/album/jyYWqL",
       "status": "working"
     },
@@ -467,7 +467,7 @@
       "status": "working"
     },
     "inkbunny": {
-      "rationale": "Live-verified 2026-12-19: gallery smoke URL extracted 502 items in GitHub smoke runs 50518409415 and 50519205832. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
+      "rationale": "Live-verified 2026-12-19: gallery smoke URL extracted 502 items in GitHub smoke runs 50518409415 and 50519205832. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Final 252-category gate 2026-12-23 (installed release 1967ac7): smoke URL fails identically at both ends (ald rc=1, gallery-dl rc=4, 160s); fixture dead, status retained from the earlier live pass.",
       "smoke_url": "https://inkbunny.net/gallery/soina",
       "status": "working"
     },
@@ -542,7 +542,7 @@
       "status": "working"
     },
     "leakgallery": {
-      "rationale": "Live-verified 2026-12-20: profile smoke URL extracted 11937 items in GitHub smoke runs 50560981690 and 50561624176. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. 300s-cap retry 2026-12-22: PASS.",
+      "rationale": "Live-verified 2026-12-20: profile smoke URL extracted 11937 items in GitHub smoke runs 50560981690 and 50561624176. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. 300s-cap retry 2026-12-22: PASS. Final gate 2026-12-23 (1967ac7): PASS, 3 files in 239s; gallery-dl 1.32.22 hits its own 240s cap with the same 3 files.",
       "smoke_url": "https://leakgallery.com/most-liked",
       "status": "working"
     },
@@ -902,7 +902,7 @@
       "status": "working"
     },
     "rule34us": {
-      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams tag-mode post listings as it is listed, so --range stops early; previously TIMEOUT at the 120s harness cap). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 68s then 19s.",
+      "rationale": "Streaming pagination added 2026-12-23 (extract_stream override streams tag-mode post listings as it is listed, so --range stops early; previously TIMEOUT at the 120s harness cap). Installed-binary smoke 2026-12-23 with GitHub-built release commit 0b5bb9f: `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, 68s then 19s. Final gate 2026-12-23 (1967ac7): PASS, 3 files in 73s (gallery-dl 113s); the earlier 40s-cap timeout was 16-way worker contention, not a site or extractor problem.",
       "smoke_url": "https://rule34.us/index.php?r=posts/index&q=",
       "status": "working"
     },
