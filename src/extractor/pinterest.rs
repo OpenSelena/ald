@@ -199,6 +199,41 @@ fn pick_video_url(videos: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+fn pinimg_fallbacks(url: &str) -> Vec<String> {
+    let Some(rest) = url.strip_prefix("https://i.pinimg.com/originals/") else {
+        return Vec::new();
+    };
+    let Some((stem, ext)) = rest.rsplit_once('.') else {
+        return Vec::new();
+    };
+    if ext.eq_ignore_ascii_case("gif") || ext.eq_ignore_ascii_case("mp4") {
+        return Vec::new();
+    }
+    let base = format!("https://i.pinimg.com/originals/{stem}.");
+    let tries: [&str; 3] = if ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("jpeg") {
+        ["png", "webp", "jpg"]
+    } else {
+        ["jpg", "png", "webp"]
+    };
+    let mut out: Vec<String> = Vec::new();
+    for candidate in tries {
+        let full = format!("{base}{candidate}");
+        if full != url && !out.contains(&full) {
+            out.push(full);
+        }
+    }
+    out
+}
+
+fn video_fallback(pin_video: &Value, chosen: &str) -> Vec<String> {
+    pin_video
+        .pointer("/video_list/V_720P/url")
+        .and_then(Value::as_str)
+        .filter(|mp4| !chosen.ends_with(mp4))
+        .map(|mp4| vec![mp4.to_string()])
+        .unwrap_or_default()
+}
+
 fn extract_pin_items(
     pin: &Value,
     extra_fields: &BTreeMap<String, String>,
@@ -209,7 +244,7 @@ fn extract_pin_items(
         return;
     }
     let title = str_val(pin.get("title"));
-    let mut urls: Vec<(String, String, String)> = Vec::new();
+    let mut urls: Vec<(String, String, String, Vec<String>)> = Vec::new();
 
     if let Some(slots) = pin.pointer("/carousel_data/carousel_slots").and_then(Value::as_array) {
         for slot in slots {
@@ -218,7 +253,8 @@ fn extract_pin_items(
                 if let Some((size, img_obj)) = imgs.iter().next() {
                     if let Some(u) = img_obj.get("url").and_then(Value::as_str) {
                         let orig = u.replacen(&format!("/{size}/"), "/originals/", 1);
-                        urls.push((orig, sid.clone(), String::new()));
+                        let fallbacks = pinimg_fallbacks(&orig);
+                        urls.push((orig, sid.clone(), String::new(), fallbacks));
                     }
                 }
             }
@@ -240,24 +276,24 @@ fn extract_pin_items(
                     if let Some(v) = block.get("video") {
                         let vid = str_val(v.get("id"));
                         if let Some(vu) = pick_video_url(v) {
-                            urls.push((vu, vid, pid.clone()));
+                            let fallbacks = video_fallback(v, &vu);
+                            urls.push((vu, vid, pid.clone(), fallbacks));
                         }
                     } else if let Some(u) = block.pointer("/image/images/originals/url").and_then(Value::as_str) {
                         let mid = sig
                             .map(str::to_string)
                             .unwrap_or_else(|| str_val(block.get("id")));
-                        urls.push((u.to_string(), mid, pid.clone()));
+                        let fallbacks = pinimg_fallbacks(u);
+                        urls.push((u.to_string(), mid, pid.clone(), fallbacks));
                     } else if let Some(sig) = sig {
-                        urls.push((
-                            format!(
-                                "https://i.pinimg.com/originals/{}/{}/{}/{sig}.jpg",
-                                &sig[0..2],
-                                &sig[2..4],
-                                &sig[4..6]
-                            ),
-                            sig.to_string(),
-                            pid.clone(),
-                        ));
+                        let built = format!(
+                            "https://i.pinimg.com/originals/{}/{}/{}/{sig}.jpg",
+                            &sig[0..2],
+                            &sig[2..4],
+                            &sig[4..6]
+                        );
+                        let fallbacks = pinimg_fallbacks(&built);
+                        urls.push((built, sig.to_string(), pid.clone(), fallbacks));
                     }
                 }
             }
@@ -267,18 +303,20 @@ fn extract_pin_items(
     if urls.is_empty() {
         if let Some(videos) = pin.get("videos") {
             if let Some(vu) = pick_video_url(videos) {
-                urls.push((vu, String::new(), String::new()));
+                let fallbacks = video_fallback(videos, &vu);
+                urls.push((vu, String::new(), String::new(), fallbacks));
             }
         }
     }
     if urls.is_empty() {
         if let Some(orig) = pin.pointer("/images/orig/url").and_then(Value::as_str) {
-            urls.push((orig.to_string(), String::new(), String::new()));
+            let fallbacks = pinimg_fallbacks(orig);
+            urls.push((orig.to_string(), String::new(), String::new(), fallbacks));
         }
     }
 
     let count = urls.len();
-    for (idx, (media_url, media_id, page_id)) in urls.into_iter().enumerate() {
+    for (idx, (media_url, media_id, page_id, fallbacks)) in urls.into_iter().enumerate() {
         let is_hls = media_url.starts_with("ytdl:");
         let ext = if is_hls {
             "mp4".to_string()
@@ -296,6 +334,11 @@ fn extract_pin_items(
         fields.insert("extension".into(), ext);
         if is_hls {
             fields.insert("_ytdl_manifest".into(), "hls".into());
+        }
+        if !fallbacks.is_empty() {
+            if let Ok(raw) = serde_json::to_string(&fallbacks) {
+                fields.insert("_fallback".into(), raw);
+            }
         }
         for (key, value) in extra_fields {
             fields.insert(key.clone(), value.clone());
@@ -660,6 +703,42 @@ impl Extractor for PinterestExtractor {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn builds_pinimg_fallback_chain() {
+        let jpg = "https://i.pinimg.com/originals/bf/ee/47/bfee47.jpg";
+        assert_eq!(
+            pinimg_fallbacks(jpg),
+            vec![
+                "https://i.pinimg.com/originals/bf/ee/47/bfee47.png".to_string(),
+                "https://i.pinimg.com/originals/bf/ee/47/bfee47.webp".to_string(),
+            ]
+        );
+        let png = "https://i.pinimg.com/originals/bf/ee/47/bfee47.png";
+        assert_eq!(
+            pinimg_fallbacks(png),
+            vec![
+                "https://i.pinimg.com/originals/bf/ee/47/bfee47.jpg".to_string(),
+                "https://i.pinimg.com/originals/bf/ee/47/bfee47.webp".to_string(),
+            ]
+        );
+        assert!(pinimg_fallbacks("https://example.com/a.jpg").is_empty());
+        assert!(pinimg_fallbacks("https://i.pinimg.com/originals/bf/ee/47/x.gif").is_empty());
+    }
+
+    #[test]
+    fn pin_items_carry_fallbacks() {
+        let pin = json!({
+            "id": "1",
+            "images": { "orig": { "url": "https://i.pinimg.com/originals/ab/cd/ef/pic.jpg" } }
+        });
+        let mut out = Vec::new();
+        extract_pin_items(&pin, &BTreeMap::new(), &mut out);
+        let raw = out[0].fields.get("_fallback").expect("fallback recorded");
+        let list: Vec<String> = serde_json::from_str(raw).unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list[0].ends_with("pic.png"));
+    }
 
     #[test]
     fn matches_pinterest_urls() {

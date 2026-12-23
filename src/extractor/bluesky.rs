@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::extractor::{Ctx, Extractor, Extraction, MediaItem};
 
-const API: &str = "https://public.api.bsky.app/xrpc";
+const API: &str = "https://api.bsky.app/xrpc";
 
 #[derive(Default)]
 pub struct BlueskyExtractor {

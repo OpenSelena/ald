@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
+use tokio::sync::mpsc;
 use url::Url;
 
 use crate::extractor::{Ctx, Extraction, Extractor, MediaItem};
@@ -175,9 +176,16 @@ async fn fetch_nozomi_range(ctx: &Ctx<'_>, url: &str, pnum: u64) -> Result<Vec<u
         let range = format!("bytes={offset}-{}", offset.saturating_add(255));
         let bytes = ctx
             .client
-            .get_bytes(url, &[("Range", &range), ("Origin", ROOT)])
+            .get_bytes(
+                url,
+                &[
+                    ("Range", &range),
+                    ("Origin", ROOT),
+                    ("Accept-Encoding", "identity"),
+                ],
+            )
             .await?;
-        let chunk = decode_nozomi(&bytes);
+        let chunk = decode_nozomi(&bytes[..bytes.len().min(256)]);
         if chunk.is_empty() {
             break;
         }
@@ -188,6 +196,30 @@ async fn fetch_nozomi_range(ctx: &Ctx<'_>, url: &str, pnum: u64) -> Result<Vec<u
         offset = offset.saturating_add(256);
     }
     Ok(ids)
+}
+
+async fn stream_posts(
+    ctx: &Ctx<'_>,
+    listing_url: &str,
+    pnum: u64,
+    tx: &mpsc::UnboundedSender<MediaItem>,
+) -> Result<()> {
+    for id in fetch_nozomi_range(ctx, listing_url, pnum).await? {
+        let id = id.to_string();
+        let (last, mid) =
+            sharded_path(&id).ok_or_else(|| anyhow!("nozomi post {id}: invalid id"))?;
+        let json_url = format!("https://j.{CDN_DOMAIN}/post/{last}/{mid}/{id}.json");
+        let post = ctx
+            .client
+            .get_json(&json_url, &[("Origin", ROOT)])
+            .await?;
+        for item in post_json_to_items(&id, &post) {
+            if tx.send(item).is_err() {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
 }
 
 #[async_trait]
@@ -204,7 +236,36 @@ impl Extractor for NozomiExtractor {
         parse_mode(url).is_some()
     }
 
-        fn directory_format(&self) -> &'static str {
+        async fn extract_stream(
+        &self,
+        ctx: &Ctx<'_>,
+        url: Url,
+        tx: mpsc::UnboundedSender<MediaItem>,
+    ) -> Result<Vec<String>> {
+        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported nozomi URL"))?;
+        match mode {
+            Mode::Index { path, pnum } => {
+                stream_posts(ctx, &format!("{N_HOST}{path}"), pnum, &tx).await?;
+                Ok(Vec::new())
+            }
+            Mode::Tag { tags, pnum } => {
+                let enc = utf8_percent_encode(&tags, NON_ALPHANUMERIC).to_string();
+                stream_posts(ctx, &format!("{N_HOST}/nozomi/{enc}.nozomi"), pnum, &tx).await?;
+                Ok(Vec::new())
+            }
+            _ => {
+                let out = self.extract(ctx, url).await?;
+                for item in out.items {
+                    if tx.send(item).is_err() {
+                        break;
+                    }
+                }
+                Ok(out.queue)
+            }
+        }
+    }
+
+    fn directory_format(&self) -> &'static str {
         "{category}"
     }
 
