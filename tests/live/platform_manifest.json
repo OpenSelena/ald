@@ -87,9 +87,9 @@
       "status": "working"
     },
     "architizer": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: architizer failed for https://architizer.com/firms/olson-kundig/: GET https://architizer.com/firms/olson-kundig/?requesting_merl).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed Cloudflare 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: architizer failed for https://architizer.com/firms/olson-kundig/: GET https://architizer.com/firms/olson-kundig/?requesting_merl). Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the firm smoke URL PASS, 3 file(s); one repeat hit a transient retry-exhausted error that still saved 3 files, and two further direct runs exited 0 with 3 files each, so the pass repeats.",
       "smoke_url": "https://architizer.com/firms/olson-kundig/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "arena": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed 403 Automated access blocked from the API. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: arena failed for https://are.na/evan-collins-1522646491/cassette-futurism: GET https://api.are.na/v2/channels/cassette-futurism ).",
@@ -267,9 +267,9 @@
       "status": "upstream-blocked"
     },
     "facebook": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): public smoke URL extracted 7 item(s) without credentials. Status kept auth-required because protected resources still need login; GitHub datacenter-IP smoke remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Auth-batch live smoke 2026-12-22 with Firefox cookies: PASS. Kept auth-required (protected resources need session). Highlights pagination verified separately full download 2026-12-22 (286 files).",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): public smoke URL extracted 7 item(s) without credentials. Status kept auth-required because protected resources still need login; GitHub datacenter-IP smoke remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Auth-batch live smoke 2026-12-22 with Firefox cookies: PASS. Kept auth-required (protected resources need session). Highlights pagination verified separately full download 2026-12-22 (286 files). Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the public photos smoke URL PASS on two consecutive runs, 3 file(s) each, 7s, no cookies.",
       "smoke_url": "https://www.facebook.com/100064860875397/photos",
-      "status": "auth-required"
+      "status": "working"
     },
     "fanbox": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 1 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
@@ -682,9 +682,9 @@
       "status": "upstream-blocked"
     },
     "myhentaigallery": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: myhentaigallery failed for https://myhentaigallery.com/g/16247: GET https://myhentaigallery.com/g/16247 failed with 403 Forbidde).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582527414/50583176030 observed Cloudflare/403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: myhentaigallery failed for https://myhentaigallery.com/g/16247: GET https://myhentaigallery.com/g/16247 failed with 403 Forbidde). Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the gallery smoke URL PASS on two consecutive runs, 3 file(s) each, 1.4s (the Cloudflare wall now passes after the TLS ClientHello alignment).",
       "smoke_url": "https://myhentaigallery.com/g/16247",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "myportfolio": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50543044524/50543595828 observed 7 queued URLs then a failed request on the second run (inconsistent). Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): queued 7 URL(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -762,9 +762,9 @@
       "status": "working"
     },
     "patreon": {
-      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 was inconsistent (1 of 2 runs working) with the GitHub-built binary; needs re-test before any status change. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Auth-batch live smoke 2026-12-22 with Firefox cookies: PASS. Kept auth-required.",
+      "rationale": "Requires authenticated cookies, session, guest-token, or API credentials for protected resources. Local residential-IP smoke 2026-12-20 was inconsistent (1 of 2 runs working) with the GitHub-built binary; needs re-test before any status change. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s). Auth-batch live smoke 2026-12-22 with Firefox cookies: PASS. Kept auth-required. Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the creator smoke URL PASS on two consecutive runs, 3 file(s) each, 4s, no cookies.",
       "smoke_url": "https://www.patreon.com/c/koveliana",
-      "status": "auth-required"
+      "status": "working"
     },
     "pexels": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50557145824/50557938438 observed User Not Found for the fixture user URL. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: pexels failed for https://www.pexels.com/@109764575: GET https://www.pexels.com/en-us/api/v3/users/109764575/media/recent?page=1).",
@@ -992,9 +992,9 @@
       "status": "upstream-blocked"
     },
     "slideshare": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50549567852/50549987941 observed missing __NEXT_DATA__ after the site layout changed. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: slideshare failed for https://www.slideshare.net/Slideshare/get-started-with-slide-share: slideshare __NEXT_DATA__ missing). Both ALD (`__NEXT_DATA__` missing) and gallery-dl (JSONDecodeError) fail on current page 2026-12-22; upstream layout change.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50549567852/50549987941 observed missing __NEXT_DATA__ after the site layout changed. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: slideshare failed for https://www.slideshare.net/Slideshare/get-started-with-slide-share: slideshare __NEXT_DATA__ missing). Both ALD (`__NEXT_DATA__` missing) and gallery-dl (JSONDecodeError) fail on current page 2026-12-22; upstream layout change. Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the smoke URL PASS on two consecutive runs, 3 file(s) each, ~1s (the `__NEXT_DATA__` layout is now parsed).",
       "smoke_url": "https://www.slideshare.net/Slideshare/get-started-with-slide-share",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "smugmug": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50582545902/50583191843 observed HTTP 404 (resource missing or changed). Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: smugmug failed for https://tdm.smugmug.com/: GET https://api.smugmug.com/api/v2/user/tdm!albums?start=1&count=100&APIKey=RCVHDGj).",
@@ -1162,9 +1162,9 @@
       "status": "working"
     },
     "warosu": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 21 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22: FAIL (done: 2 downloaded, 0 skipped, 1 failed | saved /tmp/opencode/ald-smoke/files/warosu/warosu/fa/18460691 - /Ry93rvltVHoO+99N0GPSTg Ry93rvltVH).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50570955836/50572620522 observed Cloudflare 403 from the runner IP. Local residential-IP smoke 2026-12-20 (2/2 runs, GitHub-built binary, no local compile): extracted 21 item(s). Status kept upstream-blocked because the GitHub datacenter-IP smoke reference remains blocked. Installed-binary baseline smoke 2026-12-22: FAIL (done: 2 downloaded, 0 skipped, 1 failed | saved /tmp/opencode/ald-smoke/files/warosu/warosu/fa/18460691 - /Ry93rvltVHoO+99N0GPSTg Ry93rvltVH). Full re-audit 2026-12-23 with the installed GitHub-built release (commit b33aad4): `ald --range 1-3` on the thread smoke URL PASS on two consecutive runs, 3 file(s) each, <1s.",
       "smoke_url": "https://warosu.org/fa/thread/18460691",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "weasyl": {
       "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50518409415/50519205832 observed 403 from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weasyl failed for https://www.weasyl.com/favorites/furoferre: GET https://www.weasyl.com/favorites/furoferre failed with 403 For). After 2026-12-23 TLS alignment: still FAIL x2 (see baseline rationale; stricter bot wall / login / hotlink protection). Kept upstream-blocked.",
