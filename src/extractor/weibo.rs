@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -65,8 +65,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
     }
 }
 
-async fn ensure_visitor_cookies(ctx: &Ctx<'_>, referer_url: &str) {
-    if ctx.client.cookie_value(ROOT, "SUB").is_some()
+async fn ensure_visitor_cookies(ctx: &Ctx<'_>, referer_url: &str, force: bool) {
+    if !force
+        && ctx.client.cookie_value(ROOT, "SUB").is_some()
         && ctx.client.cookie_value(ROOT, "SUBP").is_some()
     {
         return;
@@ -116,6 +117,25 @@ async fn ensure_visitor_cookies(ctx: &Ctx<'_>, referer_url: &str) {
         .client
         .get_text(&format!("https://passport.weibo.com/visitor/visitor?{qs}"), &[])
         .await;
+}
+
+async fn status_json(ctx: &Ctx<'_>, url: &str) -> Result<Value> {
+    let headers = [("Referer", ROOT)];
+    let (status, body) = ctx.client.get_text_status(url, &headers).await?;
+    let parsed = if (200..300).contains(&status) {
+        serde_json::from_str::<Value>(&body).ok()
+    } else {
+        None
+    };
+    if let Some(value) = parsed {
+        return Ok(value);
+    }
+    ensure_visitor_cookies(ctx, ROOT, true).await;
+    let (status, body) = ctx.client.get_text_status(url, &headers).await?;
+    if !(200..300).contains(&status) {
+        bail!("GET {url} failed with status {status}");
+    }
+    serde_json::from_str(&body).with_context(|| format!("invalid JSON from {url}"))
 }
 
 fn best_video_url(media_info: &Value) -> String {
@@ -346,7 +366,7 @@ impl Extractor for WeiboExtractor {
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Weibo URL"))?;
-        ensure_visitor_cookies(ctx, url.as_str()).await;
+        ensure_visitor_cookies(ctx, url.as_str(), false).await;
 
         let videos = ctx
             .config
@@ -386,13 +406,9 @@ impl Extractor for WeiboExtractor {
         let mut items = Vec::new();
         match mode {
             Mode::Status { status_id } => {
-                let status = ctx
-                    .client
-                    .get_json(
-                        &format!("{ROOT}/ajax/statuses/show?id={status_id}&isGetLongText=true"),
-                        &[],
-                    )
-                    .await?;
+                let url =
+                    format!("{ROOT}/ajax/statuses/show?id={status_id}&isGetLongText=true");
+                let status = status_json(ctx, &url).await?;
                 if status.get("ok").and_then(Value::as_i64) != Some(1) {
                     bail!("weibo status {status_id} not found");
                 }
