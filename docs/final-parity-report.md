@@ -335,8 +335,8 @@ Real ALD bugs found and fixed (each live-verified twice, exit 0):
 
 Manifest statuses updated from this evidence (`reviewed_at` 2026-12-23,
 plus repeat-smoke promotions in `c16fa52`, TLS-fix promotions, and
-paginated-streaming promotions 2026-12-23): 123 `working`, 9 `auth-required`,
-120 `upstream-blocked`.
+paginated-streaming and zero-diff-audit promotions 2026-12-23): 133 `working`,
+7 `auth-required`, 112 `upstream-blocked`.
 `working` requires
 repeated live PASS evidence (prior local/GitHub evidence plus a 2026-12-22
 baseline PASS, or two post-fix PASS runs); single-run PASS rows stay
@@ -397,3 +397,35 @@ request builder fail with `builder error` on every file. Referers are now
 percent-encoded at the source and the downloader falls back to a normalised URL
 when a header value is not valid ASCII (`src/downloader.rs`,
 `src/extractor/simplyhentai.rs`, `0b5bb9f`).
+
+## Zero-diff audit (2026-12-23)
+
+Goal: find every category where gallery-dl 1.32.22 downloads a public URL but
+ALD does not. Method: after the streaming and TLS work landed, all 129
+non-`working` manifest categories were re-smoked with the installed
+GitHub-built binary (`ald --range 1-3 <smoke_url>`, 90s cap, three parallel
+chunks): PASS 6, FAIL 78, EMPTY 23, TIMEOUT 19, NO_URL 3. Every non-PASS row
+was then run through gallery-dl 1.32.22 with the same URL and range and the
+same residential IP: gallery-dl passed on only **four** of them, so those four
+were the remaining ALD gaps. Six additional categories (patreon, facebook,
+warosu, myhentaigallery, slideshare, architizer) passed at both ends and were
+promoted; every other failure reproduced in gallery-dl as well (Cloudflare
+challenge/403, dead or empty APIs, timeouts caused by the sites themselves).
+
+The four real gaps, all fixed and live-verified three times each with the
+GitHub-built release:
+
+| category | ALD before | gallery-dl 1.32.22 | cause | fix |
+| --- | --- | --- | --- | --- |
+| `pinterest` | FAIL on every file (`originals/<sig>.jpg` 404) | 3 files | no pinimg fallback chain | `788f36d`: `.jpg` falls back to `.png`/`.webp`, other extensions to `.jpg`/`.png`/`.webp`, HLS video to `V_720P` (gallery-dl `_extract_image` parity) |
+| `bluesky` | 403 on hashtag search | 3 files | `public.api.bsky.app` now 403s `app.bsky.feed.searchPosts`; gallery-dl uses `api.bsky.app` | `788f36d`: public host switched to `api.bsky.app` |
+| `nozomi` | TIMEOUT, 117M queued URLs | 3 files (26s) | ranged index request sent compressible `Accept-Encoding`, so the CDN ignored `Range` and returned the whole 117,394,388-byte index four times | `788f36d`: `Accept-Encoding: identity`, decode only the requested 256-byte chunk, stream post items inline |
+| `weibo` | 403 `{"error":"Forbidden"}` on `ajax/statuses/show` | 1 file | status request sent without `Referer`, so weibo returned 403 instead of redirecting into the Sina visitor system | `c3319f4`: send `Referer: https://weibo.com/` and retry once with a forced visitor-cookie refresh |
+
+Live results after the fixes (`ald --range 1-3`, residential IP, installed
+release `c6028ef`/`c3319f4`): pinterest 3 files 1–3s, bluesky 3 files ~22s,
+nozomi 3 files 4–9s, weibo 1 file 3–4s — all exit 0 on three consecutive runs.
+One known metadata-level difference remains: for weibo statuses ALD picks the
+highest-quality entry of `playback_list` while gallery-dl pins `mp4_720p`, so
+the downloaded video can differ in size (678 KiB vs 424 KiB on the smoke
+status); both are valid sources of the same video.

@@ -137,9 +137,9 @@
       "status": "working"
     },
     "bluesky": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50472767468 observed 403 from public.api.bsky.app for the hashtag search URL from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bluesky failed for https://bsky.app/hashtag/nature: GET https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=%23nature&l).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline. GitHub smoke run 50472767468 observed 403 from public.api.bsky.app for the hashtag search URL from the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: bluesky failed for https://bsky.app/hashtag/nature: GET https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=%23nature&l). Zero-diff audit 2026-12-23: gallery-dl 1.32.22 downloaded the hashtag smoke URL while ALD got 403. Cause: `public.api.bsky.app` now returns 403 for `app.bsky.feed.searchPosts` (other endpoints unaffected), while gallery-dl uses `api.bsky.app`. Switched the public host to `api.bsky.app` in `788f36d`. Installed-binary verification 2026-12-23 with the GitHub-built release (`c6028ef`): `ald --range 1-3` PASS on three consecutive runs, 3 file(s) each, ~22s.",
       "smoke_url": "https://bsky.app/hashtag/nature",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "boosty": {
       "rationale": "Live-verified 2026-12-20: post smoke URL extracted 1 item in GitHub smoke run 50526510124; earlier homepage URL runs 50525141843/50525584903 returned 401. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
@@ -732,9 +732,9 @@
       "status": "working"
     },
     "nozomi": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke run 50586193542 was cancelled after ~82s while extracting the nozomi.la home URL (request did not complete within runner limits); earlier grouped smoke attempts also timed out on this URL. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap.",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke run 50586193542 was cancelled after ~82s while extracting the nozomi.la home URL (request did not complete within runner limits); earlier grouped smoke attempts also timed out on this URL. Installed-binary baseline smoke 2026-12-22: TIMEOUT at 120s harness cap. Zero-diff audit 2026-12-23: gallery-dl 1.32.22 finished the index smoke URL in 26s while ALD timed out - the ranged index request was sent with a compressible Accept-Encoding, so the CDN ignored `Range` and returned the whole 117,394,388-byte index on each of 4 chunk requests (117M queued URLs). Fixed in `788f36d`: request `Accept-Encoding: identity`, decode only the requested 256-byte chunk, and stream post items inline (so `--range` stops early). Installed-binary verification 2026-12-23 with the GitHub-built release (`c6028ef`): `ald --range 1-3` PASS on three consecutive runs, 3 file(s) each, 4-9s.",
       "smoke_url": "https://nozomi.la/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "nsfwalbum": {
       "rationale": "Live-verified 2026-12-20: smoke URL extracted 51 items in GitHub smoke runs 50582541324/50583186417. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 3 file(s).",
@@ -812,9 +812,9 @@
       "status": "upstream-blocked"
     },
     "pinterest": {
-      "rationale": "Live-verified 2026-12-20: smoke URL extracted 10 items in GitHub smoke runs 50582555524/50583591502. Installed-binary baseline smoke 2026-12-22: FAIL (failed /tmp/opencode/ald-smoke/files/pinterest/pinterest/pinterest_851532242064221228_9940a6d34ff095b74112891db45ed760.jpg: GET https://i.pi).",
+      "rationale": "Live-verified 2026-12-20: smoke URL extracted 10 items in GitHub smoke runs 50582555524/50583591502. Installed-binary baseline smoke 2026-12-22: FAIL (failed /tmp/opencode/ald-smoke/files/pinterest/pinterest/pinterest_851532242064221228_9940a6d34ff095b74112891db45ed760.jpg: GET https://i.pi). Zero-diff audit 2026-12-23: gallery-dl 1.32.22 downloaded the smoke pin while ALD failed every file on the signature-derived `originals/*.jpg` URL. Cause: ALD had no pinimg fallback chain. Fixed in `788f36d` (gallery-dl `_extract_image` parity: `originals/<sig>.jpg` falls back to `.png`/`.webp`, other extensions fall back to `.jpg`/`.png`/`.webp`, HLS videos fall back to `V_720P`). Installed-binary verification 2026-12-23 with the GitHub-built release (`c6028ef`): `ald --range 1-3` PASS on three consecutive runs, 3 file(s) each, 1-3s.",
       "smoke_url": "https://jp.pinterest.com/pin/851532242064221228/",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "pixeldrain": {
       "rationale": "Live-verified 2026-12-19: folder smoke URL extracted 1 item in GitHub smoke runs 50523267332 and 50523922307. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
@@ -1192,9 +1192,9 @@
       "status": "upstream-blocked"
     },
     "weibo": {
-      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50534739862/50536360182 observed 403 Forbidden from weibo.com ajax status endpoint for the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weibo failed for https://m.weibo.cn/5746766133/4339748116375525: GET https://weibo.com/ajax/statuses/show?id=4339748116375525&is).",
+      "rationale": "Pending live verification against the pinned gallery-dl 1.32.22 baseline; no reviewed live pass recorded yet. GitHub smoke runs 50534739862/50536360182 observed 403 Forbidden from weibo.com ajax status endpoint for the runner IP. Installed-binary baseline smoke 2026-12-22: FAIL (ald: error: weibo failed for https://m.weibo.cn/5746766133/4339748116375525: GET https://weibo.com/ajax/statuses/show?id=4339748116375525&is). Zero-diff audit 2026-12-23: gallery-dl 1.32.22 downloaded the status smoke URL while ALD got `403 {\"error\":\"Forbidden\"}` from `weibo.com/ajax/statuses/show`. Cause: the status request was sent without a `Referer` (weibo answers 403 instead of redirecting into the Sina visitor system) and the visitor cookies were never re-acquired. Fixed in `c3319f4`: send `Referer: https://weibo.com/` and retry once with a forced Sina visitor-cookie refresh. Installed-binary verification 2026-12-23 with the GitHub-built release (`c3319f4`): `ald --range 1-3` PASS on three consecutive runs, 1 file (the status has a single video), 3-4s.",
       "smoke_url": "https://m.weibo.cn/5746766133/4339748116375525",
-      "status": "upstream-blocked"
+      "status": "working"
     },
     "whyp": {
       "rationale": "Live-verified 2026-12-20: track smoke URL extracted 1 item in GitHub smoke runs 50533561388 and 50533912297. Installed-binary baseline smoke 2026-12-22 (`ald --range 1-3`, residential IP): PASS, 1 file(s).",
