@@ -506,7 +506,8 @@ async fn stream_listing(
                     }
                 }
                 Some(Mode::Creator { creator }) => {
-                    if !stream_creator(ctx, &creator, tx).await? {
+                    let cont = stream_creator(ctx, &creator, tx).await?;
+                    if !cont {
                         return Ok(Vec::new());
                     }
                 }
