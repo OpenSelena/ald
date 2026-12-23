@@ -489,11 +489,14 @@ Every non-PASS category is one of:
   1.32.22 on the same URL at the same minute — Cloudflare/bot walls, dead
   fixtures, timeouts caused by the sites themselves.
 - `auth-required` (7 categories): needs cookies/token that are not present.
-- Four `working` categories whose smoke fixture died since the last audit
-  (`dynastyscans`, `filester`, `imgbb`, `inkbunny`): gallery-dl 1.32.22 returns
-  the same HTTP 404 (rc=4) at both ends, so the fixture is dead, not an ALD gap.
-  Recorded in the manifest rationales, status retained from the earlier live
-  pass.
+- Four `working` categories that failed on the residential IP only because the
+  local ISP drops TCP 443 to their hosts (`dynastyscans` 178.32.75.192,
+  `filester` 186.2.163.129, `imgbb` 5.231.79.2, `inkbunny` 149.202.66.170):
+  `/dev/tcp` and `curl` both time out, and gallery-dl 1.32.22 fails identically.
+  Re-verified from a GitHub runner the same day (smoke run `51280995496`):
+  ALD extracted 8 items (`dynastyscans`), 1 (`filester`), 1 (`imgbb`) and 502
+  (`inkbunny`), all `observed=working, matched=true` in under 4 s. Network-level
+  block, not a dead fixture and not an ALD gap.
 - `noop`: no smoke URL by design.
 
 Slow-but-correct `working` categories confirmed at the long cap: `bellazon`
