@@ -36,11 +36,6 @@ fn nextid_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"\?[^\s"']*nextid=(\d+)"#).unwrap())
 }
 
-fn journal_img_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"<img[^>]+src=["']([^"']+)["']"#).unwrap())
-}
-
 fn is_host(url: &Url) -> bool {
     matches!(
         url.host_str().map(|h| h.to_ascii_lowercase()).as_deref(),
@@ -230,41 +225,35 @@ fn parse_journal_items(journal: &Value, id: &str) -> Vec<MediaItem> {
         .get("content")
         .and_then(Value::as_str)
         .unwrap_or("");
+    let date = journal
+        .get("posted_at")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
 
-    let mut urls = Vec::new();
-    let mut seen = HashSet::new();
-    for caps in journal_img_re().captures_iter(content) {
-        let u = join_url(ROOT, &caps[1]);
-        if seen.insert(u.clone()) {
-            urls.push(u);
-        }
+    // gallery-dl saves the journal body itself (`Message.Url` + `html`), so a
+    // journal without images is still one file.
+    let mut fields = BTreeMap::new();
+    fields.insert("category".into(), "weasyl".into());
+    fields.insert("id".into(), format!("journal_{id}"));
+    fields.insert("journalid".into(), id.to_string());
+    fields.insert("owner_login".into(), user.clone());
+    fields.insert("_filename_format".into(), "{journalid} {title}.{extension}".into());
+    fields.insert("_archive_format".into(), "{journalid}".into());
+    fields.insert("title".into(), title.clone());
+    fields.insert("user".into(), user);
+    if !date.is_empty() {
+        fields.insert("date".into(), date);
     }
-
-    let count = urls.len();
-    let mut items = Vec::with_capacity(count);
-    for (idx, media_url) in urls.into_iter().enumerate() {
-        let num = idx + 1;
-        let ext = extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string());
-        let mut fields = BTreeMap::new();
-        fields.insert("category".into(), "weasyl".into());
-        fields.insert("id".into(), format!("journal_{id}"));
-        fields.insert("journalid".into(), id.to_string());
-        fields.insert("owner_login".into(), user.clone());
-        fields.insert("_filename_format".into(), "{journalid} {title}.{extension}".into());
-        fields.insert("_archive_format".into(), "{journalid}".into());
-        fields.insert("title".into(), title.clone());
-        fields.insert("user".into(), user.clone());
-        fields.insert("num".into(), num.to_string());
-        fields.insert("count".into(), count.to_string());
-        fields.insert("filename".into(), format!("weasyl_journal_{id}_{num:02}"));
-        fields.insert("extension".into(), ext);
-        items.push(MediaItem {
-            url: media_url,
-            fields,
-            referer: Some(format!("{ROOT}/journal/{id}")),
-        });
-    }
-    items
+    fields.insert("num".into(), "1".into());
+    fields.insert("count".into(), "1".into());
+    fields.insert("extension".into(), "html".into());
+    fields.insert("filename".into(), format!("weasyl_journal_{id}"));
+    vec![MediaItem {
+        url: format!("text:{content}"),
+        fields,
+        referer: Some(format!("{ROOT}/journal/{id}")),
+    }]
 }
 
 fn scrape_submission_links(html: &str, seen: &mut HashSet<String>) -> Vec<String> {
