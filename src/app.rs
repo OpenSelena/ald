@@ -707,17 +707,17 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         .map(|s| TagFilter::parse(s, false));
     let date_after = config.date_after.as_deref().and_then(parse_date_epoch);
     let date_before = config.date_before.as_deref().and_then(parse_date_epoch);
-    let mut file_range = config
+    let file_range_template = config
         .range
         .as_deref()
         .map(RangeMatcher::parse)
         .transpose()?;
-    let mut post_range = config
+    let post_range_template = config
         .post_range
         .as_deref()
         .map(RangeMatcher::parse)
         .transpose()?;
-    let mut child_range = config
+    let child_range_template = config
         .chapter_range
         .as_deref()
         .map(RangeMatcher::parse)
@@ -779,7 +779,6 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         failed: 0,
         any_tasks: false,
         stop_run: false,
-        range_exhausted: false,
     };
     let abort_limit = config.terminate_after.or(config.abort_after);
 
@@ -799,9 +798,12 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         })
         .collect();
     while let Some(entry) = pending.pop_front() {
-        if dl_state.stop_run || dl_state.range_exhausted {
+        if dl_state.stop_run {
             break;
         }
+        let mut file_range = file_range_template.clone();
+        let mut post_range = post_range_template.clone();
+        let mut child_range = child_range_template.clone();
         let raw = entry.url.clone();
         if !visited.insert(raw.clone()) {
             continue;
@@ -1199,7 +1201,6 @@ struct DownloadLoopState {
     failed: usize,
     any_tasks: bool,
     stop_run: bool,
-    range_exhausted: bool,
 }
 
 struct StreamConsumeCtx<'a> {
@@ -1486,7 +1487,6 @@ async fn consume_entry_stream(
                         RangeDecision::Match => {}
                         RangeDecision::Skip => continue,
                         RangeDecision::Stop => {
-                            state.dl_state.range_exhausted = true;
                             rx_open = false;
                             rx.close();
                             continue;
@@ -1503,7 +1503,6 @@ async fn consume_entry_stream(
                         RangeDecision::Match => {}
                         RangeDecision::Skip => continue,
                         RangeDecision::Stop => {
-                            state.dl_state.range_exhausted = true;
                             rx_open = false;
                             rx.close();
                             continue;
@@ -1826,5 +1825,154 @@ mod tests {
             &fields,
         );
         assert_eq!(dest, PathBuf::from("/tmp/base/none/none/42_none.jpg"));
+    }
+
+    #[tokio::test]
+    async fn ranges_stop_only_current_entry() {
+        let cli = Cli::parse_from(["ald", "--ignore-config", "--dump-json", "--range", "1-2"]);
+        let cfg = RuntimeConfig::from_cli(&cli).unwrap();
+        let client = build_http_client(&HttpOptions::default(), None).unwrap();
+        let opts = Arc::new(DownloadOptions::default());
+        let entry = QueueEntry::default();
+        let archive_table = None;
+        let stream_ctx = StreamConsumeCtx {
+            config: &cfg,
+            client: &client,
+            archive: None,
+            opts: &opts,
+            abort_limit: None,
+            category: "site",
+            raw_category: "site",
+            extractor_name: "site",
+            entry: &entry,
+            dir_fmt: "{category}",
+            file_fmt: "{id}.jpg",
+            archive_fmt: "{id}",
+            archive_prefix: "",
+            archive_table: &archive_table,
+            tags_whitelist: None,
+            tags_blacklist: None,
+            date_after: None,
+            date_before: None,
+            print_only: false,
+            print_and_action_prepare: &[],
+            follow_tmpl: None,
+            raw_input: "https://example.com/",
+        };
+        let template = RangeMatcher::parse("1-2").unwrap();
+        let mut dump_records = Vec::new();
+        let mut printed_keywords = HashSet::new();
+        let mut post_batches = Vec::new();
+        let mut post_seen_dirs = HashSet::new();
+        let mut action_status = 0;
+        let mut exit_override = None;
+        let mut dl_state = DownloadLoopState {
+            downloaded: 0,
+            skipped: 0,
+            skip_streak: 0,
+            last_scope: None,
+            compare_equal_streak: 0,
+            failed: 0,
+            any_tasks: false,
+            stop_run: false,
+        };
+
+        for scope_id in 0..2 {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            for n in 1..=4 {
+                tx.send(extractor::MediaItem {
+                    url: format!("https://cdn.example/{scope_id}/{n}.jpg"),
+                    fields: BTreeMap::from([("id".into(), format!("{scope_id}-{n}"))]),
+                    referer: None,
+                })
+                .unwrap();
+            }
+            drop(tx);
+            let mut file_range = Some(template.clone());
+            let mut post_range = None;
+            let mut state = StreamRangeState {
+                file_range: &mut file_range,
+                post_range: &mut post_range,
+                dump_records: &mut dump_records,
+                printed_keywords: &mut printed_keywords,
+                post_batches: &mut post_batches,
+                post_seen_dirs: &mut post_seen_dirs,
+                action_status: &mut action_status,
+                exit_override: &mut exit_override,
+                dl_state: &mut dl_state,
+            };
+            consume_entry_stream(&stream_ctx, &mut state, rx, scope_id)
+                .await
+                .unwrap();
+        }
+
+        let urls: Vec<&str> = dump_records
+            .iter()
+            .filter_map(|r| r.get("url").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            urls,
+            vec![
+                "https://cdn.example/0/1.jpg",
+                "https://cdn.example/0/2.jpg",
+                "https://cdn.example/1/1.jpg",
+                "https://cdn.example/1/2.jpg",
+            ]
+        );
+        assert!(!dl_state.stop_run);
+
+        dump_records.clear();
+        let post_template = RangeMatcher::parse("1-2").unwrap();
+        for scope_id in 0..2 {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            for post_id in 1..=3 {
+                for file_idx in 1..=2 {
+                    tx.send(extractor::MediaItem {
+                        url: format!("https://cdn.example/p/{scope_id}/{post_id}/{file_idx}.jpg"),
+                        fields: BTreeMap::from([
+                            ("post_id".into(), format!("{scope_id}-{post_id}")),
+                            ("id".into(), format!("{scope_id}-{post_id}-{file_idx}")),
+                        ]),
+                        referer: None,
+                    })
+                    .unwrap();
+                }
+            }
+            drop(tx);
+            let mut file_range = None;
+            let mut post_range = Some(post_template.clone());
+            let mut state = StreamRangeState {
+                file_range: &mut file_range,
+                post_range: &mut post_range,
+                dump_records: &mut dump_records,
+                printed_keywords: &mut printed_keywords,
+                post_batches: &mut post_batches,
+                post_seen_dirs: &mut post_seen_dirs,
+                action_status: &mut action_status,
+                exit_override: &mut exit_override,
+                dl_state: &mut dl_state,
+            };
+            consume_entry_stream(&stream_ctx, &mut state, rx, scope_id + 10)
+                .await
+                .unwrap();
+        }
+        let post_urls: Vec<&str> = dump_records
+            .iter()
+            .filter_map(|r| r.get("url").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            post_urls,
+            vec![
+                "https://cdn.example/p/0/1/1.jpg",
+                "https://cdn.example/p/0/1/2.jpg",
+                "https://cdn.example/p/0/2/1.jpg",
+                "https://cdn.example/p/0/2/2.jpg",
+                "https://cdn.example/p/1/1/1.jpg",
+                "https://cdn.example/p/1/1/2.jpg",
+                "https://cdn.example/p/1/2/1.jpg",
+                "https://cdn.example/p/1/2/2.jpg",
+            ]
+        );
+        assert!(!dl_state.stop_run);
     }
 }
