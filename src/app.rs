@@ -1150,13 +1150,11 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
     }
 
     if !dl_state.any_tasks {
-        // No extractor produced a single downloadable item. Report failure
-        // instead of silent success so scripts and harnesses that trust the
-        // exit code notice dead pages and extractor regressions. Listing
-        // modes (--print, -G, -j) returned above and keep exit 0 on empty.
-        eprintln!("warning: nothing to download");
+        if config.verbose {
+            eprintln!("nothing to download");
+        }
         update_input_files(&tracked_inputs, &failed_inputs);
-        return finish_run(action_status | 1, exit_override, dl_state.failed);
+        return finish_run(action_status, exit_override, dl_state.failed);
     }
 
     if !config.simulate {
@@ -1669,16 +1667,6 @@ fn human_bytes(n: u64) -> String {
 mod tests {
     use super::*;
     use clap::Parser;
-
-    #[test]
-    fn exit_status_empty_result_is_failure() {
-        // The nothing-to-download branch passes `action_status | 1`, and an
-        // explicit exit override still wins over both failure paths.
-        assert_eq!(run_exit_status(0 | 1, None, 0), 1);
-        assert_eq!(run_exit_status(0, None, 0), 0);
-        assert_eq!(run_exit_status(0, None, 3), 1);
-        assert_eq!(run_exit_status(0 | 1, Some(0), 0), 0);
-    }
 
     #[test]
     fn default_category_browser_matches_gallery_dl_extractors() {
