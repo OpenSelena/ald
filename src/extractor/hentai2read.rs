@@ -15,6 +15,9 @@ const IMG_CDN: &str = "https://hentaicdn.com/hentai";
 enum Mode {
     Chapter { slug: String, chapter: String },
     Manga { slug: String },
+    /// Current layout: `/original/<bookid>-<slug>` (series page) and
+    /// `/reader/<bookid>-<slug>/<chapterid>/page-N` (reader page).
+    New { path: String },
 }
 
 pub struct Hentai2readExtractor;
@@ -65,6 +68,17 @@ fn parse_mode(url: &Url) -> Option<Mode> {
         .filter(|s| !s.is_empty())
         .collect();
     match segments.as_slice() {
+        // current layout, e.g. /original/13812-amazon-elixir and
+        // /reader/13812-amazon-elixir/20902/page-1
+        [first @ ("original" | "reader"), rest @ ..] if !rest.is_empty() => {
+            let mut path = String::from("/");
+            path.push_str(first);
+            for seg in rest {
+                path.push('/');
+                path.push_str(seg);
+            }
+            Some(Mode::New { path })
+        }
         [slug, ch, ..] if !is_reserved(slug) && ch.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
             Some(Mode::Chapter {
                 slug: (*slug).to_string(),
@@ -158,6 +172,129 @@ fn parse_manga_chapters(html: &str) -> Vec<String> {
     queue
 }
 
+/// The 2026 site is an Inertia app: every page ships its data as a
+/// `<script type="application/json">` block holding
+/// `{"component": ..., "props": {...}}`. Return the first such block.
+fn inertia_props(html: &str) -> Option<serde_json::Value> {
+    let mut rest = html;
+    while let Some(start) = rest.find("type=\"application/json\"") {
+        let after = &rest[start..];
+        let open = after.find('>')?;
+        let body = &after[open + 1..];
+        let close = body.find("</script>")?;
+        let raw = body[..close].trim();
+        if raw.starts_with('{') {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+                if let Some(props) = value.get("props") {
+                    return Some(props.clone());
+                }
+            }
+        }
+        rest = &body[close..];
+    }
+    None
+}
+
+/// Chapter URLs from a current series page.
+fn parse_new_series(props: &serde_json::Value) -> Vec<String> {
+    let mut queue = Vec::new();
+    let mut seen = HashSet::new();
+    if let Some(chapters) = props.get("chapters").and_then(serde_json::Value::as_array) {
+        for ch in chapters {
+            if let Some(u) = ch.get("url").and_then(serde_json::Value::as_str) {
+                let u = join_url(ROOT, u);
+                if seen.insert(u.clone()) {
+                    queue.push(u);
+                }
+            }
+        }
+    }
+    queue
+}
+
+/// Images from a current reader page.
+fn parse_new_chapter(props: &serde_json::Value, path: &str) -> Result<Vec<MediaItem>> {
+    let images: Vec<String> = props
+        .get("images")
+        .and_then(serde_json::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if images.is_empty() {
+        return Err(anyhow!("hentai2read {path}: no images in reader page"));
+    }
+
+    let book = props.get("book").cloned().unwrap_or_default();
+    let chapter = props.get("chapter").cloned().unwrap_or_default();
+    let manga = book
+        .get("title")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let manga_id = book
+        .get("id")
+        .map(|v| v.to_string().trim_matches('"').to_string())
+        .unwrap_or_default();
+    let chapter_id = chapter
+        .get("id")
+        .map(|v| v.to_string().trim_matches('"').to_string())
+        .unwrap_or_default();
+    let chapter_number = chapter
+        .get("number")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let label = chapter
+        .get("label")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    // `label` is "Chapter 1: Title"; keep only the title part.
+    let ch_title = label
+        .split_once(':')
+        .map(|(_, t)| t.trim().to_string())
+        .unwrap_or_default();
+
+    let count = images.len();
+    let mut items = Vec::with_capacity(count);
+    for (idx, image) in images.into_iter().enumerate() {
+        let num = idx + 1;
+        let ext = extension_from_url(&image).unwrap_or_else(|| "jpg".to_string());
+        let mut fields = BTreeMap::new();
+        let (chapter_major, chapter_minor) = match chapter_number.split_once('.') {
+            Some((major, minor)) => (major.to_string(), format!(".{minor}")),
+            None => (chapter_number.clone(), String::new()),
+        };
+        fields.insert("category".into(), "hentai2read".into());
+        fields.insert("id".into(), chapter_id.clone());
+        fields.insert("chapter_id".into(), chapter_id.clone());
+        fields.insert("manga_id".into(), manga_id.clone());
+        fields.insert("manga".into(), manga.clone());
+        fields.insert("title".into(), ch_title.clone());
+        fields.insert("chapter".into(), chapter_major);
+        fields.insert("chapter_minor".into(), chapter_minor);
+        fields.insert("volume".into(), "0".into());
+        fields.insert("page".into(), num.to_string());
+        fields.insert("num".into(), num.to_string());
+        fields.insert("count".into(), count.to_string());
+        fields.insert(
+            "filename".into(),
+            format!("hentai2read_{chapter_id}_{num:03}"),
+        );
+        fields.insert("extension".into(), ext);
+        items.push(MediaItem {
+            url: image,
+            fields,
+            referer: Some(join_url(ROOT, path)),
+        });
+    }
+    Ok(items)
+}
+
 #[async_trait]
 impl Extractor for Hentai2readExtractor {
     fn name(&self) -> &'static str {
@@ -199,10 +336,39 @@ impl Extractor for Hentai2readExtractor {
             }
             Mode::Manga { slug } => {
                 let html = ctx.client.get_text(&format!("{ROOT}/{slug}/"), &[]).await?;
+                let mut queue = parse_manga_chapters(&html);
+                if queue.is_empty() {
+                    // 2026 layout: /slug/ redirects to /original/<id>-<slug>
+                    if let Some(props) = inertia_props(&html) {
+                        queue = parse_new_series(&props);
+                    }
+                }
                 Ok(Extraction {
                     items: Vec::new(),
-                    queue: parse_manga_chapters(&html),
+                    queue,
                 })
+            }
+            Mode::New { path } => {
+                let html = ctx.client.get_text(&join_url(ROOT, &path), &[]).await?;
+                let props = inertia_props(&html)
+                    .ok_or_else(|| anyhow!("hentai2read {path}: no page data"))?;
+                if path.starts_with("/reader/") {
+                    Ok(Extraction {
+                        items: parse_new_chapter(&props, &path)?,
+                        queue: Vec::new(),
+                    })
+                } else if path.starts_with("/original/") {
+                    let queue = parse_new_series(&props);
+                    if queue.is_empty() {
+                        return Err(anyhow!("hentai2read {path}: no chapters found"));
+                    }
+                    Ok(Extraction {
+                        items: Vec::new(),
+                        queue,
+                    })
+                } else {
+                    Err(anyhow!("unsupported hentai2read URL"))
+                }
             }
         }
     }
@@ -211,6 +377,45 @@ impl Extractor for Hentai2readExtractor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_layout_routes() {
+        assert!(matches!(
+            parse_mode(&Url::parse("https://hentai2read.com/original/13812-amazon-elixir").unwrap()),
+            Some(Mode::New { path }) if path == "/original/13812-amazon-elixir"
+        ));
+        assert!(matches!(
+            parse_mode(&Url::parse("https://hentai2read.com/reader/13812-amazon-elixir/20902/page-1").unwrap()),
+            Some(Mode::New { path }) if path == "/reader/13812-amazon-elixir/20902/page-1"
+        ));
+    }
+
+    #[test]
+    fn parses_inertia_page_data() {
+        let html = r#"<script data-page="app" type="application/json">
+            {"component":"Book/Show","props":{"chapters":[{"id":20902,"number":"1","url":"/reader/13812-amazon-elixir/20902/page-1"}]}}
+        </script>"#;
+        let props = inertia_props(html).expect("props");
+        assert_eq!(
+            parse_new_series(&props),
+            vec!["https://hentai2read.com/reader/13812-amazon-elixir/20902/page-1"]
+        );
+
+        let reader = r#"{"component":"Reader/Show","props":{
+            "book":{"id":13812,"title":"Amazon Elixir"},
+            "chapter":{"id":20902,"label":"Chapter 1: Amazon Elixir","number":"1"},
+            "images":["https://hentaicdn.com/hentai/13812/1/hcdn0001.jpg","https://hentaicdn.com/hentai/13812/1/hcdn0002.jpg"]}}"#;
+        let props = inertia_props(reader).expect("props");
+        let items = parse_new_chapter(&props, "/reader/13812-amazon-elixir/20902/page-1").unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].url, "https://hentaicdn.com/hentai/13812/1/hcdn0001.jpg");
+        assert_eq!(items[0].fields["manga"], "Amazon Elixir");
+        assert_eq!(items[0].fields["manga_id"], "13812");
+        assert_eq!(items[0].fields["chapter_id"], "20902");
+        assert_eq!(items[0].fields["chapter"], "1");
+        assert_eq!(items[0].fields["page"], "1");
+        assert_eq!(items[1].fields["page"], "2");
+    }
 
     #[test]
     fn route_matching() {

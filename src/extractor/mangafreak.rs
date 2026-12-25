@@ -41,6 +41,11 @@ fn row_href_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r#"<tr[\s\S]*?<a\s+href="([^"]+)""#).unwrap())
 }
 
+fn chapter_href_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"href="(/Read1_[^"?#]+)""#).unwrap())
+}
+
 fn site_root(url: &Url) -> Option<String> {
     let host = url.host_str()?.to_ascii_lowercase();
     host_re().is_match(&host).then(|| format!("https://{host}"))
@@ -111,6 +116,17 @@ fn parse_manga_chapters(root: &str, html: &str) -> Vec<String> {
     let mut queue = Vec::new();
     let mut seen = HashSet::new();
     for caps in row_href_re().captures_iter(table) {
+        let u = join_url(root, &caps[1]);
+        if seen.insert(u.clone()) {
+            queue.push(u);
+        }
+    }
+    if !queue.is_empty() {
+        return queue;
+    }
+    // 2026 layout: no chapter table any more, just a list of
+    // `<a class="chapter-link" href="/Read1_<slug>_<chapter>">` entries.
+    for caps in chapter_href_re().captures_iter(html) {
         let u = join_url(root, &caps[1]);
         if seen.insert(u.clone()) {
             queue.push(u);
@@ -195,6 +211,17 @@ mod tests {
         assert_eq!(
             parse_manga_chapters("https://ww2.mangafreak.me", m_html),
             vec!["https://ww2.mangafreak.me/Read1_Onepunch_Man_1"]
+        );
+
+        // 2026 layout has no chapter table
+        let grid = r#"<div><a class="chapter-link" href="/Read1_Onepunch_Man_246">246</a>
+            <a class="chapter-link" href="/Read1_Onepunch_Man_245">245</a></div>"#;
+        assert_eq!(
+            parse_manga_chapters("https://ww2.mangafreak.me", grid),
+            vec![
+                "https://ww2.mangafreak.me/Read1_Onepunch_Man_246",
+                "https://ww2.mangafreak.me/Read1_Onepunch_Man_245",
+            ]
         );
     }
 }
