@@ -1,6 +1,6 @@
 [package]
 name = "ald"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "Media gallery downloader written in Rust"
 license = "GPL-2.0-only"
