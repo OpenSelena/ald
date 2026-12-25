@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded live-smoke harness for the ALD platform manifest.
 
-For each platform: run installed `ald -d <tmp> --range 1-3 <smoke_url>`,
+For each platform: run installed `ald -d <tmp> --range 1-3 --child-range 1-3 <smoke_url>`,
 record exit code, downloaded file count, elapsed time, first error lines.
 Verdict per run: PASS (exit 0, files > 0), EMPTY (exit 0, no files),
 FAIL (nonzero exit), TIMEOUT.
@@ -26,6 +26,7 @@ def main() -> int:
     ap.add_argument("--out", default="/tmp/opencode/ald-smoke/results.json")
     ap.add_argument("--workdir", default="/tmp/opencode/ald-smoke/files")
     ap.add_argument("--per-timeout", type=int, default=120)
+    ap.add_argument("--child-range", default="1-3", help="bound queued children (empty = none)")
     ap.add_argument("--cookies-from-browser", default="")
     ap.add_argument("--keep-files", action="store_true", help="keep downloaded files (default: delete after verdict)")
     args = ap.parse_args()
@@ -68,6 +69,8 @@ def main() -> int:
             print(f"{category}: NO_URL files=0 0s missing smoke_url", flush=True)
             continue
         cmd = ["ald", "-d", dest, "--range", "1-3"]
+        if args.child_range:
+            cmd += ["--child-range", args.child_range]
         if args.cookies_from_browser:
             cmd += ["--cookies-from-browser", args.cookies_from_browser]
         cmd.append(url)

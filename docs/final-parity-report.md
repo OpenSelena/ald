@@ -507,3 +507,33 @@ timeout was 16-worker contention, not the site).
 
 Net result of the gate: **no `working` category regressed**, and no case was
 found where gallery-dl 1.32.22 downloads a public URL that ALD cannot.
+
+## 2026-12-25 benchmark gap audit
+
+The `ald 0.4.0` vs `gallery-dl 1.32.23` benchmark
+([`benchmarks/results/2026-12-25/REPORT.md`](../benchmarks/results/2026-12-25/REPORT.md),
+496/496 unique rows, `--range 1-3 --child-range 1-3`) flagged 8 categories where
+gallery-dl succeeded and ALD did not on every repetition. Retesting all 8 live
+against both tools on the same day separated real extractor bugs from upstream
+changes:
+
+| category | real ALD bug? | finding |
+| --- | --- | --- |
+| `hentai2read` | **yes** | Site redesigned to `/original/<id>-<slug>` (Inertia JSON `props.chapters`) and `/reader/.../<cid>/page-N` (`props.images`). ALD now parses both (`c7174e5`, `85b1873`); 3 files in 2 s and 0 s on two runs with the installed 0.4.0 binary. gallery-dl 1.32.23 also fails on the old layout. Promoted to `working`. |
+| `mangafreak` | **yes** | Chapter `<table>` removed, replaced by `<a class="chapter-link" href="/Read1_...">`. ALD now falls back to those links (`c7174e5`); 9 files (3 chapters x 3 pages) in 1 s and 2 s with `--range 1-3 --child-range 1-3`, matching gallery-dl's 9 files in the benchmark. Promoted to `working`. |
+| `fantia` | no | ALD downloads 3 files in 107–120 s (slow post scan), vs ~20 s for gallery-dl. The 60 s benchmark cap cut ALD off before the first free image. |
+| `bunkr` | no | CDN `c5bu-b.cdn.cr` returns `403 {"error":"forbidden"}` to curl, gallery-dl and ALD alike. |
+| `500px` | no | `POST https://api.500px.com/graphql` returns 302 with empty body; both tools fail (invalid JSON / JSONDecodeError). |
+| `arena` | no | `api.are.na/v2/channels/...` returns 403 to gallery-dl as well. |
+| `lensdump` | no | Upstream markup changed; gallery-dl reports `':' URLs are not supported/enabled` with 0 files, ALD reports `image not found`. |
+| `khinsider` | no | Cloudflare challenge / flaky for both tools. |
+
+Result: 2 real ALD regressions fixed and promoted; 6 upstream changes documented
+in the manifest. Manifest now **137 `working` / 7 `auth-required` / 108
+`upstream-blocked`**.
+
+Two harness fixes came out of the same audit: `smoke_harness.py` now defaults to
+`--child-range 1-3`, and `benchmarks/run.py` + `score.py` record child range and
+timeout explicitly. Without a child bound, a chapter-list site like mangafreak
+queues every chapter under `--range 1-3`, which is why ALD hit 177–249 files in
+90 s before the fix to the harness arguments.

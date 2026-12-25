@@ -1,0 +1,1630 @@
+{
+ "date": "2026-12-25",
+ "ald_version": "0.4.0",
+ "gallery_dl_version": "1.32.23",
+ "tasks": 248,
+ "reps": 2,
+ "runs": 992,
+ "range": "1-3",
+ "child_range": "1-3",
+ "timeout_s": 60,
+ "weights": {
+  "success": 0.5,
+  "fidelity": 0.3,
+  "speed": 0.2
+ },
+ "tools": {
+  "ald": {
+   "attempts": 496,
+   "successes": 227,
+   "success_rate": 0.4577,
+   "success_ci95": [
+    0.4143,
+    0.5017
+   ],
+   "fidelity": 0.8269,
+   "median_s": 3.72,
+   "median_ci95": [
+    3.01,
+    4.57
+   ],
+   "mean_s": 7.87,
+   "p90_s": 19.74,
+   "cpu_s_median": 0.07,
+   "rss_mb_median": 23.1,
+   "files_total": 757,
+   "mb_total": 1017.2,
+   "speed_share": 0.5571,
+   "score": 58.8
+  },
+  "gdl": {
+   "attempts": 496,
+   "successes": 229,
+   "success_rate": 0.4617,
+   "success_ci95": [
+    0.4183,
+    0.5057
+   ],
+   "fidelity": 0.8485,
+   "median_s": 4.68,
+   "median_ci95": [
+    3.91,
+    5.97
+   ],
+   "mean_s": 8.53,
+   "p90_s": 22.73,
+   "cpu_s_median": 0.52,
+   "rss_mb_median": 46.2,
+   "files_total": 807,
+   "mb_total": 1027.5,
+   "speed_share": 0.4429,
+   "score": 57.4
+  }
+ },
+ "taxonomy": {
+  "ald": {
+   "ok": 227,
+   "http_403": 23,
+   "timeout": 65,
+   "empty": 52,
+   "rc_1": 105,
+   "connect": 4,
+   "http_404": 16,
+   "dns": 4
+  },
+  "gdl": {
+   "ok": 229,
+   "http_403": 39,
+   "timeout": 53,
+   "rc_64": 24,
+   "empty": 41,
+   "connect": 2,
+   "rc_1": 12,
+   "rc_4": 64,
+   "rc_20": 4,
+   "http_404": 14,
+   "rc_8": 2,
+   "rc_16": 12
+  }
+ },
+ "stability": {
+  "ald": {
+   "consistent": 241,
+   "flaky": 7
+  },
+  "gdl": {
+   "consistent": 237,
+   "flaky": 11
+  }
+ },
+ "wins": {
+  "ald_only": [
+   "4chanarchives",
+   "deviantart",
+   "fapachi",
+   "flickr",
+   "gelbooru",
+   "imgpile",
+   "naver-chzzk",
+   "pixiv",
+   "plurk",
+   "speakerdeck",
+   "warosu",
+   "xasiat",
+   "ytdl"
+  ],
+  "gdl_only": [
+   "500px",
+   "arena",
+   "bellazon",
+   "booth",
+   "bunkr",
+   "fantia",
+   "filester",
+   "furry34",
+   "hentai2read",
+   "kemono",
+   "khinsider",
+   "leakgallery",
+   "lensdump",
+   "mangafreak",
+   "subscribestar",
+   "tenor"
+  ],
+  "both": 104
+ },
+ "speed_head_to_head": {
+  "ald_faster": 65,
+  "gdl_faster": 39
+ },
+ "per_category": {
+  "2ch": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "2chan": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "2chen": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "35photo": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 1
+  },
+  "3dbooru": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "4archive": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "4chan": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "4chanarchives": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "500px": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "8chan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "8muses": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "adultempire": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "agnph": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "ahottie": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "allporncomic": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "ao3": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "arcalive": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 1
+  },
+  "architizer": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "arena": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "artstation": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "aryion": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "audiochan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "bbc": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 2
+  },
+  "behance": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "bellazon": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "bilibili": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "blogger": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "bluesky": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "boosty": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "booth": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 1
+  },
+  "bunkr": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "catbox": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "cfake": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "chevereto": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "cien": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "civitai": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "comedywildlifephoto": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "comick": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "comicvine": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "cyberdrop": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "cyberfile": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "danbooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "dandadan": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "dankefuerslesen": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "desktopography": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "deviantart": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "directlink": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "discord": {
+   "reps": 2,
+   "status": "auth-required",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "dynastyscans": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "e621": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "eporner": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "erome": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "everia": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "facebook": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "fanbox": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "fansly": {
+   "reps": 2,
+   "status": "auth-required",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "fantia": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "fapachi": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "fapello": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "fikfap": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "filester": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "fitnakedgirls": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "flickr": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 0
+  },
+  "foolfuuka": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "foriio": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "furaffinity": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "furry34": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "fuskator": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "gelbooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "gelbooru_v01": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "generic": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "girlsreleased": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "girlswithmuscle": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "gofile": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "hatenablog": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "hentai2read": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "hentaicosplays": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "hentaihere": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "hiperdex": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "hotleak": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "imagebam": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imagechest": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "imagefap": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imagehost": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imagepond": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imageshack": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "imgbb": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imgbox": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "imgpile": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "imgth": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "imgur": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "imhentai": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "inkbunny": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "instagram": {
+   "reps": 2,
+   "status": "auth-required",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "issuu": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "itaku": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 1
+  },
+  "itchio": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "iwara": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "joyreactor": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "jschan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "kabeuchi": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "kaliscan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "keenspot": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "kemono": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "khinsider": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 1
+  },
+  "komikcast": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "koofr": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "leakgallery": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 1
+  },
+  "lensdump": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "lexica": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "lightroom": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "listal": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "livedoor": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "lofter": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "luscious": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "lynxchan": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "madokami": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangadex": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangafire": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangafox": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangafreak": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "mangahere": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "manganelo": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangapark": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangaread": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "mangareader": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangataro": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "mangatown": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mangoxo": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mastodon": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "misskey": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "mixdrop": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "moebooru": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "motherless": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "myhentaigallery": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "myportfolio": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "naver-blog": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "naver-chzzk": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "naver-webtoon": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "nekohouse": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "newgrounds": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "nijie": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "nitter": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "nozomi": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 1
+  },
+  "nsfwalbum": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "nudostar": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "okporn": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "paheal": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "patreon": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pexels": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "philomena": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pholder": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "photovogue": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "picarto": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "picazor": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pictoa": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "piczel": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pillowfort": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "pinterest": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pixeldrain": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "pixiv": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "pixiv-novel": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "pixnet": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "plurk": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "poipiku": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "poringa": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 1
+  },
+  "pornhub": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "pornpics": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "pornstarstube": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "postmill": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "rawkuma": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "readcomiconline": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "realbooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "recursive": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "reddit": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "redgifs": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "rule34us": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "rule34vault": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "rule34xyz": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "s3ndpics": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "safebooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "sankaku": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "sankakucomplex": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 1
+  },
+  "scatbooru": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "scrolller": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "seiga": {
+   "reps": 2,
+   "status": "auth-required",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "senmanga": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "sexcom": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "shimmie2": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "shopify": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "simplyhentai": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "sizebooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "skeb": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "slickpic": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "slideshare": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "smugmug": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "soundgasm": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "speakerdeck": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "steamgriddb": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "subscribestar": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "sxypix": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "szurubooru": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "tapas": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 1
+  },
+  "tcbscans": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "telegraph": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "tenor": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 0,
+   "gdl_ok": 2
+  },
+  "thefap": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "thehentaiworld": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "tiktok": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "tmohentai": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "toyhouse": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "tumblr": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 1
+  },
+  "tumblrgallery": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "tungsten": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "turbo": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "twibooru": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "twitter": {
+   "reps": 2,
+   "status": "auth-required",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "unsplash": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "uploadir": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "urlgalleries": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "urlshortener": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "vanillarock": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "vichan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "vipergirls": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "vk": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "vsco": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "wallhaven": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "wallpapercave": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "warosu": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "weasyl": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "webmshare": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "webtoons": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "weebcentral": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "weebdex": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "weibo": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "whyp": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "wikiart": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "wikifeet": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "wikimedia": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "xasiat": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 0
+  },
+  "xenforo": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "xfolio": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "xhamster": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "xvideos": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  },
+  "yiffverse": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 2
+  },
+  "yourlesbians": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 1,
+   "gdl_ok": 2
+  },
+  "ytdl": {
+   "reps": 2,
+   "status": "working",
+   "ald_ok": 2,
+   "gdl_ok": 0
+  },
+  "zerochan": {
+   "reps": 2,
+   "status": "upstream-blocked",
+   "ald_ok": 0,
+   "gdl_ok": 0
+  }
+ }
+}

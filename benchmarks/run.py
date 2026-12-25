@@ -89,6 +89,7 @@ def main():
     ap.add_argument("--reps", type=int, default=2)
     ap.add_argument("--timeout", type=int, default=120)
     ap.add_argument("--range", dest="rng", default="1-3")
+    ap.add_argument("--child-range", dest="child_rng", default="1-3")
     ap.add_argument("--ald", default=os.path.expanduser("~/.local/bin/ald"))
     ap.add_argument("--gdl", default="gallery-dl")
     ap.add_argument("--gdl-cwd", default="")
@@ -129,7 +130,10 @@ def main():
                 cmd = [binary]
                 if tool == "gdl":
                     cmd += ["-q"]
-                cmd += ["-d", work, "--range", args.rng, url]
+                cmd += ["-d", work, "--range", args.rng]
+                if args.child_rng:
+                    cmd += ["--child-range", args.child_rng]
+                cmd.append(url)
                 rc, wall, cu, cs, rss, out = run(cmd, timefile, args.timeout)
                 files, nbytes, hashes = collect(work)
                 row[f"{tool}_rc"] = rc

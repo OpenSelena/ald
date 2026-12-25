@@ -89,6 +89,9 @@ def main():
     ap.add_argument("--ald-version", default="0.3.0")
     ap.add_argument("--gdl-version", default="1.32.23")
     ap.add_argument("--date", default="2026-12-23")
+    ap.add_argument("--range", dest="rng", default="1-3")
+    ap.add_argument("--child-range", dest="child_rng", default="1-3")
+    ap.add_argument("--timeout", type=int, default=120)
     args = ap.parse_args()
 
     by_key = {}
@@ -175,6 +178,7 @@ def main():
     shared = [c for c, v in per_cat.items() if v["ald_ok"] and v["gdl_ok"]]
     faster_ald = [c for c in shared if st.median(per_cat[c]["ald_secs"]) < st.median(per_cat[c]["gdl_secs"])]
 
+    range_flags = f"--range {args.rng}" + (f" --child-range {args.child_rng}" if args.child_rng else "")
     result = {
         "date": args.date,
         "ald_version": args.ald_version,
@@ -182,7 +186,9 @@ def main():
         "tasks": len(cats),
         "reps": reps,
         "runs": len(rows) * 2,
-        "range": "1-3",
+        "range": args.rng,
+        "child_range": args.child_rng or None,
+        "timeout_s": args.timeout,
         "weights": {"success": 0.5, "fidelity": 0.3, "speed": 0.2},
         "tools": summary,
         "taxonomy": {k: dict(v) for k, v in taxonomy.items()},
@@ -202,7 +208,7 @@ def main():
         f"* ALD `{args.ald_version}` vs gallery-dl `{args.gdl_version}`",
         f"* {len(cats)} tasks (every manifest category with a live URL) x {reps} repetitions x 2 tools "
         f"= {len(rows) * 2} runs, interleaved A/B and B/A",
-        f"* Same residential IP, same `--range 1-3`, {args.date}, GitHub-built ALD binary",
+        f"* Same residential IP, same `{range_flags}`, {args.timeout}s cap, {args.date}, GitHub-built ALD binary",
         "",
         "## Index",
         "",
@@ -250,7 +256,7 @@ def main():
               "* Success = exit code 0 and at least one file downloaded.",
               "* Fidelity = share of the union of file contents (SHA-256) that a tool retrieved.",
               "* Speed share = the other tool's median / (both medians), from successful runs only.",
-              "* Timeouts (120 s) count as failures; CPU and peak RSS come from `/usr/bin/time`.",
+              f"* Timeouts ({args.timeout} s) count as failures; CPU and peak RSS come from `/usr/bin/time`.",
               "* Raw rows: `raw/shard*.jsonl` next to this report.",
               ""]
     open(os.path.join(args.out, "REPORT.md"), "w").write("\n".join(lines))
