@@ -405,8 +405,9 @@ mod tests {
             "book":{"id":13812,"title":"Amazon Elixir"},
             "chapter":{"id":20902,"label":"Chapter 1: Amazon Elixir","number":"1"},
             "images":["https://hentaicdn.com/hentai/13812/1/hcdn0001.jpg","https://hentaicdn.com/hentai/13812/1/hcdn0002.jpg"]}}"#;
-        let props = inertia_props(reader).expect("props");
-        let items = parse_new_chapter(&props, "/reader/13812-amazon-elixir/20902/page-1").unwrap();
+        let props: serde_json::Value = serde_json::from_str(reader).expect("reader json");
+        let props = props.get("props").expect("props");
+        let items = parse_new_chapter(props, "/reader/13812-amazon-elixir/20902/page-1").unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, "https://hentaicdn.com/hentai/13812/1/hcdn0001.jpg");
         assert_eq!(items[0].fields["manga"], "Amazon Elixir");
