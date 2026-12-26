@@ -236,13 +236,13 @@ mod tests {
             Some("ost-demo")
         );
 
-        let list_html = r#"<table id="songlist"><tr><td class="clickable-row"><a href="/game-soundtracks/album/ost-demo/01.mp3">1</a></td></tr></table>"#;
+        let list_html = r#"<table id="songlist"><tr><td class="clickable-row album-track-title"><a href="/game-soundtracks/album/ost-demo/01.mp3">1</a></td></tr></table>"#;
         assert_eq!(
             track_row_urls(list_html),
             vec!["https://downloads.khinsider.com/game-soundtracks/album/ost-demo/01.mp3"]
         );
 
-        let track_html = r#"<p><a href="https://dl.khinsider.com/01.flac">FLAC</a></p><p><a href="https://dl.khinsider.com/01.mp3">MP3</a></p>"#;
+        let track_html = r#"<p class="song-format"><a href="https://dl.khinsider.com/01.flac">FLAC</a></p><p class="song-format"><a href="https://dl.khinsider.com/01.mp3">MP3</a></p>"#;
         let mp3_only = pick_track_urls(track_html, Some(&["mp3".to_string()]));
         assert_eq!(mp3_only, vec!["https://dl.khinsider.com/01.mp3"]);
         let all = pick_track_urls(track_html, None);
