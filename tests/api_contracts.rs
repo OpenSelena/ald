@@ -186,93 +186,75 @@ async fn luscious_contract_uses_complete_album_queries_and_metadata() {
 }
 
 #[tokio::test]
-async fn px500_contract_sends_serialized_variables_and_full_v1_params() {
-    let gql_url = "https://api.500px.com/graphql";
-    let v1_url = "https://api.500px.com/v1/photos?expanded_user_info=true&include_tags=true&include_geo=true&include_equipment_info=true&vendor_photos=true&include_licensing=true&include_releases=true&liked_by=1&following_sample=100&image_size=4096&ids=12345";
+async fn px500_contract_uses_neo_graphql_and_uploads_rendition() {
+    let gql_url = "https://api-neo.500px.com/graphql";
     let mut transport = ReplayTransport::new();
-    transport.insert(
+    transport.insert_sequence(
         "POST",
         gql_url,
-        ReplayResponse::new(
-            200,
-            json!({
-                "data": {
-                    "user": {
-                        "photos": {
+        [
+            ReplayResponse::new(
+                200,
+                json!({
+                    "data": {
+                        "getUser": {"id": "u1", "username": "alice", "displayName": "Alice"}
+                    }
+                })
+                .to_string(),
+            ),
+            ReplayResponse::new(
+                200,
+                json!({
+                    "data": {
+                        "pageResources": {
                             "edges": [{
-                                "cursor": "c1",
                                 "node": {
-                                    "id": "abc",
-                                    "legacyId": "12345",
-                                    "canonicalPath": "/photo/12345/sunset",
-                                    "name": "Sunset",
+                                    "__typename": "Photo",
+                                    "id": "SDjsz9u8wrn",
+                                    "title": "Sunset",
+                                    "description": "Nice",
+                                    "uploadedAt": "2023-01-02T03:04:05Z",
                                     "width": 100,
                                     "height": 200,
-                                    "images": [
-                                        {"size": 33, "url": "https://img/33.jpg"},
-                                        {"size": 35, "url": "https://img/35.jpg"}
-                                    ],
-                                    "photographer": {"id": "u1", "username": "alice"}
+                                    "urls": {
+                                        "size_600": "https://img/600.jpg",
+                                        "size_4k": "https://img/4096.jpg"
+                                    },
+                                    "uploader": {"id": "u1", "username": "alice", "displayName": "Alice"}
                                 }
                             }],
-                            "totalCount": 1,
-                            "pageInfo": {"endCursor": "c1", "hasNextPage": false}
+                            "pageInfo": {"hasNextPage": false, "endCursor": null}
                         }
                     }
-                }
-            })
-            .to_string(),
-        ),
-    );
-    transport.insert(
-        "GET",
-        v1_url,
-        ReplayResponse::new(
-            200,
-            json!({
-                "photos": {
-                    "12345": {
-                        "id": 12345,
-                        "name": "Sunset",
-                        "description": "Nice",
-                        "created_at": "2023-01-02T03:04:05Z",
-                        "width": 100,
-                        "height": 200,
-                        "tags": ["sky", "sun"],
-                        "user": {"id": 9, "username": "alice"},
-                        "images": [
-                            {"size": 35, "url": "https://img/35.jpg"},
-                            {"size": 4096, "url": "https://img/4096.jpg"}
-                        ]
-                    }
-                }
-            })
-            .to_string(),
-        ),
+                })
+                .to_string(),
+            ),
+        ],
     );
     let config = test_config();
     let (extraction, requests) = extract("https://500px.com/alice", &config, transport).await;
     assert_eq!(extraction.items.len(), 1);
     let item = &extraction.items[0];
     assert_eq!(item.url, "https://img/4096.jpg");
-    assert_eq!(item.fields.get("description").map(String::as_str), Some("Nice"));
-    assert_eq!(item.fields.get("tags").map(String::as_str), Some("sky, sun"));
-    assert_eq!(item.fields.get("username").map(String::as_str), Some("alice"));
+    assert_eq!(item.fields.get("title").map(String::as_str), Some("Sunset"));
     assert_eq!(item.fields.get("date").map(String::as_str), Some("2023-01-02T03:04:05Z"));
+    assert_eq!(item.fields.get("width").map(String::as_str), Some("100"));
+    assert_eq!(item.fields.get("num").map(String::as_str), Some("0"));
+    assert_eq!(item.fields.get("count").map(String::as_str), Some("1"));
+    assert!(item.fields["user"].contains("alice"));
 
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].url(), gql_url);
-    let body: Value = serde_json::from_str(&requests[0].body_text()).unwrap();
-    assert_eq!(body["operationName"], "OtherPhotosQuery");
-    let variables = body["variables"].as_str().expect("variables is a JSON string");
-    let variables: Value = serde_json::from_str(variables).unwrap();
-    assert_eq!(variables["username"], "alice");
-    assert_eq!(variables["pageSize"], 20);
-    let query = body["query"].as_str().unwrap();
-    assert!(query.contains("fragment OtherPhotosPaginationContainer_user_RlXb8"));
-    assert!(query.contains("followedByUsers"));
-    assert_eq!(requests[1].url(), v1_url);
-    assert_eq!(requests[1].header("Origin"), Some("https://500px.com"));
+    assert!(requests.iter().all(|request| request.url() == gql_url));
+    let profile: Value = serde_json::from_str(&requests[0].body_text()).unwrap();
+    assert_eq!(profile["operationName"], "getUserProfile");
+    assert_eq!(profile["variables"]["username"], "alice");
+    assert!(profile["query"].as_str().unwrap().contains("fragment ProfileUserFields"));
+    let page: Value = serde_json::from_str(&requests[1].body_text()).unwrap();
+    assert_eq!(page["operationName"], "pageResources");
+    assert_eq!(page["variables"]["userId"], "u1");
+    assert_eq!(page["variables"]["first"], 20);
+    assert_eq!(page["variables"]["resourceTypes"][1], "PHOTO_GROUP");
+    assert!(page["variables"]["after"].is_null());
 }
 
 #[tokio::test]
