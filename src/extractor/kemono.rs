@@ -228,6 +228,21 @@ fn str_val(val: Option<&Value>) -> String {
     }
 }
 
+fn is_thumbnail_image(ext: &str) -> bool {
+    matches!(
+        ext,
+        "jpg" | "jpeg" | "jpe" | "jfif" | "jif" | "jfi" | "png" | "gif" | "bmp" | "webp"
+            | "avif" | "heic" | "heif" | "svg" | "psd" | "ico"
+    )
+}
+
+/// Thumbnail proxy gallery-dl uses when `original` is off.
+fn thumbnail_url(root: &str, path: &str) -> String {
+    let thumb_root = root.replacen("://", "://img.", 1);
+    let clean = path.trim_start_matches('/');
+    format!("{thumb_root}/thumbnail/data/{clean}")
+}
+
 fn resolve_data_url(root: &str, raw_path: &str) -> String {
     let clean = raw_path.replace('\\', "/");
     if clean.starts_with("http://") || clean.starts_with("https://") {
@@ -370,7 +385,13 @@ async fn fetch_revisions(ctx: &Ctx<'_>, root: &str, post: &Value) -> Vec<Value> 
         .unwrap_or_default()
 }
 
-fn collect_post_files(category: &str, root: &str, post: &Value, items_out: &mut Vec<MediaItem>) {
+fn collect_post_files(
+    category: &str,
+    root: &str,
+    post: &Value,
+    original: bool,
+    items_out: &mut Vec<MediaItem>,
+) {
     let post = post.get("post").unwrap_or(post);
     let post_id = str_val(post.get("id"));
     let service = str_val(post.get("service"));
@@ -429,7 +450,24 @@ fn collect_post_files(category: &str, root: &str, post: &Value, items_out: &mut 
     let count = deduped.len();
     for (idx, (path, name)) in deduped.into_iter().enumerate() {
         let num = idx + 1;
-        let url = resolve_data_url(root, &path);
+        let url = if original {
+            resolve_data_url(root, &path)
+        } else {
+            // gallery-dl downloads the thumbnail proxy for image files and
+            // skips everything else unless `extractor.<cat>.original` is set.
+            let leaf_ext = name
+                .rsplit('/')
+                .next()
+                .and_then(|leaf| leaf.rsplit_once('.'))
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .or_else(|| extension_from_url(&path))
+                .unwrap_or_default();
+            if is_thumbnail_image(&leaf_ext) {
+                thumbnail_url(root, &path)
+            } else {
+                continue;
+            }
+        };
         let (stem, ext) = if !name.is_empty() {
             let leaf = name.rsplit('/').next().unwrap_or(&name);
             match leaf.rsplit_once('.') {
@@ -505,15 +543,16 @@ async fn collect_with_revisions(
     root: &str,
     post: &Value,
     rev_opts: RevisionOpts,
+    original: bool,
     items: &mut Vec<MediaItem>,
 ) {
     if !rev_opts.enabled {
-        collect_post_files(category, root, post, items);
+        collect_post_files(category, root, post, original, items);
         return;
     }
     let revs = fetch_revisions(ctx, root, post).await;
     for rev in prepare_revisions(Some(post), revs, rev_opts) {
-        collect_post_files(category, root, &rev, items);
+        collect_post_files(category, root, &rev, original, items);
     }
 }
 
@@ -569,16 +608,15 @@ async fn extract_kemono_impl(
     tx: Option<&tokio::sync::mpsc::UnboundedSender<MediaItem>>,
 ) -> Result<Extraction> {
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported kemono/coomer URL"))?;
-        let rev_opts = revision_opts(
-            ctx,
-            match &mode {
-                Mode::Post { category, .. }
-                | Mode::User { category, .. }
-                | Mode::Posts { category, .. }
-                | Mode::DiscordChannel { category, .. } => category,
-                _ => "kemono",
-            },
-        );
+        let category_name = match &mode {
+            Mode::Post { category, .. }
+            | Mode::User { category, .. }
+            | Mode::Posts { category, .. }
+            | Mode::DiscordChannel { category, .. } => *category,
+            _ => "kemono",
+        };
+        let rev_opts = revision_opts(ctx, category_name);
+        let original = ctx.config.extractor_bool(category_name, "original", false);
         match mode {
             Mode::Post {
                 category,
@@ -607,14 +645,14 @@ async fn extract_kemono_impl(
                             .into_iter()
                             .find(|r| str_val(r.get("revision_id")) == wanted)
                             .ok_or_else(|| anyhow!("revision {wanted} not found"))?;
-                        collect_post_files(category, &root, &matched, &mut items);
+                        collect_post_files(category, &root, &matched, original, &mut items);
                     } else {
                         for rev in revs {
-                            collect_post_files(category, &root, &rev, &mut items);
+                            collect_post_files(category, &root, &rev, original, &mut items);
                         }
                     }
                 } else {
-                    collect_with_revisions(ctx, category, &root, &post, rev_opts, &mut items).await;
+                    collect_with_revisions(ctx, category, &root, &post, rev_opts, original, &mut items).await;
                 }
                 Ok(Extraction {
                     items,
@@ -665,7 +703,7 @@ async fn extract_kemono_impl(
                         None => arr.iter().collect(),
                     };
                     for post in posts {
-                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, original, &mut batch).await;
                     }
                     if tx.is_some() {
                         let sent = batch.len();
@@ -735,7 +773,7 @@ async fn extract_kemono_impl(
                         None => arr.iter().collect(),
                     };
                     for post in posts {
-                        collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
+                        collect_with_revisions(ctx, category, &root, post, rev_opts, original, &mut batch).await;
                     }
                     if tx.is_some() {
                         let sent = batch.len();
@@ -1017,7 +1055,7 @@ mod tests {
             "attachments": [{ "path": path, "name": "dup.png" }, { "path": "/bb/bb/extra.jpg", "name": "extra.jpg" }]
         });
         let mut items = Vec::new();
-        collect_post_files("kemono", "https://kemono.cr", &post, &mut items);
+        collect_post_files("kemono", "https://kemono.cr", &post, true, &mut items);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].url, format!("https://kemono.cr/data{path}"));
         assert_eq!(items[1].url, "https://kemono.cr/data/bb/bb/extra.jpg");

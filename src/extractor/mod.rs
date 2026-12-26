@@ -327,6 +327,12 @@ pub trait Extractor: Send + Sync {
     fn archive_format(&self) -> &'static str {
         "{category}_{id}"
     }
+
+    /// Whether requests get `<origin>/` as a default `Referer` header.
+    /// Mirrors gallery-dl's `Extractor.referer = False` opt-out.
+    fn referer_enabled(&self) -> bool {
+        true
+    }
 }
 
 fn registry() -> &'static Vec<Box<dyn Extractor>> {

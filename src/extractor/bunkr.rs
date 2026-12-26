@@ -12,8 +12,8 @@ use crate::extractor::{
     between, extension_from_url, join_url, unescape_html, Ctx, Extractor, Extraction, MediaItem,
 };
 
-const ROOT_API: &str = "https://apidl.bunkr.ru";
-const ROOT_DL: &str = "https://get.bunkrr.su";
+const ROOT_API: &str = "https://dl.bunkr.cr";
+const ROOT_SIGN: &str = "https://glb-apisign.cdn.cr";
 
 enum Mode {
     Album { id: String },
@@ -206,12 +206,64 @@ fn bunkr_endpoint(ctx: &Ctx<'_>) -> String {
     }
 }
 
+/// Ask the CDN signer for a short-lived token so the file host accepts the
+/// request. Unsigned `cdn.cr` URLs answer `403 {"error":"forbidden"}`.
+async fn sign_media_url(
+    ctx: &Ctx<'_>,
+    mediafiles: &str,
+    path: &str,
+    original: Option<&str>,
+) -> Option<String> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("path", path)
+        .finish();
+    let referer = format!("{ROOT_API}/");
+    let sign = ctx
+        .client
+        .get_json(
+            &format!("{ROOT_SIGN}/sign?{query}"),
+            &[("Referer", &referer), ("Origin", ROOT_API)],
+        )
+        .await
+        .ok()?;
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in sign.as_object()? {
+        let rendered = match value {
+            Value::String(text) => text.clone(),
+            Value::Number(number) => number.to_string(),
+            _ => continue,
+        };
+        params.append_pair(key, &rendered);
+    }
+    if let Some(name) = original.filter(|name| !name.is_empty()) {
+        params.append_pair("n", name);
+    }
+    Some(format!("{mediafiles}{path}?{}", params.finish()))
+}
+
 async fn fetch_file_url(ctx: &Ctx<'_>, endpoint: &str, data_id: &str) -> Result<String> {
-    let referer = format!("{ROOT_DL}/file/{data_id}");
+    let api_referer = format!("{ROOT_API}/");
     let data = ctx
         .client
-        .post_json(endpoint, &json!({"id": data_id}), &[("Referer", &referer), ("Origin", ROOT_DL)])
+        .post_json(
+            endpoint,
+            &json!({"id": data_id}),
+            &[("Referer", &api_referer), ("Origin", ROOT_API)],
+        )
         .await?;
+    if let (Some(mediafiles), Some(path)) = (
+        data.get("mediafiles")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty()),
+        data.get("path")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty()),
+    ) {
+        let original = data.get("original").and_then(Value::as_str);
+        if let Some(url) = sign_media_url(ctx, mediafiles, path, original).await {
+            return Ok(url);
+        }
+    }
     let url = data.get("url").and_then(Value::as_str).unwrap_or("");
     if url.is_empty() {
         bail!("bunkr file {data_id}: empty URL in API response");
@@ -306,7 +358,7 @@ impl Extractor for BunkrExtractor {
                             Ok(media_url) => items.push(MediaItem {
                                 url: media_url.clone(),
                                 fields: file_fields(&id, &album_name, &album_size, count, file, &media_url),
-                                referer: Some(format!("{ROOT_DL}/file/{}", file.id)),
+                                referer: Some(format!("{ROOT_API}/")),
                             }),
                             Err(e) => {
                                 eprintln!("warning: [bunkr] file {} failed: {e:#}", file.id);
@@ -374,7 +426,7 @@ impl Extractor for BunkrExtractor {
                         return Ok(Extraction {
                             items: vec![MediaItem {
                                 fields: file_fields(&album_id, &album_name, &album_size, 1, &file, &media_url),
-                                referer: Some(format!("{ROOT_DL}/file/{data_id}")),
+                                referer: Some(format!("{ROOT_API}/")),
                                 url: media_url,
                             }],
                             queue: Vec::new(),

@@ -456,8 +456,9 @@ fn update_input_files(tracked: &[TrackedInputFile], failed_inputs: &HashSet<Stri
 
 fn default_category_browser(category: &str) -> Option<&'static str> {
     match category {
-        "artstation" | "behance" | "fanbox" | "picazor" | "simplyhentai" | "twitter"
-        | "vsco" => Some("firefox"),
+        "artstation" | "asurascans" | "behance" | "civitai" | "fanbox" | "leakgallery"
+        | "picazor" | "simplyhentai" | "twitter" | "vsco" => Some("firefox"),
+        "comicartfans" | "instagram" | "khinsider" => Some("chrome"),
         _ => None,
     }
 }
@@ -961,7 +962,9 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         };
         let entry_client = isolated_client.as_ref().unwrap_or(&scoped_client);
         let origin = url.origin().ascii_serialization();
-        entry_client.set_default_referer((origin != "null").then(|| format!("{origin}/")));
+        entry_client.set_default_referer(
+            (origin != "null" && extractor.referer_enabled()).then(|| format!("{origin}/")),
+        );
         let entry_ctx = Ctx {
             client: entry_client,
             config: &config,
@@ -1689,14 +1692,20 @@ mod tests {
     fn default_category_browser_matches_gallery_dl_extractors() {
         for category in [
             "artstation",
+            "asurascans",
             "behance",
+            "civitai",
             "fanbox",
+            "leakgallery",
             "picazor",
             "simplyhentai",
             "twitter",
             "vsco",
         ] {
             assert_eq!(default_category_browser(category), Some("firefox"), "{category}");
+        }
+        for category in ["comicartfans", "instagram", "khinsider"] {
+            assert_eq!(default_category_browser(category), Some("chrome"), "{category}");
         }
         assert_eq!(default_category_browser("e621"), None);
     }

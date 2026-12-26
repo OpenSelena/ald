@@ -2,11 +2,11 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://fantia.jp";
 
@@ -161,6 +161,24 @@ fn extract_post_media(post: &Value) -> Vec<MediaItem> {
     items
 }
 
+async fn fetch_post_items(ctx: &Ctx<'_>, id: &str, csrf: &str) -> Result<Vec<MediaItem>> {
+    let resp = ctx
+        .client
+        .get_json(
+            &format!("{ROOT}/api/v1/posts/{id}"),
+            &[
+                ("Accept", "application/json, text/plain, */*"),
+                ("X-Requested-With", "XMLHttpRequest"),
+                ("X-CSRF-Token", csrf),
+            ],
+        )
+        .await?;
+    let post = resp
+        .get("post")
+        .ok_or_else(|| anyhow!("fantia post {id}: missing post object"))?;
+    Ok(extract_post_media(post))
+}
+
 #[async_trait]
 impl Extractor for FantiaExtractor {
     fn name(&self) -> &'static str {
@@ -181,47 +199,49 @@ impl Extractor for FantiaExtractor {
             Mode::Post { id } => {
                 let home = ctx.client.get_text(&format!("{ROOT}/"), &[]).await.unwrap_or_default();
                 let csrf = csrf_token_from_html(&home);
-                let resp = ctx
-                    .client
-                    .get_json(
-                        &format!("{ROOT}/api/v1/posts/{id}"),
-                        &[
-                            ("Accept", "application/json, text/plain, */*"),
-                            ("X-Requested-With", "XMLHttpRequest"),
-                            ("X-CSRF-Token", &csrf),
-                        ],
-                    )
-                    .await?;
-                let post = resp
-                    .get("post")
-                    .ok_or_else(|| anyhow!("fantia post {id}: missing post object"))?;
                 Ok(Extraction {
-                    items: extract_post_media(post),
+                    items: fetch_post_items(ctx, &id, &csrf).await?,
                     queue: Vec::new(),
                 })
             }
             Mode::Fanclub { id } => {
-                let mut queue = Vec::new();
+                // gallery-dl reads every post of a fanclub inline, so
+                // `--range` decides when to stop instead of `--child-range`
+                // cutting the listing down to the newest few posts.
+                let cap = range_cap(ctx);
+                let home = ctx.client.get_text(&format!("{ROOT}/"), &[]).await.unwrap_or_default();
+                let csrf = csrf_token_from_html(&home);
+                let mut items = Vec::new();
+                let mut seen = HashSet::new();
                 for page in 1..=200u32 {
                     let html = ctx
                         .client
                         .get_text(&format!("{ROOT}/fanclubs/{id}/posts?page={page}"), &[])
                         .await?;
                     let mut found = 0usize;
-                    for cap in post_link_re().captures_iter(&html) {
-                        let u = format!("{ROOT}/posts/{}", &cap[1]);
-                        if !queue.contains(&u) {
-                            queue.push(u);
-                            found += 1;
+                    for hit in post_link_re().captures_iter(&html) {
+                        let post_id = hit[1].to_string();
+                        if !seen.insert(post_id.clone()) {
+                            continue;
+                        }
+                        found += 1;
+                        match fetch_post_items(ctx, &post_id, &csrf).await {
+                            Ok(mut post_items) => items.append(&mut post_items),
+                            Err(err) => {
+                                eprintln!("warning: [fantia] post {post_id} failed: {err:#}");
+                            }
+                        }
+                        if cap.is_some_and(|cap| items.len() >= cap) {
+                            break;
                         }
                     }
-                    if found == 0 {
+                    if found == 0 || cap.is_some_and(|cap| items.len() >= cap) {
                         break;
                     }
                 }
                 Ok(Extraction {
-                    items: Vec::new(),
-                    queue,
+                    items,
+                    queue: Vec::new(),
                 })
             }
             Mode::Supporting { filter } => {

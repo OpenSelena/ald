@@ -220,6 +220,11 @@ impl Extractor for ArenaExtractor {
         "{channel[id]}/{block[id]}"
     }
 
+    /// The v2 API answers 403 to any request carrying a `Referer`.
+    fn referer_enabled(&self) -> bool {
+        false
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let slug = parse_channel_slug(&url)
             .ok_or_else(|| anyhow!("unsupported Are.na URL: {url}"))?;

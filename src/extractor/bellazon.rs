@@ -8,7 +8,8 @@ use std::sync::OnceLock;
 use url::Url;
 
 use crate::extractor::{
-    between, extension_from_url, join_url, unescape_html, Ctx, Extraction, Extractor, MediaItem,
+    between, extension_from_url, join_url, range_cap, unescape_html, Ctx, Extraction, Extractor,
+    MediaItem,
 };
 
 const SITE_HOST: &str = "https://www.bellazon.com";
@@ -636,67 +637,6 @@ fn parse_final_page_num(url: &Url) -> u32 {
     1
 }
 
-async fn fetch_pages_forward(
-    ctx: &Ctx<'_>,
-    base: &str,
-    explicit_page: Option<u32>,
-) -> Result<Vec<String>> {
-    if let Some(pnum) = explicit_page {
-        let url = format!("{ROOT}{base}/page/{pnum}/");
-        return Ok(vec![ctx.client.get_text(&url, &[]).await?]);
-    }
-
-    let mut pages = Vec::new();
-    let mut seen_next = HashSet::new();
-    for pnum in 1..=1000u32 {
-        let url = if pnum == 1 {
-            format!("{ROOT}{base}/")
-        } else {
-            format!("{ROOT}{base}/page/{pnum}/")
-        };
-        let page = ctx.client.get_text(&url, &[]).await?;
-        let has_next = page.contains(r#" rel="next" "#);
-        let next_data_page = {
-            let single = between(&page, " rel=\"next\" data-page='", "'");
-            if !single.is_empty() {
-                single
-            } else {
-                between(&page, " rel=\"next\" data-page=\"", "\"")
-            }
-        };
-        let stop = !has_next
-            || next_data_page == pnum.to_string()
-            || (!next_data_page.is_empty() && !seen_next.insert(next_data_page.to_string()));
-        pages.push(page);
-        if stop {
-            break;
-        }
-    }
-    Ok(pages)
-}
-
-async fn fetch_pages_reverse(
-    ctx: &Ctx<'_>,
-    base: &str,
-    explicit_page: Option<u32>,
-) -> Result<Vec<String>> {
-    let start_url = format!("{ROOT}{base}/page/{}/", explicit_page.unwrap_or(9999));
-    let (first_page, final_url) = ctx.client.get_text_final(&start_url, &[]).await?;
-    let mut pnum = parse_final_page_num(&final_url).min(10_000);
-    let mut pages = vec![first_page];
-
-    while pnum > 1 {
-        pnum -= 1;
-        let url = if pnum > 1 {
-            format!("{ROOT}{base}/page/{pnum}/")
-        } else {
-            format!("{ROOT}{base}/")
-        };
-        pages.push(ctx.client.get_text(&url, &[]).await?);
-    }
-    Ok(pages)
-}
-
 fn parse_forum_threads(html: &str) -> Vec<String> {
     let mut out = Vec::new();
     for row in extract_iter(html, r#"<li data-ips-hook="topicRow""#, "</") {
@@ -774,20 +714,14 @@ impl Extractor for BellazonExtractor {
                     .unwrap_or("");
                 let reverse =
                     order.is_empty() || matches!(order.chars().next(), Some('d' | 'r'));
-
-                let pages = if reverse {
-                    fetch_pages_reverse(ctx, &base, page).await?
-                } else {
-                    fetch_pages_forward(ctx, &base, page).await?
-                };
+                let cap = range_cap(ctx);
 
                 let mut thread_meta: Option<ThreadMeta> = None;
                 let mut items = Vec::new();
                 let mut queue = Vec::new();
-
-                for html in pages {
-                    let meta = thread_meta.get_or_insert_with(|| parse_thread_meta(&html));
-                    let mut article_blocks = extract_iter(&html, "<article ", "</article>");
+                let mut absorb = |html: &str, items: &mut Vec<MediaItem>, queue: &mut Vec<String>| {
+                    let meta = thread_meta.get_or_insert_with(|| parse_thread_meta(html));
+                    let mut article_blocks = extract_iter(html, "<article ", "</article>");
                     if reverse {
                         article_blocks.reverse();
                     }
@@ -796,7 +730,61 @@ impl Extractor for BellazonExtractor {
                         if post.id.is_empty() && post.content.is_empty() {
                             continue;
                         }
-                        extract_post_media(meta, &post, quoted, &mut items, &mut queue);
+                        extract_post_media(meta, &post, quoted, items, queue);
+                    }
+                };
+                // Stop on the page that fills the requested range. A long
+                // thread has 100+ pages and walking all of them delays the
+                // first download by minutes, while gallery-dl ends the job
+                // once the range is satisfied.
+                let filled = |items: &Vec<MediaItem>| cap.is_some_and(|cap| items.len() >= cap);
+
+                if reverse {
+                    let start_url = format!("{ROOT}{base}/page/{}/", page.unwrap_or(9999));
+                    let (first_page, final_url) = ctx.client.get_text_final(&start_url, &[]).await?;
+                    let mut pnum = parse_final_page_num(&final_url).min(10_000);
+                    absorb(&first_page, &mut items, &mut queue);
+                    while pnum > 1 && !filled(&items) {
+                        pnum -= 1;
+                        let url = if pnum > 1 {
+                            format!("{ROOT}{base}/page/{pnum}/")
+                        } else {
+                            format!("{ROOT}{base}/")
+                        };
+                        let html = ctx.client.get_text(&url, &[]).await?;
+                        absorb(&html, &mut items, &mut queue);
+                    }
+                } else {
+                    let mut pnum = page.unwrap_or(1);
+                    let mut seen_next = HashSet::new();
+                    loop {
+                        let url = if pnum == 1 {
+                            format!("{ROOT}{base}/")
+                        } else {
+                            format!("{ROOT}{base}/page/{pnum}/")
+                        };
+                        let html = ctx.client.get_text(&url, &[]).await?;
+                        absorb(&html, &mut items, &mut queue);
+                        if filled(&items) || page.is_some() {
+                            break;
+                        }
+                        let has_next = html.contains(r#" rel="next" "#);
+                        let next_data_page = {
+                            let single = between(&html, " rel=\"next\" data-page='", "'");
+                            if !single.is_empty() {
+                                single
+                            } else {
+                                between(&html, " rel=\"next\" data-page=\"", "\"")
+                            }
+                        };
+                        let stop = !has_next
+                            || next_data_page == pnum.to_string()
+                            || (!next_data_page.is_empty()
+                                && !seen_next.insert(next_data_page.to_string()));
+                        if stop {
+                            break;
+                        }
+                        pnum += 1;
                     }
                 }
 

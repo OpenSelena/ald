@@ -187,6 +187,10 @@ impl Extractor for LensdumpExtractor {
     }
 
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
+        // gallery-dl sets this so adult images are rendered instead of the
+        // "This file is marked as adult content" placeholder.
+        ctx.client
+            .set_cookie(ROOT, "ld_nsfw_ok=1; Domain=lensdump.com; Path=/");
         let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported Lensdump URL"))?;
         match mode {
             Mode::Image { key } => {
