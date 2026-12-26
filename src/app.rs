@@ -822,6 +822,23 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
 
         let Some(resolved) = extractor::resolve_input_with_config(&raw, &config)? else {
             append_line(config.unsupportedfile.as_ref(), &raw);
+            if entry.parent_category.is_some() {
+                // Unsupported queued child (e.g. an external file host linked
+                // from a forum post): warn and continue with the rest of the
+                // queue instead of aborting downloads already completed.
+                let msg = format!("warning: no extractor for URL: {raw}");
+                let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "warning", &msg).await;
+                failed_inputs.insert(raw.clone());
+                append_line(config.errorfile.as_ref(), &raw);
+                if ctrl.exit_code.is_some() {
+                    exit_override = ctrl.exit_code;
+                    break;
+                }
+                if ctrl.terminate {
+                    break;
+                }
+                continue;
+            }
             if config.unsupportedfile.is_some() {
                 let msg = format!("warning: no extractor for URL: {raw}");
                 let ctrl = emit_log(&config, &config.log_actions, &mut action_status, "warning", &msg).await;
