@@ -84,6 +84,8 @@ def run(cmd, timefile, timeout):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--categories", default="",
+                    help="comma-separated subset of manifest categories")
     ap.add_argument("--shard", type=int, default=0)
     ap.add_argument("--nshards", type=int, default=1)
     ap.add_argument("--reps", type=int, default=2)
@@ -99,6 +101,9 @@ def main():
 
     platforms = json.load(open(MANIFEST))["platforms"]
     tasks = [(k, v) for k, v in platforms.items() if v.get("smoke_url")]
+    wanted = {c.strip() for c in args.categories.split(",") if c.strip()}
+    if wanted:
+        tasks = [(k, v) for k, v in tasks if k in wanted]
     mine = [t for i, t in enumerate(tasks) if i % args.nshards == args.shard]
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

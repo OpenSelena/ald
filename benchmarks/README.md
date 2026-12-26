@@ -25,6 +25,9 @@ python3 benchmarks/score.py \
     --ald-version 0.3.0 --gdl-version 1.32.23
 ```
 
+`--categories booth,tenor,bellazon` restricts a run to named manifest
+categories, for re-measuring a fixed extractor without the full 248-task sweep.
+
 `score.py` writes `summary.json` and `REPORT.md` into the output directory.
 Raw rows stay next to them, so every table can be recomputed.
 
