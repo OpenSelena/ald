@@ -606,5 +606,11 @@ file host with no extractor (`filejoker.net`) aborted the whole run with exit 1
 after six files had downloaded. Unsupported queued children now warn, count as
 a failed input and continue, matching gallery-dl's `handle_queue`.
 
-After the fixes the same 16 categories were re-run; rows are in
-`benchmarks/results/2026-12-26/raw/`.
+After the fixes the same 16 categories were re-run with the 0.5.0 binary built
+from the final commit; rows are in `benchmarks/results/2026-12-26/raw/`. Every
+category matched gallery-dl's file count in both repetitions. `khinsider` is the
+one case where gallery-dl failed during the final run (`rc=8`, zero files) while
+ALD downloaded its single file. `leakgallery` timed out once at 90 s after
+saving its three files and ran in 33-34 s in three separate later checks.
+`simplyhentai` and `naver-blog` were re-checked after the queue change and both
+returned 9 files, matching gallery-dl, in two repetitions each.
