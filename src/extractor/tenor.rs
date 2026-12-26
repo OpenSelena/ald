@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{between, extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{between, extension_from_url, range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://tenor.com";
 const API_URL: &str = "https://tenor.googleapis.com/v2/search";
@@ -201,6 +201,7 @@ impl Extractor for TenorExtractor {
             }
             Mode::Search { query, search_tags } => {
                 let headers = [("Referer", "https://tenor.com/"), ("Origin", ROOT)];
+                let cap = range_cap(ctx);
                 let mut pos: Option<String> = None;
                 for _ in 0..100 {
                     let api_url = build_search_url(&query, pos.as_deref());
@@ -211,6 +212,9 @@ impl Extractor for TenorExtractor {
                                 items.push(item);
                             }
                         }
+                    }
+                    if cap.is_some_and(|cap| items.len() >= cap) {
+                        break;
                     }
                     let next = resp
                         .get("next")

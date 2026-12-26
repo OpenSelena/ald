@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use url::Url;
 
 use crate::extractor::{
-    between, extension_from_url, unescape_html, Ctx, Extraction, Extractor, MediaItem,
+    between, extension_from_url, queue_cap, unescape_html, Ctx, Extraction, Extractor, MediaItem,
 };
 
 const ROOT: &str = "https://www.bbc.co.uk";
@@ -219,6 +219,9 @@ impl Extractor for BbcExtractor {
                             queue.push(item_url);
                             added += 1;
                         }
+                    }
+                    if queue_cap(ctx).is_some_and(|cap| queue.len() >= cap) {
+                        break;
                     }
                     if !page.contains("rel=\"next\"") || added == 0 {
                         break;

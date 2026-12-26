@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, queue_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://tapas.io";
 const AGE_COOKIE: &str = "birthDate=1981-02-03; adjustedBirthDate=1981-02-03";
@@ -197,6 +197,9 @@ impl Extractor for TapasExtractor {
                                 queue.push(format!("{ROOT}/episode/{eid}"));
                             }
                         }
+                    }
+                    if queue_cap(ctx).is_some_and(|cap| queue.len() >= cap) {
+                        break;
                     }
                     let has_next = data
                         .pointer("/pagination/has_next")

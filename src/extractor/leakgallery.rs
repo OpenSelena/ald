@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://leakgallery.com";
 const API_ROOT: &str = "https://api.leakgallery.com";
@@ -309,6 +309,9 @@ async fn paginate_api(
             break;
         }
         items.extend(batch);
+        if range_cap(ctx).is_some_and(|cap| items.len() >= cap) {
+            break;
+        }
     }
 
     Ok(items)

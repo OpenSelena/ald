@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use url::form_urlencoded::byte_serialize;
 use url::Url;
 
-use crate::extractor::{Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{range_cap, Ctx, Extractor, Extraction, MediaItem};
 
 const API: &str = "https://api.bsky.app/xrpc";
 
@@ -526,6 +526,10 @@ async fn extract_bluesky_impl(
                     if posts.is_empty() {
                         break;
                     }
+                    let posts: Vec<_> = match range_cap(ctx) {
+                        Some(cap) => posts.iter().take(cap).cloned().collect(),
+                        None => posts,
+                    };
                     let mut batch = Vec::new();
                     for post in &posts {
                         batch.extend(ext.parse_post(ctx, post, "search", None).await?);
@@ -551,6 +555,10 @@ async fn extract_bluesky_impl(
                     )
                     .await?;
                 if let Some(posts) = data.get("posts").and_then(Value::as_array) {
+                    let posts: Vec<_> = match range_cap(ctx) {
+                        Some(cap) => posts.iter().take(cap).collect(),
+                        None => posts.iter().collect(),
+                    };
                     for post in posts {
                         items.extend(ext.parse_post(ctx, post, &tag, None).await?);
                     }

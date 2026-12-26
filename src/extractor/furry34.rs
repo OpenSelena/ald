@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use url::Url;
 
-use crate::extractor::{Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://furry34.com";
 const CDN: &str = "https://furry34com.b-cdn.net";
@@ -157,6 +157,7 @@ async fn paginate_search(
     folder_hint: &str,
 ) -> Result<Vec<MediaItem>> {
     let mut items = Vec::new();
+    let cap = range_cap(ctx);
     let mut cursor: Option<Value> = None;
 
     for _ in 0..200 {
@@ -177,6 +178,9 @@ async fn paginate_search(
             if let Some(item) = post_to_item(post, folder_hint) {
                 items.push(item);
             }
+        }
+        if cap.is_some_and(|cap| items.len() >= cap) {
+            break;
         }
         let next_cursor = resp.get("cursor").cloned().filter(|v| !v.is_null());
         if arr.len() < PER_PAGE || next_cursor.is_none() {

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 enum Mode {
     Post {
@@ -660,7 +660,11 @@ async fn extract_kemono_impl(
                         break;
                     }
                     let mut batch = Vec::new();
-                    for post in arr {
+                    let posts: Vec<&Value> = match range_cap(ctx) {
+                        Some(cap) => arr.iter().take(cap).collect(),
+                        None => arr.iter().collect(),
+                    };
+                    for post in posts {
                         collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
                     }
                     if tx.is_some() {
@@ -726,7 +730,11 @@ async fn extract_kemono_impl(
                         break;
                     }
                     let mut batch = Vec::new();
-                    for post in arr {
+                    let posts: Vec<&Value> = match range_cap(ctx) {
+                        Some(cap) => arr.iter().take(cap).collect(),
+                        None => arr.iter().collect(),
+                    };
+                    for post in posts {
                         collect_with_revisions(ctx, category, &root, post, rev_opts, &mut batch).await;
                     }
                     if tx.is_some() {

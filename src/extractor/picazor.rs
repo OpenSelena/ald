@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use url::Url;
 
-use crate::extractor::{Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://picazor.com";
 
@@ -186,6 +186,9 @@ impl Extractor for PicazorExtractor {
                 &mut items,
             );
             if added == 0 {
+                break;
+            }
+            if range_cap(ctx).is_some_and(|cap| items.len() >= cap) {
                 break;
             }
         }

@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 use url::Url;
 
 use crate::extractor::{
-    between, extension_from_url, join_url, unescape_html, Ctx, Extraction, Extractor, MediaItem,
+    between, extension_from_url, join_url, queue_cap, unescape_html, Ctx, Extraction, Extractor,
+    MediaItem,
 };
 
 const ROOT: &str = "https://booth.pm";
@@ -215,6 +216,7 @@ impl Extractor for BoothExtractor {
                 })
             }
             Mode::Shop { shop_root } => {
+                let cap = queue_cap(ctx);
                 let mut cur = format!("{shop_root}/items");
                 let mut seen_pages = HashSet::new();
                 let mut queue = Vec::new();
@@ -225,6 +227,9 @@ impl Extractor for BoothExtractor {
                     let html = ctx.client.get_text(&cur, &[("Cookie", COOKIE_HDR)]).await?;
                     let (links, next) = collect_listing_items(&shop_root, &html, true);
                     queue.extend(links);
+                    if cap.is_some_and(|cap| queue.len() >= cap) {
+                        break;
+                    }
                     let Some(next_url) = next else {
                         break;
                     };
@@ -236,6 +241,7 @@ impl Extractor for BoothExtractor {
                 })
             }
             Mode::Category { path_and_query } => {
+                let cap = queue_cap(ctx);
                 let mut cur = join_url(ROOT, &path_and_query);
                 let mut seen_pages = HashSet::new();
                 let mut queue = Vec::new();
@@ -246,6 +252,9 @@ impl Extractor for BoothExtractor {
                     let html = ctx.client.get_text(&cur, &[("Cookie", COOKIE_HDR)]).await?;
                     let (links, next) = collect_listing_items(ROOT, &html, false);
                     queue.extend(links);
+                    if cap.is_some_and(|cap| queue.len() >= cap) {
+                        break;
+                    }
                     let Some(next_url) = next else {
                         break;
                     };

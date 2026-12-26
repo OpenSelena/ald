@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{between, extension_from_url, unescape_html, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{between, extension_from_url, queue_cap, unescape_html, Ctx, Extraction, Extractor, MediaItem};
 
 const ROOT: &str = "https://arca.live";
 const ARCA_UA: &str = "net.umanle.arca.android.playstore/0.9.75";
@@ -182,6 +182,9 @@ async fn collect_listing(
             break;
         };
         if articles.is_empty() {
+            break;
+        }
+        if queue_cap(ctx).is_some_and(|cap| queue.len() >= cap) {
             break;
         }
         for article in articles {

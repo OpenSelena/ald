@@ -194,7 +194,7 @@ fn build_folder_page_url(slug: &str, page: u32) -> Result<String> {
     Ok(url.into())
 }
 
-async fn resolve_download_url(ctx: &Ctx<'_>, slug: &str) -> Result<String> {
+async fn resolve_download_url(ctx: &Ctx<'_>, slug: &str) -> Result<(String, Option<String>)> {
     let api_url = format!("{ROOT}/api/public/download");
     let referer = format!("{ROOT}/d/{slug}");
     let resp = ctx
@@ -211,13 +211,26 @@ async fn resolve_download_url(ctx: &Ctx<'_>, slug: &str) -> Result<String> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow!("filester {slug}: missing download_url"))?;
     if path.starts_with("http://") || path.starts_with("https://") {
-        return Ok(path.to_string());
+        return Ok((path.to_string(), None));
     }
-    let cache_num = SystemTime::now()
+    // gallery-dl picks cache1 or cache6 at random. Carry the other host as a
+    // downloader fallback so one unreachable cache does not stall the file
+    // behind connect retries.
+    let (primary, fallback) = if SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| if d.subsec_nanos() & 1 == 0 { 1 } else { 6 })
-        .unwrap_or(1);
-    Ok(format!("https://cache{cache_num}.filester.me{path}?download=true"))
+        .map(|d| d.subsec_nanos() & 1 == 0)
+        .unwrap_or(true)
+    {
+        (1, 6)
+    } else {
+        (6, 1)
+    };
+    Ok((
+        format!("https://cache{primary}.filester.me{path}?download=true"),
+        Some(format!(
+            "https://cache{fallback}.filester.me{path}?download=true"
+        )),
+    ))
 }
 
 #[async_trait]
@@ -254,7 +267,7 @@ impl Extractor for FilesterExtractor {
                 let page_url = format!("{ROOT}/d/{slug}");
                 let page = ctx.client.get_text(&page_url, &[]).await?;
                 let meta = parse_file_page(&page);
-                let dl_url = resolve_download_url(ctx, &slug).await?;
+                let (dl_url, dl_fallback) = resolve_download_url(ctx, &slug).await?;
                 let (mut stem, mut ext) = split_nameext_from_name(&meta.name);
                 if stem.is_empty() {
                     stem = slug.clone();
@@ -284,6 +297,13 @@ impl Extractor for FilesterExtractor {
                 fields.insert("original_filename".into(), stem.clone());
                 fields.insert("filename".into(), stem);
                 fields.insert("extension".into(), ext);
+                if let Some(fallback) = &dl_fallback {
+                    fields.insert(
+                        "_fallback".into(),
+                        serde_json::to_string(&vec![fallback.clone()])
+                            .unwrap_or_else(|_| """".into()),
+                    );
+                }
 
                 Ok(Extraction {
                     items: vec![MediaItem {
@@ -344,7 +364,7 @@ impl Extractor for FilesterExtractor {
                     } else {
                         idx + 1
                     };
-                    let dl_url = resolve_download_url(ctx, &entry.id).await?;
+                    let (dl_url, dl_fallback) = resolve_download_url(ctx, &entry.id).await?;
                     let (mut stem, mut ext) = split_nameext_from_name(&entry.name);
                     if stem.is_empty() {
                         stem = entry.id.clone();
@@ -381,6 +401,13 @@ impl Extractor for FilesterExtractor {
                     }
                     fields.insert("original_filename".into(), stem.clone());
                     fields.insert("filename".into(), stem);
+                    if let Some(fallback) = &dl_fallback {
+                        fields.insert(
+                            "_fallback".into(),
+                            serde_json::to_string(&vec![fallback.clone()])
+                                .unwrap_or_else(|_| "\"\"".into()),
+                        );
+                    }
                     fields.insert(
                         "_directory_format".into(),
                         "{category}/{folder_name} ({folder_id})".into(),

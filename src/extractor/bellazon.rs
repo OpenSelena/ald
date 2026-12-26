@@ -803,14 +803,55 @@ impl Extractor for BellazonExtractor {
                 Ok(Extraction { items, queue })
             }
             Mode::Forum { base, page } => {
-                let pages = fetch_pages_forward(ctx, &base, page).await?;
+                let cap = crate::extractor::queue_cap(ctx);
                 let mut queue = Vec::new();
                 let mut seen = HashSet::new();
-                for html in pages {
+                if let Some(pnum) = page {
+                    let html = ctx
+                        .client
+                        .get_text(&format!("{ROOT}{base}/page/{pnum}/"), &[])
+                        .await?;
                     for thread_url in parse_forum_threads(&html) {
                         if seen.insert(thread_url.clone()) {
                             queue.push(thread_url);
                         }
+                    }
+                    return Ok(Extraction {
+                        items: Vec::new(),
+                        queue,
+                    });
+                }
+                let mut seen_next = HashSet::new();
+                for pnum in 1..=1000u32 {
+                    let url = if pnum == 1 {
+                        format!("{ROOT}{base}/")
+                    } else {
+                        format!("{ROOT}{base}/page/{pnum}/")
+                    };
+                    let html = ctx.client.get_text(&url, &[]).await?;
+                    for thread_url in parse_forum_threads(&html) {
+                        if seen.insert(thread_url.clone()) {
+                            queue.push(thread_url);
+                        }
+                    }
+                    if cap.is_some_and(|cap| queue.len() >= cap) {
+                        break;
+                    }
+                    let has_next = html.contains(r#" rel="next" "#);
+                    let next_data_page = {
+                        let single = between(&html, " rel=\"next\" data-page='", "'");
+                        if !single.is_empty() {
+                            single
+                        } else {
+                            between(&html, " rel=\"next\" data-page=\"", "\"")
+                        }
+                    };
+                    let stop = !has_next
+                        || next_data_page == pnum.to_string()
+                        || (!next_data_page.is_empty()
+                            && !seen_next.insert(next_data_page.to_string()));
+                    if stop {
+                        break;
                     }
                 }
                 Ok(Extraction {

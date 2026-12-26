@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extraction, Extractor, MediaItem};
+use crate::extractor::{extension_from_url, range_cap, Ctx, Extraction, Extractor, MediaItem};
 
 enum Mode {
     Post { root: String, id: String },
@@ -209,6 +209,7 @@ impl Extractor for SubscribestarExtractor {
                     format!("{root}/{user}?{query}")
                 };
                 let mut page_html = ctx.client.get_text(&first_url, &[]).await?;
+                let cap = range_cap(ctx);
                 let mut items = Vec::new();
                 for _ in 0..200 {
                     let posts: Vec<&str> = page_html.split("<div class=\"post ").skip(1).collect();
@@ -217,6 +218,9 @@ impl Extractor for SubscribestarExtractor {
                     }
                     for post in &posts {
                         extract_post_items(&root, post, &user, &mut items);
+                    }
+                    if cap.is_some_and(|cap| items.len() >= cap) {
+                        break;
                     }
                     let next = between(
                         posts.last().copied().unwrap_or(""),

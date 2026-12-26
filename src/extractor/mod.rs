@@ -829,6 +829,35 @@ pub fn list() -> Vec<(&'static str, &'static str)> {
     registry().iter().map(|e| (e.category(), e.name())).collect()
 }
 
+/// Smallest finite upper bound among the configured ranges, if any.
+///
+/// Listing extractors use this to stop paging once enough items are queued
+/// for the requested range. Without it they materialise every page before
+/// the range filter in `app` ever runs, which turns `--range 1-3` on a
+/// hundred-page listing into a full crawl.
+pub fn range_cap(ctx: &Ctx<'_>) -> Option<usize> {
+    let caps = [&ctx.config.range, &ctx.config.post_range, &ctx.config.chapter_range]
+        .into_iter()
+        .flatten()
+        .filter_map(|s| crate::filter::RangeMatcher::parse(s).ok())
+        .map(|m| m.upper)
+        .filter(|&u| u > 0 && u < usize::MAX);
+    caps.min()
+}
+
+/// Upper bound for queued child entries from `--child-range` /
+/// `--post-range` / `--chapter-range`, if any. Queue listings use this to
+/// stop paging once enough children are queued for the requested range.
+pub fn queue_cap(ctx: &Ctx<'_>) -> Option<usize> {
+    let caps = [&ctx.config.post_range, &ctx.config.chapter_range]
+        .into_iter()
+        .flatten()
+        .filter_map(|s| crate::filter::RangeMatcher::parse(s).ok())
+        .map(|m| m.upper)
+        .filter(|&u| u > 0 && u < usize::MAX);
+    caps.min()
+}
+
 pub fn extension_from_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     let segment = parsed.path_segments()?.next_back()?;
