@@ -537,3 +537,29 @@ Two harness fixes came out of the same audit: `smoke_harness.py` now defaults to
 timeout explicitly. Without a child bound, a chapter-list site like mangafreak
 queues every chapter under `--range 1-3`, which is why ALD hit 177–249 files in
 90 s before the fix to the harness arguments.
+
+## Listing caps and timeout fixes (2026-12-26)
+
+The 2026-12-25 benchmark's 16 "gallery-dl only" tasks split into 8 extractor
+bugs (fixed above) and 8 cases where ALD spent the whole 60 s budget paging a
+listing that gallery-dl never reads, because it walks pages only as far as the
+download range needs. ALD now does the same: `range_cap(ctx)` reports the
+highest requested item number and `queue_cap(ctx)` the highest requested child
+number (`src/extractor/mod.rs`). Listing loops stop once they have that many
+entries instead of materialising every page.
+
+| extractor | change |
+| --- | --- |
+| `tenor`, `subscribestar`, `furry34`, `leakgallery`, `picazor` | stop paging the result grid at `range_cap` |
+| `tapas` | series chapter list stops at `queue_cap` |
+| `booth` | shop and category listings stop at `queue_cap` |
+| `bbc` | programme clip listing stops at `queue_cap` |
+| `bellazon` | forum thread listing pages inline and stops at `queue_cap` instead of collecting every page up front |
+| `bluesky` | hashtag and search results parse only `range_cap` posts, avoiding one PLC directory lookup per post |
+| `kemono` | user and post listings slice to `range_cap` before fetching revisions |
+| `filester` | download URL carries the unused cache host (`cache1`/`cache6`) as a downloader fallback |
+
+`bellazon` exposed a separate bug: a forum post linking to an external file host
+with no extractor (`filejoker.net`) aborted the whole run with exit 1 after six
+files had already downloaded. Unsupported queued children now warn, count as a
+failed input and continue, which matches gallery-dl.
