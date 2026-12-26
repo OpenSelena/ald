@@ -731,6 +731,12 @@ impl Extractor for BellazonExtractor {
                             continue;
                         }
                         extract_post_media(meta, &post, quoted, items, queue);
+                        if cap.is_some_and(|cap| items.len() >= cap) {
+                            // gallery-dl ends the job once the file range is
+                            // full, so later links in the same thread are
+                            // never queued.
+                            break;
+                        }
                     }
                 };
                 // Stop on the page that fills the requested range. A long
