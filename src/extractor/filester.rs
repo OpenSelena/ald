@@ -301,7 +301,7 @@ impl Extractor for FilesterExtractor {
                     fields.insert(
                         "_fallback".into(),
                         serde_json::to_string(&vec![fallback.clone()])
-                            .unwrap_or_else(|_| """".into()),
+                            .unwrap_or_else(|_| "\"\"".into()),
                     );
                 }
 
