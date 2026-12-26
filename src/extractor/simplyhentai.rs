@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 use url::form_urlencoded::Serializer;
 use url::Url;
 
-use crate::extractor::{extension_from_url, Ctx, Extractor, Extraction, MediaItem};
+use crate::extractor::{extension_from_url, queue_cap, Ctx, Extractor, Extraction, MediaItem};
 
 const ROOT: &str = "https://www.simply-hentai.com";
 const API_ROOT: &str = "https://api-v3.simply-hentai.com";
@@ -345,9 +345,13 @@ impl Extractor for SimplyhentaiExtractor {
                     if galleries.is_empty() {
                         break;
                     }
+                    let cap = queue_cap(ctx);
                     for gallery in &galleries {
                         if let Some(queue_url) = gallery_queue_url(gallery) {
                             queue.push(queue_url);
+                        }
+                        if cap.is_some_and(|cap| queue.len() >= cap) {
+                            return Ok(Extraction { items: Vec::new(), queue });
                         }
                     }
                     let total_pages = data.pointer("/pagination/pages").and_then(serde_json::Value::as_u64);
@@ -424,62 +428,16 @@ impl Extractor for SimplyhentaiExtractor {
         url: Url,
         tx: mpsc::UnboundedSender<MediaItem>,
     ) -> Result<Vec<String>> {
-        let mode = parse_mode(&url).ok_or_else(|| anyhow!("unsupported simplyhentai URL"))?;
-        match mode {
-            Mode::Gallery { .. } => {
-                let out = self.extract(ctx, url).await?;
-                for item in out.items {
-                    if tx.send(item).is_err() {
-                        break;
-                    }
-                }
-                Ok(out.queue)
-            }
-            Mode::Listing { endpoint, params } => {
-                let mut page = params
-                    .iter()
-                    .find(|(key, _)| key == "page")
-                    .and_then(|(_, value)| value.parse::<u64>().ok())
-                    .unwrap_or(1)
-                    .max(1);
-                loop {
-                    let mut page_params = params.clone();
-                    if let Some(existing) = page_params.iter_mut().find(|(key, _)| key == "page") {
-                        existing.1 = page.to_string();
-                    } else {
-                        page_params.push(("page".to_string(), page.to_string()));
-                    }
-                    let data = request_api(ctx, &endpoint, &page_params).await?;
-                    let galleries = listing_entries(&data);
-                    if galleries.is_empty() {
-                        break;
-                    }
-                    for gallery in &galleries {
-                        let Some(slug) = gallery.get("slug").and_then(serde_json::Value::as_str)
-                        else {
-                            continue;
-                        };
-                        let items = fetch_gallery_items(ctx, slug).await?;
-                        for item in items {
-                            if tx.send(item).is_err() {
-                                return Ok(Vec::new());
-                            }
-                        }
-                    }
-                    let total_pages =
-                        data.pointer("/pagination/pages").and_then(serde_json::Value::as_u64);
-                    match total_pages {
-                        Some(total) if total > 0 && page >= total => break,
-                        Some(_) => page += 1,
-                        None => break,
-                    }
-                    if page > 10_000 {
-                        break;
-                    }
-                }
-                Ok(Vec::new())
+        // Stay queue-based: gallery-dl treats every listed gallery as its own
+        // child job, so `--range` restarts per gallery. Streaming the whole
+        // listing inline would spend the range on the first gallery only.
+        let out = self.extract(ctx, url).await?;
+        for item in out.items {
+            if tx.send(item).is_err() {
+                break;
             }
         }
+        Ok(out.queue)
     }
 
     fn directory_format(&self) -> &'static str {
