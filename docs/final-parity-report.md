@@ -559,7 +559,41 @@ entries instead of materialising every page.
 | `kemono` | user and post listings slice to `range_cap` before fetching revisions |
 | `filester` | download URL carries the unused cache host (`cache1`/`cache6`) as a downloader fallback |
 
-`bellazon` exposed a separate bug: a forum post linking to an external file host
-with no extractor (`filejoker.net`) aborted the whole run with exit 1 after six
-files had already downloaded. Unsupported queued children now warn, count as a
-failed input and continue, which matches gallery-dl.
+## 2026-12-26 re-measure and second wave
+
+Re-running the 16 categories the 2026-12-25 benchmark flagged (`ald 0.5.0` vs
+`gallery-dl 1.32.23`, 2 repetitions, `--range 1-3 --child-range 1-3`, 90 s cap,
+same residential IP, raw rows in `benchmarks/results/2026-12-26/raw-before-fixes/`)
+showed nine categories where gallery-dl still produced files and ALD did not.
+Four of them (`500px`, `bunkr`, `lensdump`, `khinsider`) had been written off as
+upstream-blocked, and `fantia` had been recorded as working while returning zero
+items. Each failure was a real ALD gap.
+
+| category | root cause | fix |
+| --- | --- | --- |
+| `500px` | Site moved from `api.500px.com/graphql` to `api-neo.500px.com/graphql` with new queries (`getUserProfile`, `pageResources`, `GetGalleryById`, `PageGalleryItems`, `getPhotoGroupById`, `getPhotosById`); the old endpoint answers 302 with an empty body. | `src/extractor/px500.rs` rewritten against the neo API, including photo-group expansion and `size_4k` renditions. The retired `/liked` and `/{user}/galleries/{slug}` routes still resolve to the extractor and return nothing, matching gallery-dl 1.32.23, which dropped them. |
+| `bunkr` | `cdn.cr` file hosts now require a signed URL; unsigned requests return `403 {"error":"forbidden"}`. | `fetch_file_url` uses `dl.bunkr.cr/api/_001_v2` plus `glb-apisign.cdn.cr/sign`, and keeps the legacy encrypted response as fallback. |
+| `lensdump` | Adult images render a placeholder unless `ld_nsfw_ok=1` is set, so `og:image` was missing from the page. | lensdump sets the cookie before extracting. |
+| `khinsider` | Cloudflare rejects non-browser requests with `403 Just a moment...`. | `khinsider` added to the Chrome header preset list (`default_category_browser`). |
+| `fantia` | Fanclub listings queued posts as children, so `--child-range 1-3` stopped at three paid posts with no preview; gallery-dl reads every post inline. | Fanclub mode now fetches posts inline and stops at `range_cap`. |
+| `kemono` | ALD always downloaded originals from `n1..n4.kemono.cr`; gallery-dl defaults to the `img.kemono.cr` thumbnail proxy for images and skips other file types unless `extractor.kemono.original` is set. | `collect_post_files` mirrors that default and honours `original`. |
+| `filester` | `/api/public/download` returns a `download_url` for `cache1/cache6.filester.me`, hosts that no longer serve files; the working CDN is returned by `/v2/api/download`. | v2 endpoint used, URL built as `{server}/v2/{file}?token=...&download=true`. |
+| `arena` | Any `Referer` header makes the `api.are.na` v2 API answer `403 Request blocked`. | `Extractor::referer_enabled` hook (mirrors gallery-dl's `referer = False`); arena opts out. |
+| `bellazon` | Reverse thread paging collected all 100+ pages before extracting, and the job continued into external links after the file range was full. | Pages are consumed lazily and post scanning stops once `range_cap` items are collected. |
+
+Two categories needed a second round after the first re-run:
+
+- `arena` still answered `403 Automated access blocked`; the API blocks any
+  `Mozilla/...` User-Agent, not just a `Referer` header. The extractor now sends
+  `gallery-dl/1.32.22`, matching gallery-dl's `USERAGENT_GALLERYDL` override.
+- `khinsider` returned zero items because the site changed its track table to
+  `<td class="clickable-row album-track-title">` and its download link to
+  `<p class="song-format">`; both regexes were updated.
+
+`bellazon` also exposed an exit-code bug: a forum post linking to an external
+file host with no extractor (`filejoker.net`) aborted the whole run with exit 1
+after six files had downloaded. Unsupported queued children now warn, count as
+a failed input and continue, matching gallery-dl's `handle_queue`.
+
+After the fixes the same 16 categories were re-run; rows are in
+`benchmarks/results/2026-12-26/raw/`.
