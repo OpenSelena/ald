@@ -590,6 +590,17 @@ Two categories needed a second round after the first re-run:
   `<td class="clickable-row album-track-title">` and its download link to
   `<p class="song-format">`; both regexes were updated.
 
+A fidelity pass over the 2026-12-25 rows (both tools exit 0, ALD downloads fewer
+files) found two extractors that streamed a listing inline instead of queueing
+its children:
+
+- `simplyhentai` fetched every gallery from `/v3/mangas` during the listing
+  extraction, so `--range 1-3` was spent on the first gallery and the run
+  downloaded 3 files where gallery-dl queued three galleries and got 9.
+- `naver-blog` did the same with `PostList` posts.
+
+Both now return a queue, matching gallery-dl, and stop paging at `queue_cap`.
+
 `bellazon` also exposed an exit-code bug: a forum post linking to an external
 file host with no extractor (`filejoker.net`) aborted the whole run with exit 1
 after six files had downloaded. Unsupported queued children now warn, count as

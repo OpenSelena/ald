@@ -225,6 +225,18 @@ impl Extractor for NaverBlogExtractor {
         Ok(out.queue)
     }
 
+    fn directory_format(&self) -> &'static str {
+        "{category}/{blog[user]} {blog[id]}/{post[date]:%Y-%m-%d} {post[title]}"
+    }
+
+    fn filename_format(&self) -> &'static str {
+        "{num:>03}.{extension}"
+    }
+
+    fn archive_format(&self) -> &'static str {
+        "{blog[id]}_{post[num]}_{num}"
+    }
+
     async fn extract(&self, ctx: &Ctx<'_>, url: Url) -> Result<Extraction> {
         let mode =
             parse_mode(&url).ok_or_else(|| anyhow!("unsupported Naver Blog URL: {url}"))?;
