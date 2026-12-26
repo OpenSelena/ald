@@ -367,56 +367,7 @@ impl Extractor for SimplyhentaiExtractor {
                 Ok(Extraction { items: Vec::new(), queue })
             }
             Mode::Gallery { slug } => {
-                let endpoint = format!("/manga/{slug}");
-                let response = request_api(ctx, &endpoint, &[]).await?;
-                let data = response
-                    .get("data")
-                    .cloned()
-                    .ok_or_else(|| anyhow!("simplyhentai gallery response missing data"))?;
-                let base_fields = gallery_fields(&data, &slug);
-                let image_count = data
-                    .get("image_count")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(32);
-                let images = if image_count > 12 {
-                    let pages_response = request_api(ctx, &format!("{endpoint}/pages"), &[]).await?;
-                    page_images(&pages_response)
-                } else {
-                    gallery_images(&data)
-                };
-                let series_slug = match data.get("series") {
-                    Some(serde_json::Value::Object(map)) => map
-                        .get("slug")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or("8-original-work")
-                        .to_string(),
-                    _ => "8-original-work".to_string(),
-                };
-                let count = images.len();
-                let mut items = Vec::with_capacity(count);
-                for (idx, (media_url, image_id)) in images.into_iter().enumerate() {
-                    let num = idx + 1;
-                    let mut fields = base_fields.clone();
-                    fields.insert("num".into(), num.to_string());
-                    fields.insert("count".into(), count.to_string());
-                    let item_id = if image_id.is_empty() {
-                        num.to_string()
-                    } else {
-                        image_id
-                    };
-                    fields.insert("id".into(), item_id.clone());
-                    fields.insert("image_id".into(), item_id);
-                    fields.insert("filename".into(), format!("{slug}_{num:03}"));
-                    fields.insert(
-                        "extension".into(),
-                        extension_from_url(&media_url).unwrap_or_else(|| "jpg".to_string()),
-                    );
-                    items.push(MediaItem {
-                        url: media_url,
-                        fields,
-                        referer: Some(gallery_referer(&series_slug, &slug)),
-                    });
-                }
+                let items = fetch_gallery_items(ctx, &slug).await?;
                 Ok(Extraction { items, queue: Vec::new() })
             }
         }
