@@ -834,7 +834,7 @@ enum Mode {
     Liked,
     /// `/{user}/galleries/{slug}` and `/p/{user}/galleries/{slug}`, also
     /// retired with the v1 API. Routed here for gallery-dl parity.
-    LegacyGallery { user: String, slug: String },
+    LegacyGallery,
 }
 
 pub struct Px500Extractor;
@@ -866,15 +866,9 @@ fn parse_mode(url: &Url) -> Option<Mode> {
             id: (*id).to_string(),
         }),
         ["liked", ..] => Some(Mode::Liked),
-        ["p", user, "galleries", slug, ..] if !slug.is_empty() => Some(Mode::LegacyGallery {
-            user: (*user).to_string(),
-            slug: (*slug).to_string(),
-        }),
+        ["p", _, "galleries", slug, ..] if !slug.is_empty() => Some(Mode::LegacyGallery),
         [user, "galleries", slug, ..] if !is_reserved(user) && !slug.is_empty() => {
-            Some(Mode::LegacyGallery {
-                user: (*user).to_string(),
-                slug: (*slug).to_string(),
-            })
+            Some(Mode::LegacyGallery)
         }
         ["p", user] => Some(Mode::User {
             user: (*user).to_string(),
@@ -1359,7 +1353,7 @@ impl Extractor for Px500Extractor {
                     );
                 }
             }
-            Mode::Liked | Mode::LegacyGallery { .. } => {
+            Mode::Liked | Mode::LegacyGallery => {
                 // The v1 API these routes relied on is gone (302 with no
                 // body), so there is nothing to enumerate. gallery-dl
                 // 1.32.23 dropped the routes entirely.
