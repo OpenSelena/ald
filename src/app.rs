@@ -454,6 +454,17 @@ fn update_input_files(tracked: &[TrackedInputFile], failed_inputs: &HashSet<Stri
     }
 }
 
+/// Per-extractor User-Agent overrides mirroring gallery-dl's
+/// `useragent = util.USERAGENT_GALLERYDL` assignments.
+fn default_category_user_agent(category: &str) -> Option<&'static str> {
+    match category {
+        // are.na's API answers `403 Automated access blocked` to any
+        // Mozilla-flavoured UA, including the default Firefox string.
+        "arena" => Some("gallery-dl/1.32.22"),
+        _ => None,
+    }
+}
+
 fn default_category_browser(category: &str) -> Option<&'static str> {
     match category {
         "artstation" | "asurascans" | "behance" | "civitai" | "fanbox" | "leakgallery"
@@ -924,6 +935,10 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
             .and_then(Value::as_str)
             .map(str::to_string)
             .or_else(|| default_category_browser(raw_category).map(str::to_string));
+        let user_agent_setting = config
+            .user_agent
+            .clone()
+            .or_else(|| default_category_user_agent(raw_category).map(str::to_string));
         let scoped_headers = config.extractor_http_headers(raw_category);
         let specific_retry_codes = config.extractor_retry_codes(raw_category);
         let scoped_retry_codes = if specific_retry_codes.is_empty() {
@@ -936,7 +951,7 @@ async fn run_inner(args: Cli, replay: Option<ReplayTransport>) -> Result<()> {
         let scoped_sleep_429 = config.extractor_sleep_429(raw_category);
         let scoped_client = client.scoped(HttpScope {
             browser: browser_setting.as_deref(),
-            user_agent: config.user_agent.as_deref(),
+            user_agent: user_agent_setting.as_deref(),
             headers: &scoped_headers,
             retries: scoped_retries,
             retry_codes: scoped_retry_codes.clone(),
@@ -1708,6 +1723,8 @@ mod tests {
             assert_eq!(default_category_browser(category), Some("chrome"), "{category}");
         }
         assert_eq!(default_category_browser("e621"), None);
+        assert_eq!(default_category_user_agent("arena"), Some("gallery-dl/1.32.22"));
+        assert_eq!(default_category_user_agent("e621"), None);
     }
 
     #[test]

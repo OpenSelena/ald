@@ -16,12 +16,14 @@ pub struct KhinsiderExtractor;
 
 fn row_link_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"<td\s+class="clickable-row"><a\s+href="([^"]+)""#).unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r#"<td class="clickable-row album-track-title"><a href="([^"]+)""#).unwrap()
+    })
 }
 
 fn dl_link_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"<p><a\s+href="([^"]+)""#).unwrap())
+    RE.get_or_init(|| Regex::new(r#"<p class="song-format"><a href="([^"]+)""#).unwrap())
 }
 
 fn is_host(url: &Url) -> bool {
